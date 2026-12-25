@@ -1,7 +1,6 @@
 import react from '@vitejs/plugin-react';
-import { loadEnv, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
-import { headersFor } from './scripts/headers.ts';
 import { fixSolver } from './src/shape/solverFixes.ts';
 
 const solverFixes = (): Plugin => ({
@@ -25,31 +24,32 @@ const workerLicences = (): Plugin => ({
   },
 });
 
-const shareHeaders = (): Plugin => {
-  let env: Record<string, string>;
+/** Writes the addresses of all parts into the page, so that it can fetch them before it needs them. See src/tools.ts. */
+const listParts = (): Plugin => {
+  let base = '/';
   return {
-    name: 'share-headers',
+    name: 'list-parts',
     apply: 'build',
-    configResolved: (config) => void (env = loadEnv(config.mode, config.root)),
-    generateBundle: {
+    configResolved: (config) => void (base = config.base),
+    transformIndexHtml: {
       order: 'post',
-      async handler() {
-        const headers = await this.fs.readFile('public/_headers', { encoding: 'utf8' });
-        this.emitFile({ type: 'asset', fileName: '_headers', source: headersFor(headers, env.VITE_SHARE_URL, env.VITE_TURNSTILE_KEY) });
+      handler(_, { bundle }) {
+        const content = Object.keys(bundle ?? {}).filter((name) => name.endsWith('.js')).map((name) => base + name).join(' ');
+        return [{ tag: 'meta', attrs: { name: 'parts', content }, injectTo: 'head' }];
       },
     },
   };
 };
 
 export default defineConfig({
-  plugins: [react(), solverFixes(), workerLicences(), shareHeaders()],
+  plugins: [react(), solverFixes(), workerLicences(), listParts()],
   // Splat.js has these files but does not list them as its entrances.
   resolve: { alias: Object.fromEntries(['sift', 'geometry'].map((name) => [`splat.js/${name}`, `/node_modules/splat.js/src/sfm/${name}.js`])) },
   // Splat.js starts its workers by relative path, which Vite's dev bundling breaks.
   optimizeDeps: { exclude: ['splat.js'] },
   // test-scans keeps an old copy of the project, with its tests.
   // Some tests do real geometry, which takes seconds when the computer is busy.
-  test: { include: ['src/**/*.test.{ts,tsx}', 'share/**/*.test.ts', 'scripts/*.test.ts', 'bench/*.test.mjs'], testTimeout: 30_000, css: { include: [/shared\.css/] } },
+  test: { include: ['src/**/*.test.{ts,tsx}', 'bench/*.test.mjs'], testTimeout: 30_000 },
   worker: { format: 'es', plugins: () => [solverFixes()] },
   // The licences of what ships ask for their text to come along.
   build: { license: { fileName: 'licenses.md' } },

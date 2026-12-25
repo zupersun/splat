@@ -1,6 +1,6 @@
 # What we found, and what we do differently
 
-Splat Scanner is a web page. Someone films an object with their phone, and the phone builds a 3D object from the film. The film never leaves the phone, and nobody needs an account. Only a finished object that someone chooses to share is uploaded.
+Splat Scanner is a web page. Someone films an object with their phone, and the phone builds a 3D object from the film. The film never leaves the phone, and nobody needs an account. Nothing is uploaded.
 
 The result is a **Gaussian splat**: a 3D object made of hundreds of thousands of small, soft, coloured discs, called splats. The usual way to make one takes minutes on a strong graphics card. The page has to work inside Safari on an iPhone, where a tab is ended at about 2 GB of memory.
 
@@ -31,7 +31,7 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 9 | Showing the outline model its last pictures again | Behaviour known; for the cure we found nobody describing it |
 | 10 | All cameras placed, and still wrong | Known, used as published |
 | 11 | The underside from single pictures | Known idea, new combination |
-| 12 | Share links that cannot cost anything | Known, used as published |
+| 12 | Share links that cannot cost anything (built, then dropped) | Known, used as published |
 | 13 | One lost link tears an object in half | Known idea, new setting |
 | 14 | Thin things are lost after one bad outline | Known idea, new setting |
 | 15 | Fewer pictures are not free speed | Known, a failed experiment |
@@ -39,6 +39,9 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 17 | The outline model forgets a handle for good | Behaviour known; for the cure we found nobody describing it |
 | 18 | A shape cannot vouch for the guess it was made from | Known, used as published |
 | 19 | A broken camera solve needs another start, not another lens | Known idea, new setting |
+| 20 | A page that films must be complete before it asks for the camera | Known, used as published |
+| 21 | Taking the lamp off an object without taking its colours | Known idea, new setting |
+| 22 | The print was filmed sharp and mixed blurred | Known idea, new setting |
 
 **Words used below**
 
@@ -447,29 +450,9 @@ SSIM rose from 0.695 to 0.724. The overlap of the outlines (IoU) stayed at 0.973
 
 ## 12. Share links that cannot cost anything
 
-**The problem.** A finished object has to open from a texted link. It has 3 to 5 MB, and the person who runs the page wants no bill, ever, whatever strangers do with it.
+*Dropped on 2026-12-25, before it was ever online: a finished object is now packaged as a file instead. The code is in commit `b452427`, in `share/`.*
 
-**What is normally done.** Files go into object storage such as Cloudflare's R2 or Amazon's S3. Both have free allowances, but need a payment card, and charge for what goes over.
-
-**What we do instead.** The object goes into Workers KV, a store meant for small settings, on a plan without a payment card. When an allowance is used up, Cloudflare answers with an error and not with a bill. Our own limits are lower and come first, so that people read a sentence and not an error ([`limits.ts`](../share/worker/limits.ts)):
-
-| Cloudflare's free limit | Ours |
-|---|---|
-| 1 GB stored | 900 MB, and 8 MB for one object |
-| 1,000 writes a day | 100 objects a day, of 2 writes each, and 20 from one address |
-
-Links end after seven days, by the store's own expiry. That makes room without anybody cleaning up.
-
-*No accounts, but only the sharer can delete.* The browser makes up a random secret and keeps it. The link contains only its hash. So nobody can guess a link or write over someone else's, and sending the same object again after a lost connection gives the same link ([`ids.ts`](../share/worker/ids.ts)).
-
-**Evidence.** Tried from upload to deletion in Chrome and in Safari's engine, on one computer, with a stand-in for Cloudflare's store. The limits are covered by unit tests in `share/worker`.
-
-**Limits.**
-
-- Not tried on Cloudflare itself yet, nor from a phone.
-- The free plan gives 10 ms of computing per request. Checking an upload took 4 to 6 ms on a Mac, with peaks above 10 [D].
-- KV cannot count safely. Many uploads within one minute can go over our limits, and then Cloudflare's stop them.
-- Some 200 to 280 objects fit at once. Someone with many addresses could fill that for a week.
+The idea was to keep shared objects in Cloudflare's Workers KV, a store meant for small settings, on a plan without a payment card. When an allowance is used up, Cloudflare answers with an error and not with a bill. Our own limits were lower and came first. Links ended after seven days by the store's own expiry, and a secret in the sharer's browser decided who may delete. It worked in Chrome and in Safari's engine against a stand-in for Cloudflare's store, and was never tried on Cloudflare itself.
 
 **How new.** *Known, used as published*, in a use it was not made for. KV [allows values of up to 25 MB](https://developers.cloudflare.com/kv/platform/limits/).
 
@@ -683,3 +666,78 @@ Scans whose first solve works never get here. All 20 computer-made scans came ou
 - A scan that was filmed zoomed in was the reason to be careful. Two copies of a real scan, cropped to lenses of about 1.1 and 1.4, needed no second start at all: the first solve corrected the lens by itself.
 
 **How new.** *Known idea, new setting.* Trying several starting pairs is common, and Splat.js can do it too, for the solve that works. Using it in place of the lens search is what fits phones, whose lenses are all much alike.
+
+---
+
+## 20. A page that films must be complete before it asks for the camera
+
+**The problem.** On an iPhone the page opened, the tapped object could not be lit up, and after filming came "Something went wrong". After a reload the camera had to be allowed a second time.
+
+**What we found.** Web pages usually fetch their large parts only when they are needed. Here those were the outline model, the background workers, and the screen that builds the object. The page itself was there, but the connection was not. So everything up to the end of filming seemed to work, and the 89 pictures were filmed for a page that could not build. Cutting the connection right after opening the page gave the same messages in the same order. Why it was gone on that day is not known for certain.
+
+**What we do instead** ([`tools.ts`](../src/tools.ts)). The page fetches all of its parts as soon as it opens. Nobody can start before they are here and the outline model is on its way. If something is missing, the page says so while there is still nothing to lose. The browser is told to keep the parts, because by default many hosts have it ask again every time, and that fails without a connection.
+
+**Evidence.** A film was played into the page in Chrome, and the server was stopped for good at different moments:
+
+| Server stopped | Before | After |
+|---|---|---|
+| Right after the page opened | Filmed, then an error | Says so, and does not ask for the camera |
+| Before the object was tapped | Not tried | Object finished |
+| While filming | Not tried | Object finished |
+
+**Limits.** Tried on a Mac, not on the iPhone yet. On a slow connection the first visit waits longer before filming.
+
+**How new.** *Known, used as published.* Fetching ahead is common for pages that work offline.
+
+---
+
+## 21. Taking the lamp off an object without taking its colours
+
+**The problem.** A white earbud, filmed between a yellow lamp and a window, came out half yellow and half blue. The person's own shadow made the far side darker.
+
+**What we thought first, and why it was wrong.** Phones change brightness and colour while they film. The table shows by how much: the same places on it were up to 26% brighter and 28% darker than usual from picture to picture, and their balance of red to blue moved by about 20% either way. We took that out of all 66 pictures and built the earbud again. The yellow and the blue side stayed. So most of it was real light, and not the camera.
+
+**What we do instead** ([`evenLight.ts`](../src/shape/evenLight.ts)). Light and paint look the same in one spot, but not between neighbours. Light changes gently as a surface curves. Paint changes at sharp borders, or on flat parts, where all is lit alike. So the page compares up to 60,000 pairs of neighbours that face slightly different ways, and finds the smooth light, by direction, that explains most of their differences. That light is divided out.
+
+Three rules keep it from taking real colours:
+
+1. *Sharp bends do not count.* At an edge, the colours of both sides run into each other.
+2. *Pure colours do not count.* A green square holds almost no red, so a trace of red there looks like a great change of light.
+3. *The whole surface has to speak for it.* Otherwise the few white parts of a cube decide for all of it.
+
+**Evidence.** Seven finished objects, before and after. The numbers say how far the balance of red to blue moved, from the 5% of the surface that moved most one way to the 5% that moved most the other way.
+
+| | Moved by |
+|---|---|
+| White earbud, lamp on one side | -15% to +17% |
+| White bottle with a label | -12% to +6% |
+| Coloured cube, under a warm lamp | -10% to +6% |
+| Two other scans of coloured cubes | -2% to +3% |
+| Juice box, car key | -1% to +2% |
+
+It takes about 0.1 seconds on a Mac.
+
+**Limits.**
+
+- Colours that change gently around a round thing, such as an apple that goes from red to green, look like light to it and are partly evened out. We have not filmed one.
+- Shadows with an edge stay, and so does the dark in a fold.
+- Part of the lamp stays on the earbud. The strength was chosen by eye on these same objects.
+- Our computer-made scans score 0.1 dB lower with it (19.09 to 18.98 dB, 20 scans), because their right answers have the light in them.
+
+**How new.** *Known idea, new setting.* Telling light from paint by how fast each changes is [Retinex](https://en.wikipedia.org/wiki/Color_constancy), from 1971. Here the measured surface says where light may change at all.
+
+---
+
+## 22. The print was filmed sharp and mixed blurred
+
+**The problem.** In the pictures of the earbud one can read the small "R" on its stem. On the finished object it was a smudge.
+
+**What we found.** Up to six pictures decide the colour of every point. The surface is measured a little wrong, above all on plain white plastic, so each picture puts the "R" in a slightly different place. Mixing them blurs it.
+
+**What we do instead** ([`paint.ts`](../src/shape/paint.ts)). Paint once, roughly. Then bend every picture a little, smoothly, by a few pixels, to where it agrees best with that paint. Paint again, and repeat: four rounds, with one in five points. Where there is nothing to see, a picture stays as it was.
+
+**Evidence.** The "R" can be read, the lettering and the orange on a juice box are crisper, and smears along the earbud's lower edge are gone. On 20 computer-made scans nothing changed: 18.98 dB before and after, and the same shapes. Used for the rough paint too, which helps to join sides, it made some of those scans worse, so only the final paint does it. It adds about half a second on a Mac.
+
+**Limits.** It corrects where colours go, not the shape: a rim that was measured too soft stays soft. It cannot make anything sharper than the pictures.
+
+**How new.** *Known idea, new setting.* Bending pictures until they agree is known from [colour maps for scanned rooms](https://dl.acm.org/doi/10.1145/2601097.2601134) (Zhou and Koltun, 2014). We bend by a coarse grid across each picture, as they do.

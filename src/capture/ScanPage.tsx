@@ -6,11 +6,14 @@ import { WorkingPage } from '../build/WorkingPage';
 import { checkSupport } from '../build/support';
 import type { Tap } from '../cutout/cutOutObject';
 import type { LiveOutlines } from '../cutout/liveOutlines';
-import { Outliner, type Pick } from '../cutout/outliner';
+import { fetchWhole } from '../cutout/files';
+import { fetchModel, Outliner, type Pick } from '../cutout/outliner';
 import { OTHER_TAB, takeTurn } from '../oneTab';
 import { phoneLog } from '../phoneLog';
+import { DownloadProblem } from '../problems';
 import { tidyScans } from '../store/lastScans';
 import { ScanStore } from '../store/scanStore';
+import { fetchParts, Tools, type Arrival } from '../tools';
 import { diedWhileFilming } from './filmingDied';
 import type { Doubt } from './doubt';
 import { cameraErrorMessage, guide, PICK_TEXT, saysItEnds, whatNow, type Hint, type PickHint } from './guidance';
@@ -27,6 +30,7 @@ import { ScanSession, type EndReason, type PauseReason } from './scanSession';
 // The solver and the 3D library are large, so they load only once there is something to build.
 const loadBuildScreen = () => import('../build/BuildScreen');
 const BuildScreen = lazy(loadBuildScreen);
+const tools = new Tools({ parts: async () => { await fetchParts(fetchWhole); await loadBuildScreen(); }, model: fetchModel });
 
 type Phase =
   /** `busy` when another tab is at work. */
@@ -84,6 +88,7 @@ const ANSWER_WAIT_MS = 15_000;
 /** The stop button comes where "Scan this" was, and a double tap there must not end the scan. */
 const DOUBLE_TAP_MS = 600;
 
+const NO_TOOLS = 'A part of this page did not arrive, so nothing can be scanned yet. Check your connection, then load the page again.';
 const NO_STORAGE =
   'This browser would not let the page keep pictures. Close other tabs that have this page open, or leave private browsing, then try again.';
 
@@ -108,6 +113,7 @@ export function ScanPage() {
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   /** The screen that the page before this one was showing, in the middle of a build. */
   const [before] = useState(() => (restartPending() ? handedOver() : undefined));
+  const [arrival, setArrival] = useState<Arrival>('arriving');
   const [phase, setPhase] = useState<Phase>(() => ({ name: restartPending() ? 'resuming' : 'intro' }));
 
   const openStore = () =>
@@ -164,6 +170,11 @@ export function ScanPage() {
     document.addEventListener('visibilitychange', look);
     return () => document.removeEventListener('visibilitychange', look);
   }, [busy]);
+
+  useEffect(() => {
+    tools.fetch();
+    return tools.watch(setArrival);
+  }, []);
 
   useEffect(() => {
     setHighlight(new Highlight(still.current!, light.current!));
@@ -262,8 +273,6 @@ export function ScanPage() {
     } catch {
       return giveUp(NO_STORAGE);
     }
-    // Fetched now, while there is a connection. A failure shows up when it is needed.
-    void loadBuildScreen().catch(() => {});
     withModel.current = !diedWhileFilming();
     outliner.keepOpen = true;
     const asked = performance.now();
@@ -369,6 +378,11 @@ export function ScanPage() {
       setPhase({ name: 'picking', hint: 'found', tap, now: found });
     } catch (error) {
       phoneLog('the object could not be lit up:', String(error));
+      // The first screen says so. Nothing is filmed yet, so nothing is lost.
+      if (error instanceof DownloadProblem && turn.current === mine) {
+        tools.fail(error);
+        return void session.current?.finish();
+      }
       if (turn.current === mine) setPhase({ name: 'picking', hint: 'unavailable', tap });
     }
   };
@@ -407,20 +421,27 @@ export function ScanPage() {
         <section className="page">
           <h1>Scan something</h1>
           {phase.problem && <p role="alert">{phase.problem}</p>}
+          {arrival === 'missing' && <p role="alert">{NO_TOOLS}</p>}
           <ul>
             <li>Point the camera at the object and tap it.</li>
             <li>Move around it slowly, all the way if you can. Keep all of it in view.</li>
             <li>To get the other sides, turn it or lay it on its side, take your hand away, and film around it again.</li>
             <li>The scan stops by itself when it has seen every side it can.</li>
           </ul>
-          <button className="button primary" onClick={() => void start()}>
-            Start scanning
-          </button>
+          {arrival === 'missing' ? (
+            <button className="button primary" onClick={() => location.reload()}>
+              Load the page again
+            </button>
+          ) : (
+            <button className="button primary" disabled={arrival === 'arriving'} onClick={() => void start()}>
+              {arrival === 'arriving' ? 'Getting ready…' : 'Start scanning'}
+            </button>
+          )}
           {phase.offers?.map((offer) =>
             offer.does === 'delete' ? (
               <DeleteButton key={offer.label} label={offer.label} onDelete={() => take(offer)} />
             ) : (
-              <button key={offer.label} className="button" onClick={() => take(offer)}>
+              <button key={offer.label} className="button" disabled={arrival !== 'here'} onClick={() => take(offer)}>
                 {offer.label}
               </button>
             ),

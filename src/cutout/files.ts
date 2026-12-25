@@ -34,9 +34,7 @@ export const STALLED_MS = 30_000;
  */
 export async function fetchAhead(folder: string, { loader, program, model }: EngineFiles, onProgress: (share: number) => void = () => {}): Promise<void> {
   // The browser keeps these two, because the library fetches them itself.
-  const programs = [loader, program].map(async (name) => {
-    await (await fetchFile(folder + name, () => {})).arrayBuffer();
-  });
+  const programs = [loader, program].map((name) => fetchWhole(folder + name));
   // Private browsing may refuse the shelf. Then the model is fetched when it is opened.
   const shelf = await globalThis.caches?.open(SHELF).catch(() => undefined);
   const wait = [...programs];
@@ -48,6 +46,11 @@ export async function fetchAhead(folder: string, { loader, program, model }: Eng
   }
   await Promise.all(wait);
   onProgress(1);
+}
+
+/** Fetches a file that the browser then keeps. Fails with a DownloadProblem. */
+export async function fetchWhole(url: string): Promise<void> {
+  await (await fetchFile(url, () => {})).arrayBuffer();
 }
 
 async function fetchFile(url: string, onProgress: (share: number) => void): Promise<Response> {

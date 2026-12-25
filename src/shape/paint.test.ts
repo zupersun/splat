@@ -50,3 +50,39 @@ it('does not give a side the light of the one beside it', () => {
   // By place in the picture alone, it was 30% off.
   expect(Math.abs(average(0.4, 0.46) / average(-0.2, 0.2) - 1)).toBeLessThan(0.12);
 });
+
+it('keeps fine print sharp when the pictures are a little out of line', () => {
+  const step = 0.008;
+  const [at, facing]: number[][] = [[], []];
+  for (let x = -HALF + step; x < HALF; x += step) {
+    for (let y = -HALF + step; y < HALF; y += step) {
+      at.push(x, y, HALF);
+      facing.push(0, 0, 1);
+    }
+  }
+  const points = { count: at.length / 3, at: Float32Array.from(at), facing: Float32Array.from(facing) };
+  /** Light and dark squares, about 11 pixels wide, on grey. */
+  const print = (x: number, y: number) => (Math.max(Math.abs(x), Math.abs(y)) > 0.35 ? 0.5 : Math.sin(x * 43) * Math.sin(y * 43) > 0 ? 0.8 : 0.2);
+  const spots: Vec3[] = [[-0.5, 0, 3], [0, 0.4, 3], [0.5, 0, 3], [0, -0.4, 3], [0.3, 0.3, 3], [-0.3, -0.3, 3]];
+  const views = spots.map((from, s): View => {
+    const view = picture(from, 0.5, 0.5);
+    const { R, t } = undo(view.camera);
+    for (let q = 0; q < SIZE * SIZE; q++) {
+      const way = turn(R, [((q % SIZE) + 0.5 - SIZE / 2) / FOCAL, (Math.floor(q / SIZE) + 0.5 - SIZE / 2) / FOCAL, 1]);
+      const far = (HALF - t[2]) / way[2];
+      if (view.outline[q]) view.rgb.fill(print(t[0] + way[0] * far, t[1] + way[1] * far) * 255, q * 3, q * 3 + 3);
+    }
+    // Where the camera is thought to be is up to six pixels off, for each another way.
+    return { ...view, camera: { ...view.camera, cx: SIZE / 2 + 6 * Math.cos(s * 2.4), cy: SIZE / 2 + 6 * Math.sin(s * 2.4) } };
+  });
+  const { colour } = paint(points, views, step, true);
+  const [light, dark]: number[][] = [[], []];
+  for (let i = 0; i < points.count; i++) {
+    const [x, y] = [at[i * 3], at[i * 3 + 1]];
+    // The middles of the squares.
+    if (Math.max(Math.abs(x), Math.abs(y)) > 0.3 || Math.min(Math.abs(Math.sin(x * 43)), Math.abs(Math.sin(y * 43))) < 0.8) continue;
+    (print(x, y) > 0.5 ? light : dark).push(colour[i * 3]);
+  }
+  const average = (all: number[]) => all.reduce((sum, v) => sum + v, 0) / all.length;
+  expect(average(light) - average(dark)).toBeGreaterThan(0.5);
+});

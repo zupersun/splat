@@ -19,7 +19,7 @@ export async function giveFile(file: File): Promise<Given> {
 }
 
 /** Null when the sheet did not open. */
-export async function share(what: ShareData): Promise<'shared' | 'cancelled' | null> {
+async function share(what: ShareData): Promise<'shared' | 'cancelled' | null> {
   try {
     await navigator.share(what);
     return 'shared';

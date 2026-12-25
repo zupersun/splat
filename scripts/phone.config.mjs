@@ -8,8 +8,16 @@ const LONGEST_LOG = 200_000;
 const LARGEST_SCAN = 300_000_000;
 const ALL_SCANS = 3_000_000_000;
 
-/** The headers that the published site gets. */
-const headers = Object.fromEntries(readFileSync('dist-phone/_headers', 'utf8').split('\n').map((line) => /^ +([\w-]+): (.+)$/.exec(line)?.slice(1)).filter(Boolean));
+/** The headers that the published site gets, for each part of it. */
+const rules = readFileSync('dist-phone/_headers', 'utf8').split(/^(?=\/)/m).filter((part) => part.startsWith('/')).map((part) => ({
+  start: part.slice(0, part.search(/\*|\n/)),
+  headers: Array.from(part.matchAll(/^ +([\w-]+): (.+)$/gm), ([, name, value]) => [name, value]),
+}));
+
+function addHeaders({ url }, response, next) {
+  for (const { start, headers } of rules) if (url.startsWith(start)) for (const [name, value] of headers) response.setHeader(name, value);
+  next();
+}
 
 /** Only the page itself may write here. Any website open on this Mac could otherwise post to it. */
 function fromOurPage({ method, headers }) {
@@ -63,11 +71,12 @@ async function saveLog(request, response) {
 
 export default {
   build: { outDir: 'dist-phone' },
-  preview: { allowedHosts: ['.ts.net'], headers },
+  preview: { allowedHosts: ['.ts.net'] },
   plugins: [
     {
       name: 'phone-testing',
       configurePreviewServer({ middlewares }) {
+        middlewares.use(addHeaders);
         middlewares.use('/__scan', saveScan);
         middlewares.use('/__log', saveLog);
       },

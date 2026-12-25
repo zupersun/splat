@@ -37,8 +37,6 @@ export interface Viewer {
 /** The object as it was first seen, without hovering, in a picture of a fixed size. */
 export interface Posed {
   canvas: HTMLCanvasElement;
-  /** Which step of FITS (framing.ts) it took to have all of the object in the picture. */
-  fit: number;
   /** Draws it turned about its upright axis by this many radians. */
   draw(turned: number): void;
   /** Whether the last drawing had its splats in the right order. They are sorted a moment later. */
@@ -204,7 +202,6 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
       setAspect(width / height, FITS[fit]);
       return {
         canvas,
-        fit,
         draw(turned) {
           const orientation = pose.orientation.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(UP, turned));
           drawFrom(orientation, 1, 0, 0, 0);

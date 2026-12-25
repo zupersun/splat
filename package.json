@@ -7,7 +7,6 @@
     "dev": "vite",
     "dev:phone": "scripts/phone.sh",
     "build": "tsc --noEmit && vite build",
-    "build:share": "tsc --noEmit && vite build --config share/vite.config.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

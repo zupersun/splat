@@ -1,6 +1,6 @@
 # Splat Scanner
 
-A React web page, hosted as a subpage of Jasper's personal site, where anyone can scan a physical object with their phone camera, get a 3D Gaussian splat of it, rotate it, view it fullscreen, and share it as a link (mostly by text message) or a downloaded file.
+A React web page, hosted as a subpage of Jasper's personal site, where anyone can scan a physical object with their phone camera, get a 3D Gaussian splat of it, rotate it, view it fullscreen, and save it as a file to keep or send.
 
 ## Constraints from Jasper
 
@@ -10,7 +10,8 @@ These decide what is in scope. Changing one is Jasper's call.
 - **Everything from scan to finished splat runs on the user's phone.** There is no fallback: no laptop hand-off, no server, no home GPU. If the phone struggles, make the work lighter.
 - **A web page, not an app.** React, under the personal site (e.g. `/scan`).
 - **No accounts.** Stateless is fine: a fresh instance on every load is acceptable.
-- **Sharing works flawlessly but stays simple.** A texted link to a page hosting the object, or a file to download and share.
+- **No share links** (dropped by Jasper, 2026-12-25). The object is packaged as something to download and send on. It has to work flawlessly and stay simple. Which kinds of file is being decided.
+- **The camera is asked for once.** A second question looks suspicious to people (Jasper, 2026-12-25). iPhones ask again after every reload, so nothing may make the page reload or break once filming has begun.
 - **Backend and capture come first; frontend polish is later.** The open problem is how splatting and capture work, including how the system knows which object to scan.
 - **At most 10 seconds from the end of filming to the finished object, without losing quality** (set 2026-12-24, when it took 64). So work moves into the filming itself. Several different objects are used to judge quality, not only the cube.
 - **Capture should feel like Face ID enrollment.** The user opens the page, grants the camera, and the screen itself becomes a guided scan that asks only for what it has not captured yet. They move the phone continuously, as if filming. They never take individual photos, open the camera app, or import a video.
@@ -27,12 +28,12 @@ Settle everything else yourself and mention what you chose, so work keeps moving
 
 ## Design in brief
 
-The user's own device does all the compute, in the browser, on WebGPU. The only backend is a small Cloudflare Worker with KV storage for share links (`share/`).
+The user's own device does all the compute, in the browser, on WebGPU. There is no backend.
 
 1. **Capture:** tap the object, see it lit with a border, correct that with more taps or accept it, then move the phone around it while the on-screen guide fills in, and turn the object to show its other sides. The page grabs sharp frames from the live camera by itself.
 2. **Reconstruct:** cut the object out of every picture (MediaPipe), find the cameras from the room (Splat.js), measure the object's surface, lay flat splats on it and paint them from the pictures. Nothing is optimised or "trained". Say "building the splat" to Jasper and to users.
 3. **View:** Spark (three.js) renders it.
-4. **Save or share:** upload `.spz` and a poster to the Worker behind an unguessable link that lasts a week, or save the file or a short video.
+4. **Save or share:** the 3D file, or a short video of one turn.
 
 The rebuilt pipeline (2026-12-24) works on the Mac, in Chrome and in Safari's engine. It finished on the iPhone at 13:36, with a shape Jasper called great, but only after 15 minutes. See the outline model below. If a phone struggles, use fewer or smaller pictures.
 
@@ -57,27 +58,25 @@ The rebuilt pipeline (2026-12-24) works on the Mac, in Chrome and in Safari's en
 - **Flat things such as posters take their own path** (`src/shape/flat.ts`, `sheet.ts`), because a wall gives no depth to find cameras from.
 - **iPhones do not run JavaScript in an `.html` file opened from Messages or Files,** and nothing opens a `.spz`. A texted 3D file needs `/view`.
 - **Splat.js is not on npm.** It is installed from a GitHub tarball pinned to a commit. Its `index.js` can also load Mediabunny (MPL-2.0) for video files; we do not use that, and the build leaves it out.
-- **Link previews in Messages do not run JavaScript.** The `/s/:id` HTML must already contain that object's `og:image`.
-- **Nothing here can bill.** Shared objects are in Workers KV, which fails with an error past its free limits (Jasper chose it over R2 for that, 2026-12-25). Use nothing on Cloudflare that needs a payment card.
-- **KV is up to a minute behind and cannot count.** Never ask for a link before it exists, or it stays missing there for a while. The share limits count a list of what is stored (`share/worker/limits.ts`).
+- **Nothing here can bill.** Use nothing on Cloudflare that needs a payment card.
+- **Nobody films before all of the page is here** (`src/tools.ts`). It fetches every part and the outline model when it opens. Otherwise somebody without a connection films, and only then learns that the build screen never arrived (Jasper's iPhone, 2026-12-25). `public/_headers` lets the browser keep the parts, so that the connection may go away while filming. The phone server reads those rules only when it starts.
 - **Use only MIT, Apache or BSD code and weights.** Several well-known splat projects, including the original Inria 3DGS code, are non-commercial.
 
 ## Current state (2026-12-24)
 
 Built: guided scan with a tap on the object, which can be filmed on after it has ended (`src/capture`), storage (`src/store`), outlines (`src/cutout`), shape and paint (`src/shape`), the steps around them (`src/build`), and the viewer (`src/viewer`, `/view`). Jasper's second real scan was unusable with the old, optimising build, so building was replaced. The same pictures now give a clean cube on the Mac. **On the iPhone the old cube pictures gave a good object (13:36), in the lighter version.** Timings per picture are in `phone.log`.
 
-Save and share links are built (2026-12-25) and tested on the Mac, in Chrome and in Safari's engine, against a stand-in for Cloudflare. They are not online: `share/README.md` has the steps, which need Jasper's account. Without `VITE_SHARE_URL` the page offers no links. The last object stays until a newer one is finished (`src/store/lastScans.ts`). Outlines while filming and the lit object have not been tried on the iPhone yet.
+Saving is built (`src/share`): the 3D file and a video. The code of the dropped share links is in commit `b452427`, in `share/`. The last object stays until a newer one is finished (`src/store/lastScans.ts`). On the iPhone the cube with 91 pictures took 68 s on 2026-12-25, with nothing done ahead, because the page had lost its connection.
 
 Keep page plus GPU memory under about 1 GB, and measure before raising anything. If a build dies, the page reloads itself and carries on with lighter settings, twice at most. Raise `BUILD_VERSION` (`src/build/version.ts`) when the build steps change; saved outlines are thrown away with it.
 
-Before launch: remove the "Send pictures to my Mac" button, settle where the outline models are served from (`cutout-files/`, too large for Cloudflare's free static hosting), and settle the page's addresses. Links such as `/`, `/scan` and `/view` assume it owns the whole site.
+Before launch: remove the "Send pictures to my Mac" button, settle where the outline models are served from (`cutout-files/`, too large for Cloudflare's free static hosting), and settle the page's addresses. Addresses such as `/`, `/scan` and `/view` assume it owns the whole site.
 
 ## Commands
 
 - `npm run dev`: local server.
 - `npm run dev:phone`: builds, then serves to Jasper's own devices through Tailscale with a real certificate, because phones only allow the camera over HTTPS. It serves the finished build because the development server can reload the page when a phone reconnects, which looks like a memory crash. The phone's build log (steps, timings, errors, no pictures) lands in `phone.log`; read it before asking Jasper what happened. Pictures that Jasper sends land in `test-scans/`. This build goes to `dist-phone/` and must never be published.
 - `npm test`, `npm run build` (includes the type check).
-- `npm run build:share`: the page behind a link, into `share/site`. `node share/test/serve.mjs` runs the share backend on this computer.
 - `node scripts/make-sample.mjs`: rebuilds the sample mug.
 - `bench/`: computer-made test scans with known answers, and the scoring. See its README.
 - `cutout-files/` is not in git: `src/cutout/browser/files.mjs` fills it.

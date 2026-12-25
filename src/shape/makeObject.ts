@@ -8,6 +8,7 @@ import { oddOneOut, outlinesAgree, outlinesAllAgree, outlinesRoughlyAgree } from
 import type { Crew } from './crew';
 import { lineUpDetails } from './details';
 import { measureDepths } from './depth';
+import { evenLight } from './evenLight';
 import { sideOf, spread, type Middle, type Side } from './fit';
 import { fillGaps } from './gaps';
 import { carve } from './grid';
@@ -120,11 +121,12 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
   const finer = Math.round(FINER * stretch);
   let surface = pointsOn(solid, finer);
   const step = grid.cell / finer;
-  let colours = paint(surface, shots.map((shot) => viewOf(shot, Math.min(Math.round(colourPixels * stretch), shot.size))), step);
+  let colours = paint(surface, shots.map((shot) => viewOf(shot, Math.min(Math.round(colourPixels * stretch), shot.size))), step, true);
   if (filmedOf(colours) < NOTHING_THERE) throw nothingSolid();
   ({ points: surface, paint: colours } = endBehind(solid, surface, colours, shots.map(({ camera }) => camera), place, finer));
   await onProgress('finishing', 0.9);
   const unseen = largestUnseen(surface, colours.filmed, step);
+  evenLight(surface, colours, step);
   const open = fillGaps(surface, colours, place, step) > OPEN;
   const placed = layTiles(surface, colours, solid, step, place.up, place.reach);
   return { ...placed, leftOut, open, unseen, positions: positions.length + moments(extra.map(([shot]) => shot)).length, cameras: shots.map(({ picture, camera: { R, t } }) => ({ picture, R, t })), filled: shareFilled(solid, views) };

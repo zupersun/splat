@@ -4,3 +4,9 @@
   Permissions-Policy: camera=(self), gyroscope=(self), accelerometer=(self), microphone=(), geolocation=(), payment=(), usb=()
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+# These have a new name whenever they change. A lost connection then does not matter once they have arrived.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+# These keep their names, so a phone may use an old one for a day.
+/cutout-files/*
+  Cache-Control: public, max-age=86400

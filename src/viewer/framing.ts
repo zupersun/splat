@@ -32,9 +32,7 @@ export function halfHeight(aspect: number): number {
 
 /**
  * How much more than usual a picture shows, so that all of the object is in it. The view
- * on the screen is fitted to the bulk of the object, and lets a straw stick out. A few
- * fixed steps, because the page behind a link has to scale the picture back with its
- * styles alone (share/page/shared.css).
+ * on the screen is fitted to the bulk of the object, and lets a straw stick out.
  */
 export const FITS = [1, 1.2, 1.4, 1.7];
 /** Share of splats that may be outside, which are strays. */

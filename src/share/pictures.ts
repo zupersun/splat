@@ -1,10 +1,6 @@
-// The picture and the video of a finished object, both taken from the viewer on the screen.
+// The video of a finished object, taken from the viewer on the screen.
 
 import type { Posed, Viewer } from '../viewer/createViewer';
-
-/** Chat apps want at least 900 pixels across for a large preview. */
-const POSTER_SIDE = 1200;
-const POSTER_QUALITY = 0.85;
 
 const VIDEO_SIDE = 720;
 const VIDEO_FRAMES = 30;
@@ -25,21 +21,6 @@ export function videoFormat(): VideoFormat | null {
   if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) return null;
   const type = ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8'].find((one) => MediaRecorder.isTypeSupported(one));
   return type ? { type, ending: type.startsWith('video/mp4') ? 'mp4' : 'webm' } : null;
-}
-
-/** The object as the link shows it first. `fit` is how much smaller than there, see framing.ts. */
-export async function takePoster(viewer: Viewer): Promise<{ poster: Blob; fit: number }> {
-  const posed = viewer.pose(POSTER_SIDE, POSTER_SIDE);
-  try {
-    await settle(posed);
-    posed.draw(0);
-    // Asked for right after drawing, because the browser may empty the canvas later.
-    const poster = await new Promise<Blob | null>((resolve) => posed.canvas.toBlob(resolve, 'image/jpeg', POSTER_QUALITY));
-    if (!poster) throw new Error('No picture came out');
-    return { poster, fit: posed.fit };
-  } finally {
-    posed.end();
-  }
 }
 
 /** Films one turn of the object, which takes as long as the video lasts. */

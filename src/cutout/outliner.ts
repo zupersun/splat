@@ -28,6 +28,12 @@ function files(): Promise<void> {
   }));
 }
 
+/** Fetches the outline model before anybody needs it. */
+export function fetchModel(tell: (share: number) => void): Promise<void> {
+  onArriving = tell;
+  return files();
+}
+
 interface Waiting {
   resolve(answer: never): void;
   reject(error: unknown): void;

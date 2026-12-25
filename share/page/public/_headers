@@ -1,8 +1,0 @@
-# Cloudflare sends these with the scripts and styles. The pages themselves get theirs in share/worker/pages.ts.
-/*
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: no-referrer
-  Cross-Origin-Resource-Policy: same-origin
-# Their names change with their content.
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable

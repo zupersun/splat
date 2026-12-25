@@ -1,6 +1,8 @@
 // Colours the surface from the pictures. The same spot is lit differently in
 // each picture, more so once the object was turned under the lamp, so all
-// pictures are first brought to one shared lighting.
+// pictures are first brought to one shared lighting. And the surface is measured
+// a little wrong, so they do not quite agree where things are, and mixing them
+// would blur the print. So each is first bent a little to agree with the others.
 
 import type { View } from './shot';
 import type { Points } from './surface';
@@ -50,6 +52,12 @@ const SIDES = 6;
 /** Added before taking logarithms, so that black stays finite. */
 const DARK = 0.03;
 const BLUR = [1, 6, 15, 20, 15, 6, 1];
+/** Rounds in which the pictures are lined up with each other, and how far each may move them, in pixels. */
+const NUDGES = [3, 3, 2, 1];
+/** One in so many points is enough for that. */
+const NUDGE_SAMPLE = 5;
+/** Keeps pictures where they are when there is nothing to see. */
+const NUDGE_HOLD = 0.02;
 /** Pictures that decide a point's colour. */
 const VOTERS = 6;
 
@@ -57,34 +65,51 @@ const VOTERS = 6;
 // lists (`const [a, b] = …`) in there, because in Safari that took longer than
 // the calculation.
 
-/** `step` is the distance between neighbouring points. */
-export function paint(points: Points, views: View[], step: number): Paint {
-  const { count } = points;
+/** `step` is the distance between neighbouring points. `fine` keeps small print sharp, which takes longer. */
+export function paint(points: Points, views: View[], step: number, fine = false): Paint {
   const look = looker(points, step);
   // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
   const shown = views.map(look);
   const lights = shareLight(points, views.map((view, s) => sample(points, view, shown[s])));
+  const shifts = views.map(() => new Float32Array(LIGHT_GRID * LIGHT_GRID * 3));
+  const mix = mixer(points, views, lights, shifts);
+  const some = shown.map((all) => all.filter((i) => i % NUDGE_SAMPLE === 0));
+  for (const reach of fine ? NUDGES : []) {
+    const { colour } = mix(some, NUDGE_SAMPLE);
+    views.forEach((view, s) => nudge(points, view, some[s], lights[s], shifts[s], colour, reach));
+  }
+  const { colour, weight } = mix(shown, 1);
+  return { colour, filmed: Uint8Array.from(weight, (w) => (w > 0 ? 1 : 0)) };
+}
+
+/** Gives a colour to one in `every` points, from the pictures that show it. The result is written over by the next. */
+function mixer(points: Points, views: View[], lights: Light[], shifts: Float32Array[]): (shown: Int32Array[], every: number) => { colour: Float32Array; weight: Float32Array } {
+  const { count } = points;
   // The best few of every point: how good, then the colour. All of them would take hundreds of megabytes.
   const samples = new Float32Array(count * VOTERS * 4);
   const colour = new Float32Array(count * 3);
   const weight = new Float32Array(count);
-  views.forEach((view, s) => addPicture(points, view, shown[s], lights[s], samples, colour, weight));
   const voters: Voters = { worth: new Float64Array(VOTERS), colour: new Float64Array(VOTERS * 3), sorted: new Float64Array(VOTERS) };
-  for (let i = 0; i < count; i++) {
-    if (!weight[i]) continue;
-    // Only ever seen slanted: the average of all has to do.
-    if (!settle(samples, i, voters, colour)) for (let k = 0; k < 3; k++) colour[i * 3 + k] = Math.max(0, Math.min(1, Math.exp(colour[i * 3 + k] / weight[i]) - DARK));
-  }
-  return { colour, filmed: Uint8Array.from(weight, (w) => (w > 0 ? 1 : 0)) };
+  return (shown, every) => {
+    for (const list of [samples, colour, weight]) list.fill(0);
+    views.forEach((view, s) => addPicture(points, view, shown[s], lights[s], shifts[s], samples, colour, weight));
+    for (let i = 0; i < count; i += every) {
+      if (!weight[i]) continue;
+      // Only ever seen slanted: the average of all has to do.
+      if (!settle(samples, i, voters, colour)) for (let k = 0; k < 3; k++) colour[i * 3 + k] = Math.max(0, Math.min(1, Math.exp(colour[i * 3 + k] / weight[i]) - DARK));
+    }
+    return { colour, weight };
+  };
 }
 
 /** Adds what one picture shows of the points to their averages, and to their best few where it is among them. */
-function addPicture(points: Points, view: View, shown: Int32Array, light: Light, samples: Float32Array, colour: Float32Array, weight: Float32Array): void {
+function addPicture(points: Points, view: View, shown: Int32Array, light: Light, shifts: Float32Array, samples: Float32Array, colour: Float32Array, weight: Float32Array): void {
   const from: Vec3 = positionOf(view.camera);
   for (let n = 0; n < shown.length; n++) {
     const i = shown[n];
     look(points, view.camera, from, i);
-    const seen = pixelAt(view, here.x - 0.5, here.y - 0.5);
+    placeOnGrid(here.x / view.size, here.y / view.size);
+    const seen = pixelAt(view, here.x - 0.5 + onGrid(shifts, 0), here.y - 0.5 + onGrid(shifts, 1));
     const w = say(here.square);
     weight[i] += w;
     const at = worst(samples, i);
@@ -98,6 +123,59 @@ function addPicture(points: Points, view: View, shown: Int32Array, light: Light,
       colour[i * 3 + k] += w * (Math.log(value) + gain);
       if (better) samples[at + 1 + k] = Math.max(0, Math.min(1, value * Math.exp(gain) - DARK));
     }
+  }
+}
+
+/** Moves what a picture shows, a little and smoothly, to where it agrees best with all of them. `reach` is in pixels. */
+function nudge(points: Points, view: View, shown: Int32Array, light: Light, shifts: Float32Array, colour: Float32Array, reach: number): void {
+  const from: Vec3 = positionOf(view.camera);
+  const cells = LIGHT_GRID * LIGHT_GRID;
+  const bends = new Float32Array(cells * 3);
+  const pulls = new Float32Array(cells * 3);
+  const total = new Float32Array(cells).fill(1);
+  const row = view.size * 3;
+  const far = view.size - reach - 2;
+  for (let n = 0; n < shown.length; n++) {
+    const i = shown[n];
+    look(points, view.camera, from, i);
+    if (here.square < TOO_SLANTED_TO_PAINT) continue;
+    placeOnGrid(here.x / view.size, here.y / view.size);
+    const u = here.x - 0.5 + onGrid(shifts, 0);
+    const v = here.y - 0.5 + onGrid(shifts, 1);
+    if (u < reach + 1 || v < reach + 1 || u > far || v > far) continue;
+    let gx = 0;
+    let gy = 0;
+    let off = 0;
+    for (let k = 0; k < 3; k++) {
+      const gain = Math.exp(onGrid(light.places, k) + bySide(light.sides, points.facing, i, k));
+      const right = between(view.rgb, pixelAt(view, u + reach, v) + k, row);
+      const left = between(view.rgb, pixelAt(view, u - reach, v) + k, row);
+      const below = between(view.rgb, pixelAt(view, u, v + reach) + k, row);
+      const above = between(view.rgb, pixelAt(view, u, v - reach) + k, row);
+      gx += ((right - left) / 510 / reach) * gain;
+      gy += ((below - above) / 510 / reach) * gain;
+      off += colour[i * 3 + k] - (((right + left + below + above) / 1020 + DARK) * gain - DARK);
+    }
+    const w = here.square / (1 + (off / 0.3) ** 2);
+    const to = Math.min(LIGHT_GRID - 1, Math.floor((here.y / view.size) * LIGHT_GRID)) * LIGHT_GRID + Math.min(LIGHT_GRID - 1, Math.floor((here.x / view.size) * LIGHT_GRID));
+    bends[to * 3] += w * gx * gx;
+    bends[to * 3 + 1] += w * gx * gy;
+    bends[to * 3 + 2] += w * gy * gy;
+    pulls[to * 3] += w * gx * off;
+    pulls[to * 3 + 1] += w * gy * off;
+  }
+  const bend = blurred(bends, total);
+  const pull = blurred(pulls, total);
+  for (let c = 0; c < cells; c++) {
+    const a = bend[c * 3] + NUDGE_HOLD;
+    const b = bend[c * 3 + 1];
+    const d = bend[c * 3 + 2] + NUDGE_HOLD;
+    const over = a * d - b * b;
+    const dx = (d * pull[c * 3] - b * pull[c * 3 + 1]) / over;
+    const dy = (a * pull[c * 3 + 1] - b * pull[c * 3]) / over;
+    const much = Math.max(1, Math.hypot(dx, dy) / reach);
+    shifts[c * 3] += dx / much;
+    shifts[c * 3 + 1] += dy / much;
   }
 }
 

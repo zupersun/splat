@@ -54,6 +54,8 @@ Evidence behind [design.md](design.md). Most of it was gathered by 2026-12-20. E
 
 ## 5. Cloudflare
 
+Share links were dropped on 2026-12-25. What is said here about storage is kept for the record.
+
 Checked 2026-12-22 unless noted.
 - **Workers Free:** 100,000 requests per day, 10 ms CPU per request (network waits not counted), 100 MB request body. https://developers.cloudflare.com/workers/platform/limits/
 - **R2 free tier, monthly:** 10 GB-month, 1M Class A operations, 10M Class B; egress and deletes are free. Beyond that, storage is $0.015 per GB-month, rising to $0.0185 on 2027-01-01, Class A $4.50 per million and Class B $0.36 per million. https://developers.cloudflare.com/r2/pricing/

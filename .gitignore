@@ -2,8 +2,6 @@
 node_modules/
 dist/
 dist-phone/
-share/site/
-share/wrangler.local.jsonc
 .vite/
 .wrangler/
 coverage/

@@ -4,9 +4,13 @@ The current plan. Evidence and sources are in [research.md](research.md). Items 
 
 ## 1. User flow
 
-Start page (carousel of example objects, Start button) → guided scan → build progress → final page with the rotatable object, Share, Download and a distraction-free fullscreen view.
+Start page (carousel of example objects, Start button) → guided scan → build progress → final page with the rotatable object, Save and a distraction-free fullscreen view.
 
-Routes: `/scan`, `/s/:id` (shared object), `/view` (drag-and-drop viewer; the file stays local).
+Routes: `/scan`, `/view` (drag-and-drop viewer; the file stays local).
+
+**Before the camera is asked for** (`src/tools.ts`), every part of the page has to be here and the outline model on its way. Until then the button says "Getting ready…". If something does not arrive, the page says so and offers to load itself again, since Safari does not fetch a failed part a second time. `public/_headers` lets the browser keep all parts, so a connection that goes away while filming does no harm.
+
+**To settle later, from Jasper (2026-12-25):** what the first screen offers after a scan that was not finished. "Continue last scan" and "Film more" open the camera, and an iPhone asks for it again after a reload.
 
 ## 2. Capture
 
@@ -85,7 +89,7 @@ Each step runs in a worker that is ended afterwards, because iPhones otherwise k
 
    When two clearly different ways fit about equally well, both are lined up exactly before one is chosen. When the best one then contradicts itself, all are lined up, and the one that fits best is taken.
    Then the result is checked. A position whose outlines or surface contradict most of the others is left out (`check.ts`). Outlines cannot tell the front of a box from its back, or how far a can is turned, so those rivals are tried as well (`rivals.ts`): a box on its other sides, by shape, colour and pattern, and a round thing at every turn, by its label unrolled. A better one is taken. When two are about as good, the position is left out, unless the thing is plain and looks the same either way. The page says that a side is missing only when some side is unseen in the pictures that were used, or thin parts are missing (`missing.ts`).
-7. **Final surface and paint** (`makeObject.ts`, `paint.ts`, `gaps.ts`, `tiles.ts`). All pictures together. The surface is already measured while the helpers still look where the left-out pictures belong, as if none did (`betting.ts`). If one is used after all, it is measured again with it, so the outcome is the same. The light of the pictures is matched by which way a surface faces, then by place in the picture. The side it stood on gets one plain colour, a shadow of the colours around it, and only where it faces down, so that it does not show from the side. A whole side that nobody filmed is closed too, as the outlines leave it, and the colours around it fade into one calm, darker colour. Something filmed only from the front ends just behind the last place that was filmed (`back.ts`), because its outlines leave a deep wedge there.
+7. **Final surface and paint** (`makeObject.ts`, `paint.ts`, `gaps.ts`, `tiles.ts`). All pictures together. The surface is already measured while the helpers still look where the left-out pictures belong, as if none did (`betting.ts`). If one is used after all, it is measured again with it, so the outcome is the same. The light of the pictures is matched by which way a surface faces, then by place in the picture. The side it stood on gets one plain colour, a shadow of the colours around it, and only where it faces down, so that it does not show from the side. A whole side that nobody filmed is closed too, as the outlines leave it, and the colours around it fade into one calm, darker colour. Something filmed only from the front ends just behind the last place that was filmed (`back.ts`), because its outlines leave a deep wedge there. Before they are mixed, the pictures are bent by a few pixels to agree with each other, or fine print blurs. Then the light of the room is taken out where the surface curves (`evenLight.ts`): a white thing between a lamp and a window came out half yellow, half blue.
 
 **While filming,** landmarks are already found in every picture (`lookAhead.ts`) and kept with the scan. That is about 10 of the 64 seconds the cube took on the iPhone. What is not ready when filming ends, the build does itself, with the same outcome.
 
@@ -144,38 +148,9 @@ As soon as a picture's outline is there, a worker (`src/build/solveAhead.ts`, `s
 
 ## 5. Save and share
 
-**Save** (`src/share`): "Save or share" on the finished object and on `/view`. It offers the 3D file (`.spz`) and a video of one full turn: six seconds, 720 by 720, filmed from the viewer itself. Phones open the share sheet only straight from a tap, so the video and the link are made first and then offered in a second button. Safari and Chrome make an mp4 that plays everywhere. A browser that can only make webm says that not every phone plays it, and one that can make neither says so.
+**Save** (`src/share`): "Save or share" on the finished object and on `/view`. It offers the 3D file (`.spz`) and a video of one full turn: six seconds, 720 by 720, filmed from the viewer itself. Phones open the share sheet only straight from a tap, so the video is made first and then offered in a second button. Safari and Chrome make an mp4 that plays everywhere. A browser that can only make webm says that not every phone plays it, and one that can make neither says so.
 
-**Share:** the phone uploads the `.spz` and a 1200 by 1200 JPEG of the first view to a Cloudflare Worker (`share/worker`), which keeps them in Workers KV for seven days. KV and not R2, because KV needs no payment card and so can never bill (Jasper, 2026-12-25; roadmap.md, D5). How to put it online: `share/README.md`.
-
-- The Worker has an address of its own and also serves the page behind the link, so the page host may change. The only ties are two settings: the page knows the Worker's address (`VITE_SHARE_URL`), and the Worker the page's (`PAGES`). Without the first, the page offers no links.
-- An id is the time of sharing plus the hash of a random secret that stays in the sharer's browser. So nobody can guess a link or write over someone else's, the secret alone proves who may delete, and trying again after a lost answer gives the same link. The same object gives the same link while it lives.
-- `/s/<id>` is complete before any script runs: `og:image` and the rest are in it for every visitor, and the picture shows at once, in the place and size where the viewer then draws the object. Parts that stick out, such as a straw, make the picture show more (`FITS` in `src/viewer/framing.ts`).
-- There are no names or texts from people anywhere, so there is nothing to put a script in.
-
-**What fits in the free plan.** Sources and dates are in research.md, section 5.
-
-| Cloudflare's free limit | Our own, reached first | When it is reached |
-|---|---|---|
-| 1 GB stored | 900 MB, objects up to 8 MB | "There is no room for more links right now" |
-| 1,000 writes a day | 100 objects a day, of 2 writes each | "Today's limit for all links together is reached" |
-| 1,000 lists a day | one for each upload | "Links cannot be made right now", until midnight UTC |
-| 100,000 reads a day | none. Opening a link takes 3 reads, so about 33,000 openings | "This cannot be opened right now" |
-| 100,000 requests to Workers a day | none. Opening a link takes 3 as well | Cloudflare's own error page, which we cannot change |
-
-Finished objects have 3 to 5 MB, so about 200 to 280 fit at once. If every link lives its full week, that is about 30 to 40 new ones a day. The 100 are for single busy days. These allowances belong to the whole Cloudflare account and are shared with any other Workers on it.
-
-**What the limits cannot promise.** KV has no safe counters. So each upload lists what is stored and counts that, which also notices what has expired. The list can be a minute behind, so many uploads within one minute can go over a limit. Then Cloudflare's own limit stops them, with an error and not a bill. One address may share 20 objects a day, because mobile carriers put many people behind one. Someone with many addresses can still use up a day, or in the worst case fill the storage for a week. Turnstile is built in for that, and off until its keys are set.
-
-**Checks on uploads:** the size, while reading. The origin, which stops other websites and not programs. The JPEG's headers. The `.spz`'s header, and that it unpacks to exactly the size that its number of splats needs. It is not unpacked in full, because the free plan gives 10 ms of computing per request. The page that shows it checks the whole file again (`checkFile.ts`).
-
-**Privacy:** nothing is logged. With each object the Worker keeps a code made from the sharer's address, the day and the admin secret, to count by. It changes every day and cannot be turned back without the secret.
-
-**Known limits:**
-- A deleted object can be seen for up to about a minute more, in places where it was just opened. A new link may take as long to reach places where someone opened it too early. That page says so and tries again by itself.
-- Deleting works only in the browser that shared, while it keeps its data. Safari may throw that away after a week without a visit.
-- Reports have to be looked up. Nothing tells Jasper about them.
-- Not tried on Cloudflare itself. Whether an upload stays under 10 ms of computing is not known: it took about 4 to 6 ms on the Mac, with peaks above 10.
+**No links** (Jasper, 2026-12-25). Links that opened the object in a page of ours for a week were built and tested on the Mac, and then dropped, never online. They are in commit `b452427`, in `share/`. What to give people instead is open, see section 7.
 
 ## 6. No fallback
 
@@ -183,10 +158,10 @@ All compute between the scan and the finished splat happens on the user's phone 
 
 ## 7. Open decisions
 
-- [ ] Final link lifetime. Built as seven days, Jasper's working number (`LIFETIME` in `share/worker/ids.ts`).
+- [ ] What kind of file a finished object is packaged as, so that whoever gets it can open and turn it with a tap. A `.usdz` with a painted surface, a video, or both?
 - [ ] What does "good enough" quality from an iPhone 17 look like?
 
-From Jasper, 2026-12-22: the site is on Cloudflare today and may move to Vercel or elsewhere, so keep the share backend independent of the page host.
+From Jasper, 2026-12-22: the site is on Cloudflare today and may move to Vercel or elsewhere.
 
 - [ ] MediaPipe contains a maths library (Eigen) under MPL-2.0, which the "only MIT, Apache or BSD" rule does not allow. Accept it with its notice, or drop MediaPipe?
 - [ ] Where the outline models are served from. One file is 35 MB, over the 25 MB that Cloudflare's free static hosting allows per file.

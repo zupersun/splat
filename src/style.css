@@ -106,5 +106,3 @@ a { color: inherit; }
 .sheet.see-through::backdrop { background: none; }
 .sheet .button { flex: 1; }
 .sheet p { font-size: 0.9rem; }
-.sheet progress { width: 100%; accent-color: var(--accent); }
-.link { overflow-wrap: anywhere; font-size: 0.85rem; }
