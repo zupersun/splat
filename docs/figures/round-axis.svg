@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-labelledby="t d">
+  <title id="t">Finding the real axis of a round object</title>
+  <desc id="d">Seen from above. Turned half way round a slightly wrong axis, a can ends up beside itself. Turned only a little and then pulled back by its outlines, the way it moved gives the real axis.</desc>
+  <style>
+    .card{fill:#ffffff;stroke:#d8dade}.ink{fill:#191919}.soft{fill:#5c5f66}.line{stroke:#5c5f66;fill:none}.faint{stroke:#c4c7cc;fill:none}
+    .a{fill:#257de0}.b{fill:#f47230}.al{stroke:#257de0;fill:none}.bl{stroke:#f47230;fill:none}.at{fill:#257de0;fill-opacity:.16}.bt{fill:#f47230;fill-opacity:.18}.panel{fill:#f4f5f7}.solid{fill:#dfe2e7;stroke:#5c5f66}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px}.h{font-size:17px;font-weight:600}.m{text-anchor:middle}.e{text-anchor:end}.s{font-size:14px}
+    @media (prefers-color-scheme:dark){.card{fill:#191919;stroke:#3a3d42}.ink{fill:#efefef}.soft{fill:#b0b3b8}.line{stroke:#b0b3b8}.faint{stroke:#4c5057}.a{fill:#338ced}.b{fill:#e76624}.al{stroke:#338ced}.bl{stroke:#e76624}.at{fill:#338ced;fill-opacity:.24}.bt{fill:#e76624;fill-opacity:.26}.panel{fill:#232529}.solid{fill:#33363c;stroke:#b0b3b8}}
+  </style>
+  <rect class="card" x=".5" y=".5" width="799" height="339" rx="10"/>
+  <text class="ink h m" x="140" y="36">1. Guessed axis</text><text class="ink h m" x="400" y="36">2. Turn a little, let go</text><text class="ink h m" x="660" y="36">3. Real axis</text>
+  <path class="faint" d="M270 20V298M530 20V298"/>
+  <circle class="solid" cx="120" cy="150" r="62" stroke-width="1.5"/><circle class="bt bl" cx="164" cy="150" r="62" stroke-width="2" stroke-dasharray="6 4"/>
+  <path class="b" d="M135 143l14 14M149 143l-14 14" style="stroke:#e76624;stroke-width:3"/>
+  <text class="soft m" x="140" y="246">Turned half way round (dashed),</text><text class="soft m" x="140" y="266">the can stands beside itself and</text><text class="soft m" x="140" y="286">does not seem to be round.</text>
+  <circle class="solid" cx="390" cy="150" r="62" stroke-width="1.5"/><circle class="bt bl" cx="397" cy="141" r="62" stroke-width="2" stroke-dasharray="6 4"/>
+  <path class="al" stroke-width="2.5" d="M451 98A78 78 0 0 1 476 150M469 142l7 9 7-9"/><text class="ink" x="478" y="112">20°</text>
+  <path class="al" stroke-width="2.5" d="M404 134L391 149M392 140l-2 10 10-2"/>
+  <text class="soft m" x="400" y="246">After 20 degrees it is off by little.</text><text class="soft m" x="400" y="266">The outlines pull it into place.</text><text class="soft m" x="400" y="286">Then the same with 60 degrees.</text>
+  <circle class="solid" cx="660" cy="150" r="62" stroke-width="1.5"/><path class="al" stroke-width="2.5" d="M660 72A78 78 0 1 1 582 150M575 158l7-9 7 9"/><path style="stroke:#338ced;stroke-width:3" d="M653 143l14 14M667 143l-14 14"/>
+  <text class="soft m" x="660" y="246">Turn and pull together went</text><text class="soft m" x="660" y="266">around the real axis. Now every</text><text class="soft m" x="660" y="286">turn can be tried by its label.</text>
+  <text class="soft s m" x="400" y="322">A can seen from above. The distance between the axes is exaggerated.</text>
+</svg>

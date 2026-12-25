@@ -1,0 +1,265 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Tap } from '../cutout/cutOutObject';
+import { FakeOutliner } from '../cutout/fakeOutliner';
+import type { LiveOutlines } from '../cutout/liveOutlines';
+import { FakeDocument } from './fakeDocument';
+import type { Job } from './object.worker';
+import type { State } from './BuildScreen';
+
+const SOLVED = { positions: [[0, 1, 2, 3, 4, 5, 6, 7, 8]], outlines: [] };
+const BUILT = { bytes: new ArrayBuffer(1), start: [0, 0, 1], leftOut: 0, open: false, unseen: 0, filled: 1, positions: 1, pictures: 9, splats: 5, flat: false };
+let job: (job: Job) => Promise<unknown>;
+let slow = false;
+let mayReload = true;
+vi.mock('../pageSpeed', () => ({ isSlow: () => slow }));
+vi.mock('./runJob', () => ({ runJob: (asked: Job) => job(asked) }));
+vi.mock('../viewer/SplatViewer', () => ({ SplatViewer: () => null }));
+vi.mock('../cutout/outliner', async (original) => ({ ...(await original<typeof import('../cutout/outliner')>()), methods: () => ['tracker'] }));
+const { build, goBack } = await import('./BuildScreen');
+const { ScanStore } = await import('../store/scanStore');
+const { outlinesOf } = await import('./version');
+
+const kept = () => {
+  const map = new Map<string, string>();
+  return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => map.set(k, v), removeItem: (k: string) => map.delete(k) };
+};
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+  vi.stubGlobal('document', new FakeDocument());
+  vi.stubGlobal('sessionStorage', kept());
+  vi.stubGlobal('localStorage', kept());
+  vi.stubGlobal('addEventListener', () => {});
+  vi.stubGlobal('location', { reload: vi.fn() });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  job = async ({ kind }) => (kind === 'solve' ? { solved: SOLVED } : { built: BUILT });
+  slow = false;
+  mayReload = true;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function scan(pictures = 12) {
+  const store = await ScanStore.open();
+  const scanId = await store.createScan({ width: 1, height: 1, label: '' });
+  for (let i = 0; i < pictures; i++) await store.addFrame(scanId, i, { image: new Blob([String(i)]), time: i, focus: 1 });
+  await store.saveProgress(scanId, { tap: { picture: 0, x: 0.5, y: 0.5 } });
+  const outliner = new FakeOutliner();
+  const run = async (newTap?: Tap, signal = new AbortController().signal, live?: LiveOutlines) => {
+    outliner.calls = [];
+    const states: State[] = [];
+    const work = { store, scanId, outliner: outliner.real, live, readFrames: () => store.frames(scanId), unsaved: { splat: null }, signal, mayReload: () => mayReload, show: (state: State) => states.push(state) };
+    await build(work, newTap && { tap: newTap, ...FakeOutliner.pick(newTap.picture) });
+    return states;
+  };
+  return { store, scanId, outliner, run };
+}
+const other: Tap = { picture: 5, x: 0.1, y: 0.1, at: 7, object: FakeOutliner.pick(5).object };
+
+it('keeps the finished object until a new one is saved, and can go back to it', async () => {
+  const { store, scanId, outliner, run } = await scan();
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+  const first = (await store.progress(scanId)).result;
+
+  // The new tap is on something that is hardly ever in view.
+  outliner.hidden = [0, 1, 2, 3, 6, 7, 8, 9, 10, 11];
+  expect((await run(other)).at(-1)).toMatchObject({ name: 'choosing', problem: expect.stringContaining('only found in 2 of your 12'), canGoBack: true });
+  const { result, before } = await store.progress(scanId);
+  expect(result).toBeUndefined();
+  expect(before?.result).toEqual(first);
+
+  // Another failure in between must not lose it.
+  expect((await run({ ...other, at: 8 })).at(-1)).toMatchObject({ name: 'choosing', canGoBack: true });
+  await goBack(store, scanId);
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+  expect((await store.progress(scanId)).tap?.picture).toBe(0);
+  expect(outliner.calls).toEqual([]);
+});
+
+it('forgets the last object once the new one is saved', async () => {
+  const { store, scanId, run } = await scan();
+  await run();
+  const states = await run(other);
+  expect(states.at(0)).toMatchObject({ name: 'working', canGoBack: true, chosen: { outline: { confidence: 5 } } });
+  expect(states.at(-1)).toMatchObject({ name: 'done' });
+  const { tap, before } = await store.progress(scanId);
+  expect(tap?.picture).toBe(5);
+  expect(before).toBeUndefined();
+});
+
+it('keeps the outline that a new tap picked, so that the next build knows every picture', async () => {
+  const { store, scanId, outliner, run } = await scan();
+  await run();
+  await run(other);
+  expect((await store.outlines(scanId, outlinesOf(other))).filter((o) => o)).toHaveLength(12);
+  await store.saveProgress(scanId, { result: undefined, solved: undefined });
+  expect((await run()).at(-1)).toMatchObject({ name: 'done' });
+  expect(outliner.calls.filter((call) => call !== 'close')).toEqual([]);
+});
+
+it('has nothing to go back to before the first object', async () => {
+  const { outliner, run } = await scan();
+  outliner.picks = [null];
+  expect((await run()).at(-1)).toMatchObject({ name: 'choosing', canGoBack: false });
+});
+
+it('uses the outlines that were saved, but not those of another tap', async () => {
+  const { store, scanId, outliner, run } = await scan();
+  const tap = { picture: 0, x: 0.5, y: 0.5, at: 3, object: FakeOutliner.pick(0).object };
+  await store.saveProgress(scanId, { version: (await import('./version')).BUILD_VERSION, tap });
+  for (let i = 0; i < 9; i++) await store.saveOutline(scanId, i, outlinesOf(tap), FakeOutliner.outline(i));
+  await store.saveOutline(scanId, 9, outlinesOf({ ...tap, at: 2 }), FakeOutliner.outline(9));
+  await run();
+  expect(outliner.calls.slice(0, 5)).toEqual(['open tracker', 'go on after 8, lost 0', 'next 9', 'next 10', 'next 11']);
+  expect((await store.outlines(scanId, outlinesOf(tap))).filter((o) => o)).toHaveLength(12);
+});
+
+it('goes on from the saved outlines after the page died in the next step', async () => {
+  const { outliner, run } = await scan();
+  const stop = new AbortController();
+  job = async () => { stop.abort(new Error('the page is gone')); throw stop.signal.reason; };
+  await run(undefined, stop.signal);
+  job = async ({ kind }) => (kind === 'solve' ? { solved: SOLVED } : { built: BUILT });
+  expect((await run()).at(-1)).toMatchObject({ name: 'done' });
+  expect(outliner.calls.filter((call) => call !== 'close')).toEqual([]);
+});
+
+it('tells the solver what is known already, and where to keep the rest', async () => {
+  const { store, scanId, run } = await scan();
+  await store.saveSightings(scanId, 4, { n: 4 } as never);
+  const jobs: Job[] = [];
+  const answer = job;
+  job = (asked) => { jobs.push(asked); return answer(asked); };
+  await run();
+  const [solve] = jobs;
+  if (solve.kind !== 'solve') throw new Error('It should start with the solver');
+  expect(solve.input.sightings[4]).toEqual({ n: 4 });
+  expect(solve.input.scanId).toBe(scanId);
+});
+
+it('keeps an object made by an older version of the page until a new one is saved, and can open it as it is', async () => {
+  const { store, scanId, run } = await scan();
+  await run();
+  await store.saveProgress(scanId, { version: 1 });
+  job = async ({ kind }) => (kind === 'solve' ? { solved: null } : { built: BUILT });
+  expect((await run()).at(-1)).toMatchObject({ name: 'failed', canGoBack: true });
+  await goBack(store, scanId);
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+});
+
+it('does not load a slow page again under the hands of the person, or without a connection', async () => {
+  const { run } = await scan();
+  const reload = vi.mocked(location.reload);
+  slow = true;
+  mayReload = false;
+  expect((await run()).at(-1)).toMatchObject({ name: 'done' });
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('lets a correcting tap that is still being looked at finish, though the object is ready', async () => {
+  const { outliner, run } = await scan();
+  await run();
+  expect(outliner.calls).not.toContain('close');
+  expect(outliner.keepOpen).toBe(false);
+});
+
+it('keeps the last scan until the new object is saved', async () => {
+  const last = await scan();
+  await last.run();
+  const next = await scan();
+  // A build that fails changes nothing.
+  next.outliner.picks = [null];
+  expect((await next.run()).at(-1)).toMatchObject({ name: 'choosing' });
+  expect((await next.store.progress(last.scanId)).result).toBeDefined();
+  expect((await next.run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+  expect((await next.store.scans()).map(({ id }) => id)).toEqual([next.scanId]);
+});
+
+it('gives up the last scan sooner when there is no room for both objects', async () => {
+  const last = await scan();
+  const { store, scanId, run } = await scan();
+  const save = store.saveProgress.bind(store);
+  vi.spyOn(store, 'saveProgress').mockImplementation(async (id, change) => {
+    if (change.result && (await store.has(last.scanId))) throw new DOMException('', 'QuotaExceededError');
+    return save(id, change);
+  });
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+  expect((await store.progress(scanId)).result).toBeDefined();
+});
+
+/** Built from fewer pictures than there are now. */
+async function filmedMore() {
+  const made = await scan();
+  await made.run();
+  const { store, scanId } = made;
+  const film = async (more: number) => {
+    const { frames } = await store.reopen(scanId);
+    for (let i = 0; i < more; i++) await store.addFrame(scanId, frames.length + i, { image: new Blob(['new']), time: 100 + i, focus: 1, afterPause: i === 0 });
+  };
+  return { ...made, film };
+}
+
+it('shows the object as it is when nothing more was filmed, and closes what was made ready for more', async () => {
+  const { scanId, store, outliner, run, film } = await filmedMore();
+  const { result } = await store.progress(scanId);
+  await film(0);
+  outliner.keepOpen = true;
+  const live = { stop: vi.fn() } as unknown as LiveOutlines;
+  expect(await run(undefined, undefined, live)).toEqual([{ name: 'done', splat: result, kept: true, canGoBack: false }]);
+  expect(live.stop).toHaveBeenCalled();
+  expect(outliner.keepOpen).toBe(false);
+});
+
+it('builds again from all pictures after more were filmed, with what was found before, and tells the solver of the pause', async () => {
+  const { store, scanId, outliner, run, film } = await filmedMore();
+  await store.saveProgress(scanId, { seconds: 1000 });
+  await film(6);
+  const jobs: Job[] = [];
+  const answer = job;
+  job = (asked) => { jobs.push(asked); return answer(asked); };
+  const states = await run();
+  expect(states[0]).toMatchObject({ name: 'working', canGoBack: true });
+  expect(states.at(-1)).toMatchObject({ name: 'done', kept: true, canGoBack: false, splat: { stats: { pictures: 18 } } });
+  expect((states.at(-1) as { splat: { stats: { seconds: number } } }).splat.stats.seconds).toBeLessThan(100);
+  expect(outliner.calls.slice(0, 3)).toEqual(['open tracker', 'go on after 11, lost 0', 'next 12']);
+  expect(jobs[0]).toMatchObject({ kind: 'solve', input: { pauses: [12] } });
+  expect((await store.progress(scanId)).before).toBeUndefined();
+});
+
+it('goes back to the object from before when the build with more pictures fails, and builds again only after even more', async () => {
+  const { store, scanId, run, film } = await filmedMore();
+  const { result } = await store.progress(scanId);
+  const answer = job;
+  await film(6);
+  job = async () => ({ solved: null });
+  expect((await run()).at(-1)).toMatchObject({ name: 'failed', canGoBack: true });
+  await goBack(store, scanId);
+  job = answer;
+  expect(await run()).toEqual([{ name: 'done', splat: result, kept: true, canGoBack: false }]);
+  await film(2);
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', splat: { stats: { pictures: 20 } } });
+});
+
+it('keeps the object from before next to one that came out worse with more pictures', async () => {
+  const { store, scanId, run, film } = await filmedMore();
+  const { result } = await store.progress(scanId);
+  const worse = [{ ...BUILT, pictures: 8 }, { ...BUILT, open: true, unseen: 0.2 }];
+  for (const built of worse) {
+    await film(3);
+    job = async ({ kind }) => (kind === 'solve' ? { solved: SOLVED } : { built });
+    expect((await run()).at(-1)).toMatchObject({ name: 'done', canGoBack: true });
+    // Also when the page is opened again.
+    expect((await run()).at(-1)).toMatchObject({ name: 'done', canGoBack: true, splat: { stats: { used: built.pictures } } });
+    await goBack(store, scanId);
+    expect((await run()).at(-1)).toEqual({ name: 'done', splat: result, kept: true, canGoBack: false });
+  }
+});
+
+it('says that a scan is gone instead of building it', async () => {
+  const { store, scanId, run } = await scan();
+  await store.remove([scanId]);
+  expect(await run()).toEqual([{ name: 'failed', message: expect.stringContaining('deleted in another tab'), canRetry: false, canGoBack: false }]);
+});

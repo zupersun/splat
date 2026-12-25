@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" role="img" aria-labelledby="t d">
+  <title id="t">How far other random numbers alone move a score</title>
+  <desc id="d">Largest difference in PSNR between runs of the same code. Mean of the bench: 0.87 dB before the fix and 0.03 dB after. Single scan: 4.8 dB before and up to 0.5 dB after.</desc>
+  <style>
+    .card{fill:#ffffff;stroke:#d8dade}.ink{fill:#191919}.soft{fill:#5c5f66}.line{stroke:#5c5f66;fill:none}.faint{stroke:#c4c7cc;fill:none}
+    .a{fill:#257de0}.b{fill:#f47230}.al{stroke:#257de0;fill:none}.bl{stroke:#f47230;fill:none}.at{fill:#257de0;fill-opacity:.16}.bt{fill:#f47230;fill-opacity:.18}.panel{fill:#f4f5f7}.solid{fill:#dfe2e7;stroke:#5c5f66}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px}.h{font-size:17px;font-weight:600}.m{text-anchor:middle}.e{text-anchor:end}.s{font-size:14px}
+    @media (prefers-color-scheme:dark){.card{fill:#191919;stroke:#3a3d42}.ink{fill:#efefef}.soft{fill:#b0b3b8}.line{stroke:#b0b3b8}.faint{stroke:#4c5057}.a{fill:#338ced}.b{fill:#e76624}.al{stroke:#338ced}.bl{stroke:#e76624}.at{fill:#338ced;fill-opacity:.24}.bt{fill:#e76624;fill-opacity:.26}.panel{fill:#232529}.solid{fill:#33363c;stroke:#b0b3b8}}
+  </style>
+  <rect class="card" x=".5" y=".5" width="799" height="299" rx="10"/>
+  <text class="ink h" x="30" y="36">How far other random numbers alone move a score, in dB</text>
+  <path class="faint" d="M260 62V248M360 62V248M460 62V248M560 62V248M660 62V248"/><path class="line" d="M260 62V248"/>
+  <g class="soft s m"><text x="260" y="266">0</text><text x="360" y="266">1</text><text x="460" y="266">2</text><text x="560" y="266">3</text><text x="660" y="266">4</text></g>
+  <text class="ink e" x="246" y="88">One scan, before</text><path class="b" d="M260 72H736a4 4 0 0 1 4 4V90a4 4 0 0 1-4 4H260Z"/><text class="ink" x="748" y="88">4.8</text>
+  <text class="ink e" x="246" y="122">One scan, after</text><path class="a" d="M260 106H306a4 4 0 0 1 4 4V124a4 4 0 0 1-4 4H260Z"/><text class="ink" x="318" y="122">0.5</text>
+  <text class="ink e" x="246" y="188">Mean of the bench, before</text><path class="b" d="M260 172H343a4 4 0 0 1 4 4V190a4 4 0 0 1-4 4H260Z"/><text class="ink" x="355" y="188">0.87</text>
+  <text class="ink e" x="246" y="222">Mean of the bench, after</text><path class="a" d="M260 206H263V228H260Z"/><text class="ink" x="271" y="222">0.03</text>
+  <text class="soft s" x="30" y="288">Before: 8 draws on 7 scans. After: 2 draws on 12 scans, so the two are not measured on the same set.</text>
+</svg>

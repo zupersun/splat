@@ -1,0 +1,125 @@
+import { expect, it, vi } from 'vitest';
+import { alone } from './crew';
+import type { Shot, View } from './shot';
+import { lookAt, ring, shoot, trueDepths } from './testBox';
+import { chain, degreesApart, multiply, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
+
+const BOX: Vec3 = [0.5, 0.3, 0.2];
+let half = BOX;
+vi.mock('./depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => trueDepths(half, views) }));
+const { believable, makeObject, shareFilled, withoutLoosePieces } = await import('./makeObject');
+
+const turned = (degrees: number): Motion => ({ R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] });
+let pictures = 0;
+/** A resting position: the box was turned by `degrees` while the phone went around. */
+function position(cameras: Motion[], degrees = 0, wrong = 0): Shot[] {
+  return cameras.map((camera, i) => shoot(half, chain(camera, turned(degrees)), camera, pictures++, { wrong: i >= 1 && i <= wrong }));
+}
+async function make(...positions: Shot[][]) {
+  const made = await makeObject(null as never, positions, [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {} });
+  const { turn: R, scale, slide } = made.toFile;
+  const back = undo({ R, t: [0, 0, 0] });
+  // Every splat of the outer layer, in the box's own space.
+  const at = Array.from({ length: made.splats.count / 2 }, (_, i) => turn(back.R, [0, 1, 2].map((k) => (made.splats.centre[i * 3 + k] - slide[k]) / scale) as Vec3));
+  // Nobody saw the underside, which sags a little.
+  const off = at.filter((p) => p[1] > -half[1] * 0.8).map((p) => Math.max(...p.map((v, k) => Math.abs(v) - half[k])));
+  return { ...made, at, onSurface: off.filter((d) => Math.abs(d) < 0.03).length / off.length, wide: Math.max(...at.map((p) => p[0])) - Math.min(...at.map((p) => p[0])) };
+}
+
+it('survives one wrong outline in a small group of pictures', async () => {
+  half = BOX;
+  const made = await make(position(ring(12, 1.4), 0, 1));
+  expect(made.onSurface).toBeGreaterThan(0.97);
+  expect(made.wide).toBeCloseTo(1, 1);
+}, 60_000);
+
+it('leaves a group out, and says so, when nothing solid comes out of it', async () => {
+  half = BOX;
+  const made = await make(position(ring(24, 1.4)), position(ring(5, 1.2, 0, 300), 90, 2));
+  expect(made.leftOut).toBe(5);
+  expect(made.onSurface).toBeGreaterThan(0.97);
+}, 60_000);
+
+it('closes the back of something filmed only from the front, without making up a body behind it', async () => {
+  half = [0.35, 0.5, 0.05];
+  const cameras = [0, 0.6].flatMap((height) => Array.from({ length: 14 }, (_, i) => ((-50 + (100 * i) / 13) * Math.PI) / 180).map((a) => lookAt([2.6 * Math.sin(a), height, 2.6 * Math.cos(a)])));
+  const { at, open } = await make(position(cameras));
+  expect(open).toBe(true);
+  const behind = at.filter((p) => p[2] < -0.12).length;
+  expect(behind / at.length).toBeLessThan(0.03);
+  // Some splats everywhere on the back.
+  for (const x of [-0.25, 0, 0.25]) {
+    for (const y of [-0.35, 0, 0.35]) expect(at.some((p) => p[2] < 0 && Math.hypot(p[0] - x, p[1] - y) < 0.04)).toBe(true);
+  }
+  half = BOX;
+}, 60_000);
+
+it('copes with a surface that reaches past the camera, such as a table', () => {
+  const size = 40;
+  const view: View = { size, rgb: new Uint8ClampedArray(size * size * 3), outline: new Uint8Array(size * size).fill(255), camera: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0], f: 40, cx: 20, cy: 20 } };
+  // Three layers of cells: just behind the camera, all but level with it, and in front.
+  const grid = { side: 3, cell: 1, origin: [-1.5, -1.5, -1.5 + 1e-9] as Vec3, allowed: new Uint8Array(27) };
+  const started = performance.now();
+  expect(shareFilled({ grid, distance: new Float32Array(27).fill(-1) } as never, [view])).toBe(1);
+  expect(performance.now() - started).toBeLessThan(500);
+});
+
+it('joins a cube that was laid on its side, which fits its own outline standing up as well', async () => {
+  half = [0.3, 0.3, 0.3];
+  const side: Motion = { R: turnAround([1, 0, 0], Math.PI / 2), t: [0, 0, 0] };
+  const first = ring(16, 1.4).map((camera, i) => shoot(half, camera, camera, i));
+  const second = ring(16, 1.4, 5, 365).map((camera, i) => shoot(half, chain(camera, side), camera, 100 + i));
+  const made = await make(first, second);
+  expect(made.leftOut).toBe(0);
+  // The first camera of each: the same place in the room, a quarter turn apart around the object.
+  const [a, b] = [made.cameras.find((c) => c.picture === 0)!, made.cameras.find((c) => c.picture === 100)!];
+  const truth = multiply(chain(ring(16, 1.4)[0], { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }).R, undo(chain(ring(16, 1.4, 5, 365)[0], side)).R);
+  expect(degreesApart(multiply(a.R, undo(b).R), truth)).toBeLessThan(2);
+  half = BOX;
+}, 60_000);
+
+it('keeps only the largest bunch of pieces when it is unsure how they go together', () => {
+  const piece = (count: number, bunch: number, pieced: boolean) => ({ shots: Array(count).fill(null) as Shot[], turned: { bunch, toFirst: turned(0), pieced } });
+  const [a, b, c, still] = [piece(9, 5, true), piece(6, 4, true), piece(12, 3, true), piece(6, 2, false)];
+  expect(withoutLoosePieces([a, b, c])).toEqual([c]);
+  expect(withoutLoosePieces([still, b, c])).toEqual([still, c]);
+});
+
+it.each([7, 8])('survives one wrong outline among %i pictures', async (count) => {
+  half = BOX;
+  const shots = position(ring(count, 1.4));
+  // A thin strip across the picture.
+  const { rgba, size } = shots[3];
+  for (let q = 0; q < size * size; q++) rgba[q * 4 + 3] = Math.abs(Math.floor(q / size) - size / 2) < size * 0.04 ? 255 : 0;
+  expect((await make(shots)).filled).toBeGreaterThan(0.85);
+}, 60_000);
+
+it('gives up on something too thin to measure, instead of trying forever or handing over nothing', async () => {
+  half = [0.5, 0.0145, 0.0145];
+  const lying = (turnBy: number, roll: number): Motion => ({ R: multiply(turnAround([1, 0, 0], roll), turnAround([0, 1, 0], turnBy)), t: [0, 0, 0] });
+  const rod = (turnBy: number, roll: number) => ring(8, 1.4, -14, 14).map((camera) => shoot(half, chain(camera, lying(turnBy, roll)), camera, pictures++, { size: 480 }));
+  let beats = 0;
+  const beat = () => { if (++beats > 200) throw new Error('goes on forever'); };
+  const options = { detail: 64, colourPixels: 160, crew: alone(), onProgress: beat };
+  await expect(makeObject(null as never, [rod(0, 0), rod(Math.PI, 0), rod(0, Math.PI)], [], options)).rejects.toThrow('No solid shape');
+  half = BOX;
+}, 60_000);
+
+it('does not believe the print when the outlines rule it out', () => {
+  const [a, b] = [position(ring(16, 1.4)), position(ring(12, 1.4, 5, 365), 90)];
+  const told = (toFirst: Motion) => believable([a, b], [{ bunch: 0, toFirst: turned(0), pieced: false }, { bunch: 0, toFirst, pieced: false }]).map(({ bunch }) => bunch);
+  half = BOX;
+  expect(told(undo(turned(90)))).toEqual([0, 0]);
+  const [first, wrong] = told(undo(turned(60)));
+  expect(wrong).not.toBe(first);
+});
+
+it('leaves out, and counts, a position that contradicts the others after joining', async () => {
+  half = BOX;
+  // The third is of a box that was squashed.
+  const [a, b] = [position(ring(16, 1.4)), position(ring(16, 1.4, 5, 365), 90)];
+  const other = ring(8, 1.4, 9, 369).map((camera) => shoot([0.5, 0.18, 0.3], camera, camera, pictures++));
+  const made = await make(a, b, other);
+  expect(made.leftOut).toBe(8);
+  expect(made.onSurface).toBeGreaterThan(0.95);
+}, 180_000); // Takes over a minute when the computer is busy.

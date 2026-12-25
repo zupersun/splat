@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 330" role="img" aria-labelledby="t d">
+  <title id="t">Checking a join with planes that touch the object</title>
+  <desc id="d">A plane through two cameras that touches the object shows as a line in each picture. When two resting positions are joined rightly, the line touches the outline in both pictures. When they are joined wrongly, it misses or cuts the outline in one.</desc>
+  <style>
+    .card{fill:#ffffff;stroke:#d8dade}.ink{fill:#191919}.soft{fill:#5c5f66}.line{stroke:#5c5f66;fill:none}.faint{stroke:#c4c7cc;fill:none}
+    .a{fill:#257de0}.b{fill:#f47230}.al{stroke:#257de0;fill:none}.bl{stroke:#f47230;fill:none}.at{fill:#257de0;fill-opacity:.16}.bt{fill:#f47230;fill-opacity:.18}.panel{fill:#f4f5f7}.solid{fill:#dfe2e7;stroke:#5c5f66}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px}.h{font-size:17px;font-weight:600}.m{text-anchor:middle}.e{text-anchor:end}.s{font-size:14px}
+    @media (prefers-color-scheme:dark){.card{fill:#191919;stroke:#3a3d42}.ink{fill:#efefef}.soft{fill:#b0b3b8}.line{stroke:#b0b3b8}.faint{stroke:#4c5057}.a{fill:#338ced}.b{fill:#e76624}.al{stroke:#338ced}.bl{stroke:#e76624}.at{fill:#338ced;fill-opacity:.24}.bt{fill:#e76624;fill-opacity:.26}.panel{fill:#232529}.solid{fill:#33363c;stroke:#b0b3b8}}
+  </style>
+  <rect class="card" x=".5" y=".5" width="799" height="329" rx="10"/>
+  <text class="ink h m" x="200" y="36">Joined rightly</text><text class="ink h m" x="600" y="36">Joined wrongly</text><path class="faint" d="M400 20V310"/>
+  <rect class="panel" x="30" y="55" width="160" height="150" rx="6"/><rect class="panel" x="210" y="55" width="160" height="150" rx="6"/>
+  <rect class="panel" x="430" y="55" width="160" height="150" rx="6"/><rect class="panel" x="610" y="55" width="160" height="150" rx="6"/>
+  <g class="solid" stroke-width="1.5"><path d="M80 105L140 97L146 180L86 188Z"/><path d="M262 88L318 102L304 184L248 170Z"/><path d="M480 105L540 97L546 180L486 188Z"/><path d="M656 116L712 130L698 194L642 180Z"/></g>
+  <path class="al" stroke-width="2.5" d="M38 111L182 91M218 77L362 113"/><path class="bl" stroke-width="2.5" d="M438 111L582 91M618 77L762 113"/>
+  <circle class="a" cx="140" cy="97" r="5"/><circle class="a" cx="290" cy="95" r="5"/><circle class="b" cx="540" cy="97" r="5"/>
+  <path class="bl" stroke-width="2" d="M690 96V123M684 101l6-6 6 6M684 118l6 6 6-6"/>
+  <g class="soft s m"><text x="110" y="226">from position 1</text><text x="290" y="226">from position 2</text><text x="510" y="226">from position 1</text><text x="690" y="226">from position 2</text></g>
+  <text class="ink m" x="200" y="262">The same plane touches both outlines.</text><text class="soft m" x="200" y="284">Measured gap: at most 0.011 of the reach</text><text class="soft m" x="200" y="304">(27 test scans and 2 real ones)</text>
+  <text class="ink m" x="600" y="262">It touches one and misses the other.</text><text class="soft m" x="600" y="284">Measured gap: at least 0.023 of the reach</text><text class="soft m" x="600" y="304">(limit in the code: 0.02)</text>
+</svg>

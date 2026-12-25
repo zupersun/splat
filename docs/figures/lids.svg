@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 350" role="img" aria-labelledby="t d">
+  <title id="t">A lid tells a false hole from a real hollow</title>
+  <desc id="d">Over a hole that a wrong depth bored, two cameras see the same print on the lid, because the surface really is there. Over the opening of a mug they see different parts of the inside, so they disagree.</desc>
+  <style>
+    .card{fill:#ffffff;stroke:#d8dade}.ink{fill:#191919}.soft{fill:#5c5f66}.line{stroke:#5c5f66;fill:none}.faint{stroke:#c4c7cc;fill:none}
+    .a{fill:#257de0}.b{fill:#f47230}.al{stroke:#257de0;fill:none}.bl{stroke:#f47230;fill:none}.at{fill:#257de0;fill-opacity:.16}.bt{fill:#f47230;fill-opacity:.18}.panel{fill:#f4f5f7}.solid{fill:#dfe2e7;stroke:#5c5f66}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px}.h{font-size:17px;font-weight:600}.m{text-anchor:middle}.e{text-anchor:end}.s{font-size:14px}
+    @media (prefers-color-scheme:dark){.card{fill:#191919;stroke:#3a3d42}.ink{fill:#efefef}.soft{fill:#b0b3b8}.line{stroke:#b0b3b8}.faint{stroke:#4c5057}.a{fill:#338ced}.b{fill:#e76624}.al{stroke:#338ced}.bl{stroke:#e76624}.at{fill:#338ced;fill-opacity:.24}.bt{fill:#e76624;fill-opacity:.26}.panel{fill:#232529}.solid{fill:#33363c;stroke:#b0b3b8}}
+  </style>
+  <rect class="card" x=".5" y=".5" width="799" height="349" rx="10"/><path class="faint" d="M400 20V318"/>
+  <text class="ink h m" x="200" y="36">Bored by a highlight: close it</text><text class="ink h m" x="600" y="36">Real hollow, such as a mug: keep it</text>
+  <g id="cams" class="line" stroke-width="2"><path d="M88 62h30v20h-30zM282 62h30v20h-30zM488 62h30v20h-30zM682 62h30v20h-30z"/></g>
+  <path class="solid" stroke-width="1.5" d="M60 170H168Q176 226 200 226Q224 226 232 170H340V262H60Z"/>
+  <path class="al" stroke-width="5" d="M168 170H232"/>
+  <path class="al" stroke-width="2" d="M103 84L200 168M297 84L200 168"/><circle class="a" cx="200" cy="169" r="7"/>
+  <path class="solid" stroke-width="1.5" d="M500 170H516V246H684V170H700V262H500Z"/>
+  <path class="bl" stroke-width="5" stroke-dasharray="9 5" d="M516 170H684"/>
+  <path class="bl" stroke-width="2" d="M503 84L684 240M697 84L516 240"/><circle class="b" cx="684" cy="240" r="7"/><circle class="b" cx="516" cy="240" r="7"/>
+  <text class="ink m" x="200" y="292">Both cameras see the same spot on the lid.</text><text class="soft m" x="200" y="314">Disagreement: up to 0.22 of the print's contrast</text>
+  <text class="ink m" x="600" y="292">Through the same spot they see different walls.</text><text class="soft m" x="600" y="314">Disagreement: 0.32 to 0.88</text>
+  <text class="soft s m" x="400" y="336">Cut from the side. The limit in the code is 0.3.</text>
+</svg>

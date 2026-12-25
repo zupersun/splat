@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 330" role="img" aria-labelledby="t d">
+  <title id="t">Optimised splats and splats laid on a measured surface</title>
+  <desc id="d">Left: the usual way starts with loose splats and adjusts them until renderings match the pictures; with few pictures some float beside the object. Right: the surface is measured first and flat splats are laid on it like roof tiles.</desc>
+  <style>
+    .card{fill:#ffffff;stroke:#d8dade}.ink{fill:#191919}.soft{fill:#5c5f66}.line{stroke:#5c5f66;fill:none}.faint{stroke:#c4c7cc;fill:none}
+    .a{fill:#257de0}.b{fill:#f47230}.al{stroke:#257de0;fill:none}.bl{stroke:#f47230;fill:none}.at{fill:#257de0;fill-opacity:.16}.bt{fill:#f47230;fill-opacity:.18}.panel{fill:#f4f5f7}.solid{fill:#dfe2e7;stroke:#5c5f66}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px}.h{font-size:17px;font-weight:600}.m{text-anchor:middle}.e{text-anchor:end}.s{font-size:14px}
+    @media (prefers-color-scheme:dark){.card{fill:#191919;stroke:#3a3d42}.ink{fill:#efefef}.soft{fill:#b0b3b8}.line{stroke:#b0b3b8}.faint{stroke:#4c5057}.a{fill:#338ced}.b{fill:#e76624}.al{stroke:#338ced}.bl{stroke:#e76624}.at{fill:#338ced;fill-opacity:.24}.bt{fill:#e76624;fill-opacity:.26}.panel{fill:#232529}.solid{fill:#33363c;stroke:#b0b3b8}}
+  </style>
+  <rect class="card" x=".5" y=".5" width="799" height="329" rx="10"/>
+  <text class="ink h" x="30" y="36">The usual way: adjust until it matches</text>
+  <text class="ink h" x="420" y="36">Here: measure, lay, paint</text>
+  <path class="faint" d="M400 20V310"/>
+  <path class="faint" stroke-width="2" stroke-dasharray="6 5" d="M120 230V110H280V230Z"/>
+  <g class="at" stroke-width="1.5">
+    <g class="al" style="fill:inherit">
+    <ellipse class="at" cx="128" cy="120" rx="30" ry="15" transform="rotate(-20 128 120)"/><ellipse class="at" cx="185" cy="104" rx="36" ry="13" transform="rotate(8 185 104)"/><ellipse class="at" cx="250" cy="116" rx="30" ry="17" transform="rotate(24 250 116)"/><ellipse class="at" cx="284" cy="165" rx="14" ry="34" transform="rotate(12 284 165)"/><ellipse class="at" cx="272" cy="218" rx="24" ry="14" transform="rotate(-30 272 218)"/><ellipse class="at" cx="205" cy="232" rx="42" ry="11" transform="rotate(5 205 232)"/><ellipse class="at" cx="132" cy="216" rx="25" ry="15" transform="rotate(35 132 216)"/><ellipse class="at" cx="117" cy="168" rx="13" ry="32" transform="rotate(-10 117 168)"/>
+    </g>
+  </g>
+  <g stroke-width="1.5"><ellipse class="bt bl" style="fill-opacity:.2" cx="66" cy="96" rx="22" ry="9" transform="rotate(-35 66 96)"/><ellipse class="bt bl" cx="330" cy="92" rx="26" ry="8" transform="rotate(40 330 92)"/><ellipse class="bt bl" cx="345" cy="222" rx="18" ry="10"/><ellipse class="bt bl" cx="60" cy="238" rx="20" ry="8" transform="rotate(20 60 238)"/></g>
+  <text class="soft m" x="200" y="282">Thousands of rounds. With about 40 hand-held</text>
+  <text class="soft m" x="200" y="302">pictures, some splats end up as fog (orange).</text>
+  <rect class="solid" x="520" y="110" width="160" height="120" rx="6"/>
+  <g class="a">
+    <path d="M522 103h22v5h-22zM548 103h22v5h-22zM574 103h22v5h-22zM600 103h22v5h-22zM626 103h22v5h-22zM652 103h22v5h-22z"/>
+    <path d="M522 232h22v5h-22zM548 232h22v5h-22zM574 232h22v5h-22zM600 232h22v5h-22zM626 232h22v5h-22zM652 232h22v5h-22z"/>
+    <path d="M513 114h5v22h-5zM513 140h5v22h-5zM513 166h5v22h-5zM513 192h5v22h-5zM682 114h5v22h-5zM682 140h5v22h-5zM682 166h5v22h-5zM682 192h5v22h-5z"/>
+  </g>
+  <text class="ink m" x="600" y="166">measured</text><text class="ink m" x="600" y="186">surface</text>
+  <text class="soft m" x="600" y="282">Every splat (blue) has one place, one facing and</text>
+  <text class="soft m" x="600" y="302">one colour, worked out once and never adjusted.</text>
+</svg>

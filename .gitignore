@@ -1,13 +1,18 @@
 # Installed packages and build output
 node_modules/
 dist/
+dist-phone/
+share/site/
+share/wrangler.local.jsonc
 .vite/
 .wrangler/
 coverage/
 test-results/
+.vitest/
 playwright-report/
 *.tsbuildinfo
 *.log
+*.log.*
 
 # Secrets
 .env
@@ -18,12 +23,13 @@ playwright-report/
 !.dev.vars.example
 
 # Personal settings
-.claude/settings.local.json
+.claude/
 CLAUDE.local.md
 .DS_Store
 
 # Test scans and large media
 test-scans/
+*.zip
 *.mov
 *.MOV
 *.mp4
@@ -33,4 +39,19 @@ test-scans/
 *.usdz
 
 # Example objects shown on the site
-!public/examples/**
+!public/examples/*.spz
+
+# Computer-made test scans
+bench/out
+
+# Outline models and their programs, see src/cutout/files.ts
+cutout-files/
+*.task
+
+# Screenshots and test pictures. Pictures for the site belong in public/.
+*.png
+*.jpg
+*.jpeg
+*.heic
+!public/**/*.png
+!public/**/*.jpg

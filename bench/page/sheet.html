@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8" />
+<script type="module">
+  /** Lays pictures out in rows. Pictures with see-through parts go on black. */
+  window.sheet = async (rows, width) => {
+    const all = await Promise.all(rows.map((row) => Promise.all(row.map(async (src) => { const i = new Image(); i.src = src; await i.decode(); return i; }))));
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    const heights = all.map((row) => Math.max(...row.map((i) => (i.naturalHeight / i.naturalWidth) * width)));
+    c.width = width * Math.max(...all.map((row) => row.length));
+    c.height = heights.reduce((a, b) => a + b, 0);
+    x.fillRect(0, 0, c.width, c.height);
+    let y = 0;
+    all.forEach((row, r) => { row.forEach((i, k) => x.drawImage(i, k * width, y, width, (i.naturalHeight / i.naturalWidth) * width)); y += heights[r]; });
+    return c.toDataURL('image/png').split(',')[1];
+  };
+</script>

@@ -1,0 +1,21 @@
+{
+  // The share backend. README.md says how to put it online, with a copy of this file that git ignores.
+  "name": "splat-share",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Off, because Cloudflare would otherwise keep a log of visitors.
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "site",
+    "binding": "ASSETS",
+    // Otherwise asking for shell.html leads to a redirect.
+    "html_handling": "none"
+  },
+  "kv_namespaces": [{ "binding": "SPLATS", "id": "PUT-THE-ID-HERE" }],
+  "vars": {
+    // Where the page that uploads lives, without a slash at the end. Several are separated by spaces.
+    "PAGES": "https://example.com"
+  }
+}

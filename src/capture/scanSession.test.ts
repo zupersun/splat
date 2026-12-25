@@ -1,0 +1,432 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FakeDocument } from '../build/fakeDocument';
+import { FakeOutliner } from '../cutout/fakeOutliner';
+import { ScanGone, ScanStore } from '../store/scanStore';
+import { OtherShape } from './camera';
+import { ScanSession } from './scanSession';
+import type { Look } from './sides';
+
+declare const setImmediate: (call: (done?: unknown) => void) => void;
+const camera = { width: 108, height: 192, label: 'Back Camera' };
+
+class FakeTrack extends EventTarget {
+  readyState = 'live';
+  muted = false;
+  label = camera.label;
+  stop() { this.readyState = 'ended'; }
+}
+class FakeStream {
+  track = new FakeTrack();
+  getTracks() { return [this.track]; }
+  getVideoTracks() { return [this.track]; }
+}
+class FakeVideo {
+  srcObject: unknown = null;
+  videoWidth = camera.width;
+  videoHeight = camera.height;
+  private waiting = new Map<number, (now: number) => void>();
+  private count = 0;
+  async play() {}
+  requestVideoFrameCallback(call: (now: number) => void) { this.waiting.set(++this.count, call); return this.count; }
+  cancelVideoFrameCallback(id: number) { this.waiting.delete(id); }
+  get loops() { return this.waiting.size; }
+  frame() {
+    const calls = [...this.waiting.values()];
+    this.waiting.clear();
+    for (const call of calls) call(performance.now());
+  }
+}
+class FakeWorker {
+  onmessage?: (event: { data: unknown }) => void;
+  static asked: { aim: { afterPause?: boolean; tap?: unknown } }[] = [];
+  static side = 0;
+  static step = 10;
+  /** What more there is to say about the earlier pictures. */
+  static lookOf: (picture: number) => Partial<Look> = () => ({});
+  terminate() {}
+  postMessage(job: { aim: object }) {
+    FakeWorker.asked.push(job);
+    const look: Look = { side: (FakeWorker.side += FakeWorker.step), down: 30, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 }, ...FakeWorker.lookOf((job.aim as { picture?: number } | undefined)?.picture ?? 0) };
+    queueMicrotask(() => this.onmessage?.({ data: { sightings: { n: 1 }, look } }));
+  }
+}
+
+let page: FakeDocument;
+let video: FakeVideo;
+let streams: FakeStream[];
+let listeners: Map<string, (event: object) => void>;
+let store: ScanStore;
+let said: string[];
+let doubts: (string | null)[];
+let session: ScanSession;
+let heading = 0;
+let says: string;
+/** The phone is held still, and sees the same all the time. */
+let isHeld = false;
+let seen: Uint8ClampedArray<ArrayBuffer> | undefined;
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  globalThis.indexedDB = new IDBFactory();
+  heading = FakeWorker.side = 0;
+  FakeWorker.step = 10;
+  FakeWorker.lookOf = () => ({});
+  [streams, said, doubts, listeners, FakeWorker.asked] = [[], [], [], new Map(), []];
+  page = new FakeDocument();
+  const context = (canvas: object) => ({
+    canvas, drawImage: () => {},
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: (seen = isHeld && seen ? seen : Uint8ClampedArray.from({ length: width * height * 4 }, () => Math.random() * 255)) }),
+  });
+  const createElement = () => {
+    const canvas = { width: 0, height: 0, getContext: () => context(canvas), toBlob: (done: (blob: Blob) => void) => done(new Blob(['picture'])) };
+    return canvas;
+  };
+  vi.stubGlobal('document', Object.assign(page, { createElement }));
+  vi.stubGlobal('Worker', FakeWorker);
+  vi.stubGlobal('addEventListener', (name: string, call: () => void) => listeners.set(name, call));
+  vi.stubGlobal('removeEventListener', (name: string) => listeners.delete(name));
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => { streams.push(new FakeStream()); return streams.at(-1); } } });
+  video = new FakeVideo();
+  store = await ScanStore.open();
+  session = await start();
+});
+afterEach(() => {
+  session.finish();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const start = (earlier?: typeof camera) =>
+  ScanSession.start(video as unknown as HTMLVideoElement, store, {
+    onProgress: (_, progress) => (says = progress.say), onHint: () => {}, onOutline: () => {}, onDrift: () => {}, onDoubt: (doubt) => doubts.push(doubt),
+    onPause: (reason, frames) => said.push(`paused ${reason} ${frames}`),
+    onEnd: (reason, id, frames) => said.push(`ended ${reason} ${id} ${frames}`),
+  }, earlier);
+/** Lets storage and everything that waits for it catch up. It works with timers that are not faked. */
+const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((resolve) => setImmediate(resolve)); };
+const begin = async (outliner?: FakeOutliner) => {
+  session.still();
+  await session.begin({ picture: 0, x: 0.5, y: 0.5, at: 1 }, outliner?.real);
+};
+/** The phone turns a little further for every picture. */
+const film = async (pictures: number) => {
+  for (let i = 0; i < pictures; i++) {
+    listeners.get('deviceorientation')?.({ alpha: (heading += 7), beta: 60, gamma: 0 });
+    vi.advanceTimersByTime(300);
+    video.frame();
+    await settle();
+  }
+};
+const hold = async (seconds: number) => {
+  isHeld = true;
+  for (let i = 0; i < seconds; i++) {
+    vi.advanceTimersByTime(1000);
+    video.frame();
+    await settle();
+  }
+  isHeld = false;
+};
+const leave = () => page.show(false);
+
+it('pauses while the page is out of view, and goes on in the same scan', async () => {
+  await begin();
+  await film(6);
+  const [{ id }] = await store.scans();
+  const before = await store.countFrames(id);
+  expect(before).toBeGreaterThan(4);
+  leave();
+  expect(said).toEqual([`paused interrupted ${before}`]);
+  expect(streams[0].track.readyState).toBe('ended');
+
+  await vi.advanceTimersByTimeAsync(600_000);
+  page.show(true);
+  expect(await session.resume()).toBe(true);
+  expect(video.loops).toBe(1);
+  await film(6);
+  const frames = await store.frames(id);
+  expect(streams).toHaveLength(2);
+  expect(frames.length).toBeGreaterThan(before + 3);
+  // The clock stood still, and the first picture says that there was a pause.
+  expect(frames.at(-1)!.time).toBeLessThan(10_000);
+  expect(frames.map(({ time }) => time)).toEqual([...frames.map(({ time }) => time)].sort((a, b) => a - b));
+  expect(frames.flatMap(({ afterPause }, i) => (afterPause ? [i] : []))).toEqual([before]);
+  expect(FakeWorker.asked.flatMap(({ aim }, i) => (aim.afterPause ? [i] : []))).toEqual([before]);
+  expect((await store.scans()).map((scan) => scan.id)).toEqual([id]);
+  session.finish();
+  await settle();
+  expect(said.at(-1)).toBe(`ended done ${id} ${frames.length}`);
+});
+
+it('does not end by itself right after a pause, however long that was', async () => {
+  await begin();
+  // Sides 10 degrees apart, so all of them are filmed by now.
+  await film(37);
+  // Nothing new for most of the time that it waits.
+  FakeWorker.step = 0;
+  await film(14);
+  expect(said).toEqual([]);
+  leave();
+  await vi.advanceTimersByTimeAsync(600_000);
+  page.show(true);
+  await session.resume();
+  await film(8);
+  expect(said).toEqual([expect.stringMatching(/^paused/)]);
+  await film(28);
+  expect(said.at(-1)).toMatch(/^ended full/);
+});
+
+it('stays paused until the phone is held the same way up again', async () => {
+  await begin();
+  await film(3);
+  [video.videoWidth, video.videoHeight] = [192, 108];
+  await film(1);
+  expect(said).toEqual([expect.stringMatching(/^paused rotated/)]);
+  const refused = session.resume().catch((error) => error);
+  await settle();
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(await refused).toBeInstanceOf(OtherShape);
+  expect(streams[1].track.readyState).toBe('ended');
+  [video.videoWidth, video.videoHeight] = [108, 192];
+  expect(await session.resume()).toBe(true);
+});
+
+it('can be finished during a pause, with every picture so far', async () => {
+  await begin();
+  await film(5);
+  leave();
+  page.show(true);
+  session.finish();
+  await settle();
+  const [{ id }] = await store.scans();
+  expect(said.at(-1)).toBe(`ended done ${id} ${await store.countFrames(id)}`);
+});
+
+it('closes the outline model during a pause, and goes on where it stopped', async () => {
+  const outliner = new FakeOutliner();
+  await begin(outliner);
+  await film(4);
+  await settle();
+  const [{ id }] = await store.scans();
+  const pictures = await store.countFrames(id);
+  outliner.calls = [];
+  leave();
+  page.show(true);
+  await session.resume();
+  await settle();
+  await film(3);
+  expect(outliner.calls.slice(0, 4)).toEqual(['close', 'open tracker', `go on after ${pictures - 1}, lost 0`, `next ${pictures}`]);
+});
+
+it('goes on with a scan from storage, after the phone threw the page away', async () => {
+  await begin();
+  await film(5);
+  const [{ id }] = await store.scans();
+  const before = await store.countFrames(id);
+  leave(); // And then the page is gone.
+  page.show(true);
+  FakeWorker.asked = [];
+  session = await start(camera);
+  await session.goOn(id);
+  await settle();
+  // The guide sees the earlier pictures again.
+  expect(FakeWorker.asked).toHaveLength(before);
+  expect(FakeWorker.asked[0].aim.tap).toBeDefined();
+  await film(4);
+  const frames = await store.frames(id);
+  expect(frames.length).toBeGreaterThan(before + 2);
+  expect(frames[before].time).toBeGreaterThan(frames[before - 1].time);
+});
+
+/** Films all sides until the scan ends by itself, and then goes on with it. */
+const filmAllAndMore = async (outliner?: FakeOutliner) => {
+  await begin(outliner);
+  await film(37);
+  await hold(20);
+  expect(said).toEqual([expect.stringMatching(/^ended full/)]);
+  const [{ id }] = await store.scans();
+  const before = await store.countFrames(id);
+  said = [];
+  FakeWorker.asked = [];
+  await vi.advanceTimersByTimeAsync(60_000);
+  FakeWorker.side = 0;
+  session = await start(camera);
+  await session.goOn(id, outliner?.real);
+  await settle();
+  return { id, before };
+};
+
+it('does not end by itself when somebody films more for a scan that had ended, until they showed something', async () => {
+  const { before, id } = await filmAllAndMore();
+  // Over sides from before, for longer than any patience.
+  await film(1);
+  expect(says).toBe('more');
+  await hold(60);
+  expect(said).toEqual([]);
+  FakeWorker.step = 10;
+  await film(16);
+  await hold(12);
+  expect(said).toEqual([]);
+  await hold(6);
+  expect(said).toEqual([expect.stringMatching(/^ended full/)]);
+  const frames = await store.frames(id);
+  expect(frames.length).toBeLessThan(130);
+  expect(frames.flatMap(({ afterPause }, i) => (afterPause ? [i] : []))).toEqual([before]);
+});
+
+it('can be finished at once after one more picture, and without any', async () => {
+  const { id, before } = await filmAllAndMore();
+  session.finish();
+  await settle();
+  expect(said).toEqual([`ended done ${id} ${before}`]);
+  session = await start(camera);
+  await session.goOn(id);
+  await film(3);
+  const { length } = await store.frames(id);
+  expect(length).toBeGreaterThan(before);
+  session.finish();
+  await settle();
+  expect(said.at(-1)).toBe(`ended done ${id} ${length}`);
+});
+
+it('shows the guide the earlier pictures with the landmarks and outlines that were found then', async () => {
+  const outliner = new FakeOutliner();
+  const { before } = await filmAllAndMore(outliner);
+  const asked = FakeWorker.asked.filter(({ aim }) => aim) as unknown as { ahead?: unknown; aim: { picture: number; outlined: { picture: number }[] } }[];
+  expect(asked).toHaveLength(before);
+  // The scan ended before the last one was looked at.
+  expect(asked.slice(0, -1).every(({ ahead }) => ahead)).toBe(true);
+  expect(asked.map(({ aim }) => aim.outlined.map(({ picture }) => picture))).toEqual(asked.map((_, i) => [i]));
+  await film(4);
+  expect(outliner.calls.findIndex((call) => call === `next ${before}`)).toBeGreaterThan(outliner.calls.findIndex((call) => /^go on after/.test(call)));
+});
+
+it('counts turns from before as often as they were made, though the pictures come all at once', async () => {
+  await begin();
+  const [{ id }] = await store.scans();
+  await film(1);
+  session.finish();
+  await settle();
+  // Four times a hand and then another side, three seconds apart.
+  const outlines = new FakeOutliner();
+  const tap = { picture: 0, x: 0.5, y: 0.5, at: 1, object: FakeOutliner.pick(0).object };
+  await store.saveProgress(id, { tap });
+  for (let i = 0; i < 25; i++) await store.addFrame(id, i, { image: new Blob(['picture']), time: i * 1000, focus: 1 });
+  FakeWorker.step = 0;
+  FakeWorker.lookOf = (i) => (i && i % 5 === 0 ? { guessed: true, stand: i / 5 } : {});
+  session = await start(camera);
+  await session.goOn(id, outlines.real);
+  await settle();
+  const { coverage } = session as unknown as { coverage: { mayEnd: boolean } };
+  expect(coverage.mayEnd).toBe(true);
+});
+
+it('saves a picture again when the phone dropped it', async () => {
+  await begin();
+  const save = vi.spyOn(store, 'addFrame').mockRejectedValueOnce(new DOMException('', 'AbortError'));
+  await film(3);
+  const [{ id }] = await store.scans();
+  expect(save.mock.calls.length).toBe((await store.countFrames(id)));
+  expect(said).toEqual([]);
+});
+
+it('gives up earlier scans for space only once this one can be built', async () => {
+  const full = () => new DOMException('', 'QuotaExceededError');
+  const last = await store.createScan(camera);
+  await begin();
+  await film(22);
+  vi.spyOn(store, 'addFrame').mockRejectedValueOnce(new DOMException('', 'AbortError'));
+  await film(2);
+  expect(await store.has(last)).toBe(true);
+  vi.spyOn(store, 'addFrame').mockRejectedValueOnce(full());
+  await film(2);
+  expect(await store.has(last)).toBe(false);
+  expect(said).toEqual([]);
+});
+
+it('ends for lack of space without touching earlier scans while there is not enough to build', async () => {
+  const last = await store.createScan(camera);
+  await begin();
+  await film(3);
+  vi.spyOn(store, 'addFrame').mockRejectedValue(new DOMException('', 'QuotaExceededError'));
+  await film(2);
+  expect(said).toEqual([expect.stringMatching(/^ended storage/)]);
+  expect(await store.has(last)).toBe(true);
+});
+
+it('says so when another tab deleted the scan', async () => {
+  await begin();
+  await film(2);
+  await store.remove((await store.scans()).map(({ id }) => id));
+  await film(2);
+  expect(said).toEqual([expect.stringMatching(/^ended gone/)]);
+  await expect(store.saveProgress(1, {})).rejects.toBeInstanceOf(ScanGone);
+});
+
+it('is simply over when it is interrupted before filming', async () => {
+  leave();
+  await settle();
+  expect(said).toEqual(['ended interrupted undefined 0']);
+});
+
+it('writes nothing when it is stopped before the first picture is there', async () => {
+  session.still();
+  const begun = session.begin({ picture: 0, x: 0.5, y: 0.5 });
+  session.finish();
+  await begun;
+  await settle();
+  expect(await store.scans()).toEqual([]);
+  expect(said).toEqual(['ended done undefined 0']);
+});
+
+it('pauses when something else takes the camera, but not for a blink', async () => {
+  await begin();
+  const { track } = streams[0];
+  const mute = async (muted: boolean) => {
+    track.muted = muted;
+    if (muted) track.dispatchEvent(new Event('mute'));
+    await vi.advanceTimersByTimeAsync(500);
+  };
+  await mute(true);
+  await mute(false);
+  await mute(false);
+  expect(said).toEqual([]);
+  await mute(true);
+  await mute(true);
+  expect(said).toEqual(['paused interrupted 1']);
+});
+
+it('takes back a warning about the border when no outline comes any more, whether the model fell behind or gave up', async () => {
+  for (const gaveUp of [false, true]) {
+    doubts = [];
+    session.finish();
+    await settle();
+    session = await start();
+    const outliner = new FakeOutliner();
+    let stuck = false;
+    const next = outliner.next;
+    outliner.next = async (shot) => {
+      if (stuck) {
+        if (gaveUp) throw new Error('out of memory');
+        await new Promise(() => {});
+      }
+      return next(shot);
+    };
+    outliner.hidden = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    await begin(outliner);
+    await film(5);
+    expect(doubts).toEqual(['lost']);
+    stuck = true;
+    await film(6);
+    expect(doubts, gaveUp ? 'gave up' : 'behind').toEqual(['lost', null]);
+  }
+});
+
+it('tells the guide where the outlines found the object', async () => {
+  await begin(new FakeOutliner());
+  await film(5);
+  // The other workers are not told about an aim.
+  const told = FakeWorker.asked.flatMap(({ aim }) => (aim as { outlined: { picture: number }[] } | undefined)?.outlined ?? []).map(({ picture }) => picture);
+  expect(told.slice(0, 3)).toEqual([0, 1, 2]);
+});

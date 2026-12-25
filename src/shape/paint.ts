@@ -1,0 +1,428 @@
+// Colours the surface from the pictures. The same spot is lit differently in
+// each picture, more so once the object was turned under the lamp, so all
+// pictures are first brought to one shared lighting.
+
+import type { View } from './shot';
+import type { Points } from './surface';
+import { positionOf, type Vec3 } from './vec';
+
+/** Red, green and blue from 0 to 1 for every point, and whether any picture shows it. */
+export interface Paint {
+  colour: Float32Array;
+  filmed: Uint8Array;
+}
+
+/** What to add to one picture's logarithms: by which way the surface faces, and by place in the picture. */
+interface Light {
+  sides: Float32Array;
+  places: Float32Array;
+}
+
+/** What one picture shows of some points. */
+interface Sighting {
+  view: View;
+  point: Int32Array;
+  /** Where in the picture, as shares of its size. */
+  x: Float32Array;
+  y: Float32Array;
+  /** Cosine between the surface and the line to the camera: 1 is square on. */
+  square: Float32Array;
+  /** The logarithm of the colour there. */
+  log: Float32Array;
+}
+
+/** Surfaces seen more slanted than this are too smeared to use. */
+const SLANTED = 0.2;
+const TOO_SLANTED_TO_PAINT = 0.25;
+/** Pixels this close to the outline may show what is behind the object. */
+const EDGE = 3;
+/** Outline values from here on are surely on the object. */
+const ON = 200;
+/** The shared lighting is worked out on a grid this fine across the picture. */
+const LIGHT_GRID = 28;
+const LIGHT_ROUNDS = 6;
+/** One in so many points is enough for that. All points of all pictures at once took 400 MB for a long scan. */
+const LIGHT_SAMPLE = 7;
+/** Differences in brightness and in tint that are more likely a mismatch than light. */
+const [ODD_LIGHT, ODD_TINT] = [0.6, 0.15];
+/** Light from the six main directions, each red, green and blue. */
+const SIDES = 6;
+/** Added before taking logarithms, so that black stays finite. */
+const DARK = 0.03;
+const BLUR = [1, 6, 15, 20, 15, 6, 1];
+/** Pictures that decide a point's colour. */
+const VOTERS = 6;
+
+// The functions below go through millions of points. They make and take apart no
+// lists (`const [a, b] = …`) in there, because in Safari that took longer than
+// the calculation.
+
+/** `step` is the distance between neighbouring points. */
+export function paint(points: Points, views: View[], step: number): Paint {
+  const { count } = points;
+  const look = looker(points, step);
+  // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
+  const shown = views.map(look);
+  const lights = shareLight(points, views.map((view, s) => sample(points, view, shown[s])));
+  // The best few of every point: how good, then the colour. All of them would take hundreds of megabytes.
+  const samples = new Float32Array(count * VOTERS * 4);
+  const colour = new Float32Array(count * 3);
+  const weight = new Float32Array(count);
+  views.forEach((view, s) => addPicture(points, view, shown[s], lights[s], samples, colour, weight));
+  const voters: Voters = { worth: new Float64Array(VOTERS), colour: new Float64Array(VOTERS * 3), sorted: new Float64Array(VOTERS) };
+  for (let i = 0; i < count; i++) {
+    if (!weight[i]) continue;
+    // Only ever seen slanted: the average of all has to do.
+    if (!settle(samples, i, voters, colour)) for (let k = 0; k < 3; k++) colour[i * 3 + k] = Math.max(0, Math.min(1, Math.exp(colour[i * 3 + k] / weight[i]) - DARK));
+  }
+  return { colour, filmed: Uint8Array.from(weight, (w) => (w > 0 ? 1 : 0)) };
+}
+
+/** Adds what one picture shows of the points to their averages, and to their best few where it is among them. */
+function addPicture(points: Points, view: View, shown: Int32Array, light: Light, samples: Float32Array, colour: Float32Array, weight: Float32Array): void {
+  const from: Vec3 = positionOf(view.camera);
+  for (let n = 0; n < shown.length; n++) {
+    const i = shown[n];
+    look(points, view.camera, from, i);
+    const seen = pixelAt(view, here.x - 0.5, here.y - 0.5);
+    const w = say(here.square);
+    weight[i] += w;
+    const at = worst(samples, i);
+    const good = here.square < TOO_SLANTED_TO_PAINT ? 0 : here.square * here.sharp;
+    const better = good > samples[at];
+    if (better) samples[at] = good;
+    placeOnGrid(here.x / view.size, here.y / view.size);
+    for (let k = 0; k < 3; k++) {
+      const gain = onGrid(light.places, k) + bySide(light.sides, points.facing, i, k);
+      const value = between(view.rgb, seen + k, view.size * 3) / 255 + DARK;
+      colour[i * 3 + k] += w * (Math.log(value) + gain);
+      if (better) samples[at + 1 + k] = Math.max(0, Math.min(1, value * Math.exp(gain) - DARK));
+    }
+  }
+}
+
+/** What a sighting counts for in an average. */
+const say = (square: number) => (square - SLANTED) ** 1.5 + 1e-6;
+
+/** Where a point is in a picture, in pixels, how square on it is seen, and how many pixels a unit of length takes there. */
+const here = { x: 0, y: 0, square: 0, sharp: 0 };
+
+function look({ at, facing }: Points, { R, t, f, cx, cy }: View['camera'], from: Vec3, i: number): void {
+  const px = at[i * 3];
+  const py = at[i * 3 + 1];
+  const pz = at[i * 3 + 2];
+  const d = R[6] * px + R[7] * py + R[8] * pz + t[2];
+  const dx = from[0] - px;
+  const dy = from[1] - py;
+  const dz = from[2] - pz;
+  const away = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  here.x = (f * (R[0] * px + R[1] * py + R[2] * pz + t[0])) / d + cx;
+  here.y = (f * (R[3] * px + R[4] * py + R[5] * pz + t[1])) / d + cy;
+  here.square = (dx * facing[i * 3] + dy * facing[i * 3 + 1] + dz * facing[i * 3 + 2]) / away;
+  here.sharp = f / away;
+}
+
+function sample(points: Points, view: View, shown: Int32Array): Sighting {
+  const point = shown.filter((i) => i % LIGHT_SAMPLE === 0);
+  const n = point.length;
+  const out: Sighting = { view, point, x: new Float32Array(n), y: new Float32Array(n), square: new Float32Array(n), log: new Float32Array(n * 3) };
+  const from: Vec3 = positionOf(view.camera);
+  for (let j = 0; j < n; j++) {
+    look(points, view.camera, from, point[j]);
+    out.x[j] = here.x / view.size;
+    out.y[j] = here.y / view.size;
+    out.square[j] = here.square;
+    const seen = pixelAt(view, here.x - 0.5, here.y - 0.5);
+    for (let k = 0; k < 3; k++) out.log[j * 3 + k] = Math.log(between(view.rgb, seen + k, view.size * 3) / 255 + DARK);
+  }
+  return out;
+}
+
+/** Gives the numbers of the points a picture shows: facing it, with nothing in front, and away from the outline. */
+function looker(points: Points, step: number): (view: View) => Int32Array {
+  const { count } = points;
+  // Used again for every picture, because phones are slow to free memory.
+  const seen: Seen = { depths: new Float32Array(count), us: new Float32Array(count), vs: new Float32Array(count) };
+  const shown = new Int32Array(count);
+  return (view) => {
+    const { camera, size } = view;
+    const nearest = project(points, camera, step, seen);
+    // The nearest surface in every tile, with tiles large enough to leave no gaps between points.
+    const tiles = Math.max(8, Math.min(size, Math.round(size / Math.max(1, (step * camera.f) / nearest / 1.3))));
+    const front = inFront(seen, step, size, tiles);
+    return shown.slice(0, keepShown(points, view, step, seen, tiles, front, shown));
+  };
+}
+
+/** For every point, its distance from the camera and its place in the picture. */
+interface Seen {
+  depths: Float32Array;
+  us: Float32Array;
+  vs: Float32Array;
+}
+
+/** Fills `seen` and returns the smallest distance. */
+function project({ count, at }: Points, { R, t, f, cx, cy }: View['camera'], step: number, { depths, us, vs }: Seen): number {
+  let nearest = Infinity;
+  for (let i = 0; i < count; i++) {
+    const x = at[i * 3];
+    const y = at[i * 3 + 1];
+    const z = at[i * 3 + 2];
+    const d = R[6] * x + R[7] * y + R[8] * z + t[2];
+    depths[i] = d;
+    if (d < step) continue; // Level with the camera or behind it.
+    us[i] = (f * (R[0] * x + R[1] * y + R[2] * z + t[0])) / d + cx;
+    vs[i] = (f * (R[3] * x + R[4] * y + R[5] * z + t[1])) / d + cy;
+    if (d < nearest) nearest = d;
+  }
+  return nearest;
+}
+
+function inFront({ depths, us, vs }: Seen, step: number, size: number, tiles: number): Float32Array {
+  const front = new Float32Array(tiles * tiles).fill(Infinity);
+  for (let i = 0; i < depths.length; i++) {
+    const depth = depths[i];
+    if (depth < step) continue;
+    const a = Math.floor((us[i] / size) * tiles);
+    const b = Math.floor((vs[i] / size) * tiles);
+    for (let q = Math.max(0, b - 1); q <= Math.min(tiles - 1, b + 1); q++) {
+      for (let p = Math.max(0, a - 1); p <= Math.min(tiles - 1, a + 1); p++) if (depth < front[q * tiles + p]) front[q * tiles + p] = depth;
+    }
+  }
+  return front;
+}
+
+function keepShown({ count, at, facing }: Points, { camera, size, outline }: View, step: number, { depths, us, vs }: Seen, tiles: number, front: Float32Array, shown: Int32Array): number {
+  const from: Vec3 = positionOf(camera);
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    if (depths[i] < step) continue;
+    const dx = from[0] - at[i * 3];
+    const dy = from[1] - at[i * 3 + 1];
+    const dz = from[2] - at[i * 3 + 2];
+    const cosine = (dx * facing[i * 3] + dy * facing[i * 3 + 1] + dz * facing[i * 3 + 2]) / Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (cosine < SLANTED) continue;
+    const u = Math.floor(us[i]);
+    const v = Math.floor(vs[i]);
+    if (u < EDGE || v < EDGE || u >= size - EDGE - 1 || v >= size - EDGE - 1) continue;
+    const slack = step * (2 + (3 * Math.sqrt(1 - Math.min(1, cosine * cosine))) / cosine);
+    if (depths[i] > front[Math.floor((vs[i] / size) * tiles) * tiles + Math.floor((us[i] / size) * tiles)] + slack) continue;
+    const q = v * size + u;
+    if (outline[q] < ON || outline[q - EDGE] < ON || outline[q + EDGE] < ON || outline[q - EDGE * size] < ON || outline[q + EDGE * size] < ON) continue;
+    shown[n++] = i;
+  }
+  return n;
+}
+
+/**
+ * Finds, for every picture, the change in brightness and tint that brings it closest
+ * to the average of all. Averaging alone would show a seam wherever one picture's view
+ * of the object ends. Light depends most on which way a surface faces, so that comes
+ * first. By place alone, two sides that meet at an edge gave each other their light.
+ * What is left changes slowly across the picture.
+ */
+function shareLight({ count, facing }: Points, sightings: Sighting[]): Light[] {
+  const lights: Light[] = sightings.map(() => ({ sides: new Float32Array(SIDES * 3), places: new Float32Array(LIGHT_GRID * LIGHT_GRID * 3) }));
+  const average = new Float32Array(count * 3);
+  const weight = new Float32Array(count);
+  for (let round = 0; round < LIGHT_ROUNDS; round++) {
+    average.fill(0);
+    weight.fill(0);
+    sightings.forEach((sighting, s) => addToAverage(sighting, lights[s], facing, average, weight));
+    for (let i = 0; i < count; i++) if (weight[i]) for (let k = 0; k < 3; k++) average[i * 3 + k] /= weight[i];
+    sightings.forEach((sighting, s) => {
+      lightSides(sighting, lights[s].sides, facing, average);
+      lights[s].places = lightPlaces(sighting, lights[s].sides, facing, average);
+    });
+  }
+  return lights;
+}
+
+function addToAverage({ point, x, y, square, log }: Sighting, { sides, places }: Light, facing: Float32Array, average: Float32Array, weight: Float32Array): void {
+  for (let j = 0; j < point.length; j++) {
+    const i = point[j];
+    const w = say(square[j]);
+    weight[i] += w;
+    placeOnGrid(x[j], y[j]);
+    for (let k = 0; k < 3; k++) average[i * 3 + k] += w * (log[j * 3 + k] + onGrid(places, k) + bySide(sides, facing, i, k));
+  }
+}
+
+/** The light on a point: from the three sides it faces, by how much it faces each. */
+function bySide(sides: Float32Array, facing: Float32Array, i: number, k: number): number {
+  const x = facing[i * 3];
+  const y = facing[i * 3 + 1];
+  const z = facing[i * 3 + 2];
+  return x * x * sides[(x > 0 ? 0 : 3) + k] + y * y * sides[(y > 0 ? 6 : 9) + k] + z * z * sides[(z > 0 ? 12 : 15) + k];
+}
+
+/** How far one sighting is from the average, after the light by side, and what that counts for. */
+const gap = { r: 0, g: 0, b: 0, w: 0 };
+
+function gapTo(average: Float32Array, { point, square, log }: Sighting, sides: Float32Array, facing: Float32Array, j: number): void {
+  const i = point[j];
+  const r = average[i * 3] - log[j * 3] - bySide(sides, facing, i, 0);
+  const g = average[i * 3 + 1] - log[j * 3 + 1] - bySide(sides, facing, i, 1);
+  const b = average[i * 3 + 2] - log[j * 3 + 2] - bySide(sides, facing, i, 2);
+  const light = (r + g + b) / 3;
+  const tint = Math.sqrt((r - light) * (r - light) + (g - light) * (g - light) + (b - light) * (b - light));
+  gap.r = r;
+  gap.g = g;
+  gap.b = b;
+  gap.w = say(square[j]) / (1 + (light / ODD_LIGHT) ** 2 + (tint / ODD_TINT) ** 2);
+}
+
+/** Moves the light of every side closer to the average. */
+function lightSides(sighting: Sighting, sides: Float32Array, facing: Float32Array, average: Float32Array): void {
+  const sum = new Float32Array(SIDES * 3);
+  // The one keeps a side that is hardly seen as it was.
+  const total = new Float32Array(SIDES).fill(1);
+  for (let j = 0; j < sighting.point.length; j++) {
+    gapTo(average, sighting, sides, facing, j);
+    for (let a = 0; a < 3; a++) {
+      const to = facing[sighting.point[j] * 3 + a];
+      const side = a * 2 + (to > 0 ? 0 : 1);
+      const w = gap.w * to * to;
+      total[side] += w;
+      sum[side * 3] += w * gap.r;
+      sum[side * 3 + 1] += w * gap.g;
+      sum[side * 3 + 2] += w * gap.b;
+    }
+  }
+  for (let q = 0; q < sides.length; q++) sides[q] += sum[q] / total[Math.floor(q / 3)];
+}
+
+/** What is still missing to the average, on the grid. */
+function lightPlaces(sighting: Sighting, sides: Float32Array, facing: Float32Array, average: Float32Array): Float32Array {
+  const { point, x, y } = sighting;
+  const sum = new Float32Array(LIGHT_GRID * LIGHT_GRID * 3);
+  const total = new Float32Array(LIGHT_GRID * LIGHT_GRID);
+  for (let j = 0; j < point.length; j++) {
+    gapTo(average, sighting, sides, facing, j);
+    const cell = Math.floor(y[j] * LIGHT_GRID) * LIGHT_GRID + Math.floor(x[j] * LIGHT_GRID);
+    total[cell] += gap.w;
+    sum[cell * 3] += gap.w * Math.max(-0.9, Math.min(0.9, gap.r));
+    sum[cell * 3 + 1] += gap.w * Math.max(-0.9, Math.min(0.9, gap.g));
+    sum[cell * 3 + 2] += gap.w * Math.max(-0.9, Math.min(0.9, gap.b));
+  }
+  return blurred(sum, total);
+}
+
+function blurred(sum: Float32Array, total: Float32Array): Float32Array {
+  let [from, weight] = [sum, total];
+  for (const stride of [1, LIGHT_GRID]) {
+    const to = new Float32Array(sum.length);
+    const sums = new Float32Array(total.length);
+    for (let i = 0; i < total.length; i++) {
+      const place = stride === 1 ? i % LIGHT_GRID : Math.floor(i / LIGHT_GRID);
+      for (let q = -3; q <= 3; q++) {
+        if (place + q < 0 || place + q >= LIGHT_GRID) continue;
+        const j = i + q * stride;
+        sums[i] += BLUR[q + 3] * weight[j];
+        for (let k = 0; k < 3; k++) to[i * 3 + k] += BLUR[q + 3] * from[j * 3 + k];
+      }
+    }
+    [from, weight] = [to, sums];
+  }
+  return from.map((v, i) => (weight[Math.floor(i / 3)] > 1e-6 ? v / weight[Math.floor(i / 3)] : 0));
+}
+
+/** A place between four cells of the lighting grid. */
+const cell = { i: 0, fx: 0, fy: 0 };
+
+/** `x` and `y` run from 0 to 1 across the picture. Sets the place for onGrid. */
+function placeOnGrid(x: number, y: number): void {
+  const u = Math.max(0, Math.min(LIGHT_GRID - 1.001, x * LIGHT_GRID - 0.5));
+  const v = Math.max(0, Math.min(LIGHT_GRID - 1.001, y * LIGHT_GRID - 0.5));
+  const a = Math.floor(u);
+  const b = Math.floor(v);
+  cell.i = (b * LIGHT_GRID + a) * 3;
+  cell.fx = u - a;
+  cell.fy = v - b;
+}
+
+function onGrid(values: Float32Array, k: number): number {
+  const { fx, fy } = cell;
+  const i = cell.i + k;
+  const row = LIGHT_GRID * 3;
+  return (values[i] * (1 - fx) + values[i + 3] * fx) * (1 - fy) + (values[i + row] * (1 - fx) + values[i + row + 3] * fx) * fy;
+}
+
+/** How far a place is into its pixel. */
+const part = { fx: 0, fy: 0 };
+
+/** Where the pixel at a place starts in the picture's colours. Sets the place for between. */
+function pixelAt({ size }: View, u: number, v: number): number {
+  const a = Math.floor(u);
+  const b = Math.floor(v);
+  part.fx = u - a;
+  part.fy = v - b;
+  return (b * size + a) * 3;
+}
+
+function between(rgb: Uint8ClampedArray, i: number, row: number): number {
+  const { fx, fy } = part;
+  return (rgb[i] * (1 - fx) + rgb[i + 3] * fx) * (1 - fy) + (rgb[i + row] * (1 - fx) + rgb[i + row + 3] * fx) * fy;
+}
+
+/** Where the least good of a point's samples is, or an empty place. */
+function worst(samples: Float32Array, point: number): number {
+  let lowest = point * VOTERS * 4;
+  for (let v = 1; v < VOTERS; v++) if (samples[(point * VOTERS + v) * 4] < samples[lowest]) lowest = (point * VOTERS + v) * 4;
+  return lowest;
+}
+
+/** The samples of one point, best first, and room to sort in. */
+interface Voters {
+  worth: Float64Array;
+  colour: Float64Array;
+  sorted: Float64Array;
+}
+
+/** Leans on the closest, most square-on pictures, and leaves out a colour the others disagree with, such as a highlight. False when the point has no samples. */
+function settle(samples: Float32Array, point: number, { worth, colour, sorted }: Voters, out: Float32Array): boolean {
+  let n = 0;
+  for (let v = 0; v < VOTERS; v++) {
+    const from = (point * VOTERS + v) * 4;
+    const good = samples[from];
+    if (!(good > 0)) continue;
+    let to = n++;
+    for (; to > 0 && worth[to - 1] < good; to--) {
+      worth[to] = worth[to - 1];
+      for (let k = 0; k < 3; k++) colour[to * 3 + k] = colour[to * 3 - 3 + k];
+    }
+    worth[to] = good;
+    for (let k = 0; k < 3; k++) colour[to * 3 + k] = samples[from + 1 + k];
+  }
+  if (!n) return false;
+  const r = middle(colour, 0, n, sorted);
+  const g = middle(colour, 1, n, sorted);
+  const b = middle(colour, 2, n, sorted);
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  let total = 0;
+  for (let v = 0; v < n * 3; v += 3) {
+    const off = (colour[v] - r) ** 2 + (colour[v + 1] - g) ** 2 + (colour[v + 2] - b) ** 2;
+    const w = (worth[v / 3] / worth[0]) ** 4 * Math.exp(-off * 30) + 1e-9;
+    total += w;
+    sumR += w * colour[v];
+    sumG += w * colour[v + 1];
+    sumB += w * colour[v + 2];
+  }
+  out[point * 3] = sumR / total;
+  out[point * 3 + 1] = sumG / total;
+  out[point * 3 + 2] = sumB / total;
+  return true;
+}
+
+/** The middle one of `n` colours, of an even number the lower one. */
+function middle(colour: Float64Array, k: number, n: number, sorted: Float64Array): number {
+  for (let v = 0; v < n; v++) {
+    const value = colour[v * 3 + k];
+    let to = v;
+    for (; to > 0 && sorted[to - 1] > value; to--) sorted[to] = sorted[to - 1];
+    sorted[to] = value;
+  }
+  return sorted[(n - 1) >> 1];
+}

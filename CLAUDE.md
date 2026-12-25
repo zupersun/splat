@@ -7,12 +7,16 @@ A React web page, hosted as a subpage of Jasper's personal site, where anyone ca
 These decide what is in scope. Changing one is Jasper's call.
 
 - **No cost per scan.** A small fixed upfront cost is fine. This rules out cloud GPUs and permanent hosted links.
+- **Everything from scan to finished splat runs on the user's phone.** There is no fallback: no laptop hand-off, no server, no home GPU. If the phone struggles, make the work lighter.
 - **A web page, not an app.** React, under the personal site (e.g. `/scan`).
 - **No accounts.** Stateless is fine: a fresh instance on every load is acceptable.
 - **Sharing works flawlessly but stays simple.** A texted link to a page hosting the object, or a file to download and share.
 - **Backend and capture come first; frontend polish is later.** The open problem is how splatting and capture work, including how the system knows which object to scan.
+- **At most 10 seconds from the end of filming to the finished object, without losing quality** (set 2026-12-24, when it took 64). So work moves into the filming itself. Several different objects are used to judge quality, not only the cube.
 - **Capture should feel like Face ID enrollment.** The user opens the page, grants the camera, and the screen itself becomes a guided scan that asks only for what it has not captured yet. They move the phone continuously, as if filming. They never take individual photos, open the camera app, or import a video.
 - **The user decides what counts as an object.** It may be freestanding, or fixed in place like a poster on a wall. Capture adapts to the angles that can actually be reached, so a full circle is never required.
+- **People will not film well, and it has to work anyway** (set 2026-12-25). They may film only from above, go round once in ten seconds, blur, let the object slide out of the picture, or get a hand in the way. Never assume a careful scan. The seven real films of 2026-12-25 (earbud case, glass jar, chrome case, eyeglasses, tissue box, car key, chain) are the test for this.
+- **Claims from papers and the web are leads, not facts.** Use one only after proving it here, or when its evidence is solid and named.
 - **Ship the whole thing end to end by 2026-12-29,** one week from 2026-12-22.
 
 ## Decisions that steer the project
@@ -23,35 +27,65 @@ Settle everything else yourself and mention what you chose, so work keeps moving
 
 ## Design in brief
 
-The user's own device does all the compute, in the browser, on WebGPU. The only backend is a small Cloudflare Worker plus an R2 bucket for share links.
+The user's own device does all the compute, in the browser, on WebGPU. The only backend is a small Cloudflare Worker with KV storage for share links (`share/`).
 
-1. **Capture:** tap the object to select it, then move the phone around it while the on-screen guide fills in. The page grabs sharp frames from the live camera by itself.
-2. **Reconstruct:** Splat.js solves camera poses and trains the splat on the device.
+1. **Capture:** tap the object, see it lit with a border, correct that with more taps or accept it, then move the phone around it while the on-screen guide fills in, and turn the object to show its other sides. The page grabs sharp frames from the live camera by itself.
+2. **Reconstruct:** cut the object out of every picture (MediaPipe), find the cameras from the room (Splat.js), measure the object's surface, lay flat splats on it and paint them from the pictures. Nothing is optimised or "trained". Say "building the splat" to Jasper and to users.
 3. **View:** Spark (three.js) renders it.
-4. **Share:** upload `.spz` and a poster to R2 behind an unguessable link that expires, or download the file.
+4. **Save or share:** upload `.spz` and a poster to the Worker behind an unguessable link that lasts a week, or save the file or a short video.
 
-Training on a phone is unproven. If it is too slow or crashes, the fallback for launch is to scan on the phone and train in a laptop browser with the same code.
+The rebuilt pipeline (2026-12-24) works on the Mac, in Chrome and in Safari's engine. It finished on the iPhone at 13:36, with a shape Jasper called great, but only after 15 minutes. See the outline model below. If a phone struggles, use fewer or smaller pictures.
 
 ## Facts that are easy to get wrong
 
-- **Solve poses on full frames; apply the object mask only to training.** Background features pin the camera poses. In Splat.js's own test, full frames registered 186 of 189 and pre-masked frames 33 of 189. So the object stays still and the user moves: no turntable, no holding the object while scanning.
+- **Cameras come from the room, with the object left out.** So the room has to stay still. The object may be turned, or laid on its side, as often as people like. Things with print may even be turned in many small steps, because the print tells how (`src/shape/byPrint.ts`). Plain things need at least 5 pictures of each way they lay. An object that never stops turning still fails mostly, and so does one held in the hand.
 - **iOS Safari kills a tab at roughly 2 GB,** as reported by developers, not documented by Apple. The page reloads with no error, so save progress before it is needed.
+- **Splat.js can place every camera and still be wrong.** A stretch of the scan can be tens of degrees off with no error. Trust the motion-sensor check, not its "registered" count.
+- **Every large resting position is measured by itself, then joined** (`src/shape/positions.ts`, `join.ts`). Smaller ones are added to a large one by their print (`turned.ts`). A carton may have the same print on two sides, and a matching print alone then folds one onto the other, so how things look all over decides. Joining is the step most likely to go wrong: compare against `bench/` after any change to it. Whatever contradicts the rest afterwards, or fits as well in another way, is left out with a warning (`check.ts`, `rivals.ts`).
+- **A page that the person opens on Jasper's iPhone may run ordinary code about 20 to 40 times slower, from start to end.** Once a script has reloaded it, it never did (5 of 5). Why is not known. The outline model is not the cause, as was first thought. So the page measures itself when it opens and reloads once if it is slow (`src/pageSpeed.ts`). Judge phone timings only next to the `speed` lines in `phone.log`. The Mac and the simulator do not show this.
+- **Work done while filming must give the same result as doing it afterwards.** What is not ready in time, the build does itself (landmarks: `src/capture/lookAhead.ts`, outlines: `src/cutout/liveOutlines.ts`, comparing pictures: `src/shape/pictureWork.ts`).
+- **One bench run says little about a small change.** Other random numbers alone still move a single set by up to 0.5 dB, and the mean of 12 sets by 0.03. Before `src/shape/pairCheck.ts` it was 4.8 and 0.9. See `docs/research.md`, section 11.
+- **The outline model remembers what it last looked at.** After a question about something else it has to be shown the last 16 pictures again (`Follower.interrupt`), or the outlines come out differently. It costs about 300 MB while open, so `Outliner.keepOpen` closes it before the shape is measured.
+- **Never set Splat.js's `uiYield`.** It silently puts cameras up to 7 degrees off.
+- **MediaPipe sends usage statistics to Google** unless `src/cutout/stayHome.ts` blocks it. Keep that, and the matching line in `public/_headers`.
+- **iOS Safari reports a crashed graphics chip as `destroyed`, and may give no new one until the page reloads.** Splat.js mistakes that for a normal shutdown. Keep the queue of graphics work short.
+- **Safari draws nothing when a `drawImage` source rectangle reaches past the picture,** where Chrome draws the part inside. Test picture code in Safari's engine too.
+- **An iPhone ends the camera when the page is hidden, and may count directions from a new zero afterwards.** This is assumed, not seen. A pause therefore gets a new camera, and the first picture after it is marked (`afterPause`), so that `sides.ts` compares looks and not directions across it, and `sensor.ts` judges cameras only by others from the same stretch. "Film more" on a finished scan counts as such a pause.
+- **Only one tab works at a time** (`src/oneTab.ts`). Whatever films, builds or deletes has to take the turn first.
 - **WebXR does not exist on iOS Safari.** Use the gyroscope for ring position. `DeviceOrientationEvent.requestPermission()` must be called from a tap.
-- **Flat scenes can solve wrongly while looking successful.** A poster on a bare wall gives Splat.js's starting step no depth to work with. Keep furniture, floor or a frame in view.
+- **Flat things such as posters take their own path** (`src/shape/flat.ts`, `sheet.ts`), because a wall gives no depth to find cameras from.
 - **iPhones do not run JavaScript in an `.html` file opened from Messages or Files,** and nothing opens a `.spz`. A texted 3D file needs `/view`.
-- **Splat.js is not on npm.** Install from GitHub (`arrival-space/splat.js`) pinned to a commit.
+- **Splat.js is not on npm.** It is installed from a GitHub tarball pinned to a commit. Its `index.js` can also load Mediabunny (MPL-2.0) for video files; we do not use that, and the build leaves it out.
 - **Link previews in Messages do not run JavaScript.** The `/s/:id` HTML must already contain that object's `og:image`.
-- **R2 is the only Cloudflare product here that bills past its free tier.** The Worker has to enforce the storage cap.
+- **Nothing here can bill.** Shared objects are in Workers KV, which fails with an error past its free limits (Jasper chose it over R2 for that, 2026-12-25). Use nothing on Cloudflare that needs a payment card.
+- **KV is up to a minute behind and cannot count.** Never ask for a link before it exists, or it stays missing there for a while. The share limits count a list of what is stored (`share/worker/limits.ts`).
 - **Use only MIT, Apache or BSD code and weights.** Several well-known splat projects, including the original Inria 3DGS code, are non-commercial.
 
-## Current state (2026-12-22)
+## Current state (2026-12-24)
 
-Planning only: no app code or package.json yet. Next is the feasibility test on Jasper's iPhone 17, which only Jasper can run. Its result decides between training on the phone and training in a laptop browser.
+Built: guided scan with a tap on the object, which can be filmed on after it has ended (`src/capture`), storage (`src/store`), outlines (`src/cutout`), shape and paint (`src/shape`), the steps around them (`src/build`), and the viewer (`src/viewer`, `/view`). Jasper's second real scan was unusable with the old, optimising build, so building was replaced. The same pictures now give a clean cube on the Mac. **On the iPhone the old cube pictures gave a good object (13:36), in the lighter version.** Timings per picture are in `phone.log`.
+
+Save and share links are built (2026-12-25) and tested on the Mac, in Chrome and in Safari's engine, against a stand-in for Cloudflare. They are not online: `share/README.md` has the steps, which need Jasper's account. Without `VITE_SHARE_URL` the page offers no links. The last object stays until a newer one is finished (`src/store/lastScans.ts`). Outlines while filming and the lit object have not been tried on the iPhone yet.
+
+Keep page plus GPU memory under about 1 GB, and measure before raising anything. If a build dies, the page reloads itself and carries on with lighter settings, twice at most. Raise `BUILD_VERSION` (`src/build/version.ts`) when the build steps change; saved outlines are thrown away with it.
+
+Before launch: remove the "Send pictures to my Mac" button, settle where the outline models are served from (`cutout-files/`, too large for Cloudflare's free static hosting), and settle the page's addresses. Links such as `/`, `/scan` and `/view` assume it owns the whole site.
+
+## Commands
+
+- `npm run dev`: local server.
+- `npm run dev:phone`: builds, then serves to Jasper's own devices through Tailscale with a real certificate, because phones only allow the camera over HTTPS. It serves the finished build because the development server can reload the page when a phone reconnects, which looks like a memory crash. The phone's build log (steps, timings, errors, no pictures) lands in `phone.log`; read it before asking Jasper what happened. Pictures that Jasper sends land in `test-scans/`. This build goes to `dist-phone/` and must never be published.
+- `npm test`, `npm run build` (includes the type check).
+- `npm run build:share`: the page behind a link, into `share/site`. `node share/test/serve.mjs` runs the share backend on this computer.
+- `node scripts/make-sample.mjs`: rebuilds the sample mug.
+- `bench/`: computer-made test scans with known answers, and the scoring. See its README.
+- `cutout-files/` is not in git: `src/cutout/browser/files.mjs` fills it.
 
 ## Where the detail lives
 
-- `docs/design.md`: full spec for capture, compute, backend, viewer and fallback, plus known gaps, open decisions and the build order. Read it before working on any of those parts.
+- `docs/design.md`: full spec for capture, compute, backend and viewer, plus known gaps, open decisions and the build order. Read it before working on any of those parts.
 - `docs/roadmap.md`: the agreed decisions, the chunks, what finishes each one, and the day-by-day schedule. Read it at the start of a session.
+- `docs/discoveries.md`: what was found or is done differently here, with evidence and limits, for readers from outside. Jasper wants every new one added there, technical and presentable.
 - `docs/research.md`: evidence and source links, what was verified and when, and rejected options with reasons. Read it before proposing a different library, format or architecture, or when relying on a number.
 - `docs/archive/2026-12-20-handoff.md`: the original handoff, kept for history. The two files above replace it.
 

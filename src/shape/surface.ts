@@ -1,0 +1,706 @@
+// Joins the measured depths of all pictures into one closed surface.
+
+import type { DepthMap } from './depth';
+import { distanceToOutline, ENOUGH_OTHERS, type Grid } from './grid';
+import { lidsOn } from './hollows';
+import { iron } from './iron';
+import type { Place } from './place';
+import type { View } from './shot';
+import { normalize, positionOf, type Vec3 } from './vec';
+
+/** How far each cube is from the surface, cut off at -1 (inside) and 1 (outside). */
+export interface Solid {
+  grid: Grid;
+  distance: Float32Array;
+}
+
+export interface Points {
+  count: number;
+  /** x, y, z of every point, and which way the surface faces there. */
+  at: Float32Array;
+  facing: Float32Array;
+}
+
+/** Depth differences are cut off here, in reaches. */
+const CUT_OFF = 0.08;
+/** Share of the votes that must say "inside". Below a half, so that thin parts survive. */
+const VOTE = 0.4;
+/** What the outlines alone are worth, in clear votes. */
+const OUTLINE_VOTE = 0.1;
+/**
+ * How the rough shapes that are joined are voted on. What joining takes for a match was
+ * measured with these, so they do not get what the next two numbers do.
+ */
+const ROUGH_OUTLINE_VOTE = 0.5;
+/**
+ * Where a picture is plain, depth is often wrong, and nearly always too far away: a highlight looks
+ * like something behind the surface, never before it. With less contrast than 0.04 half of all
+ * depths in the test scans were too deep, above 0.08 a fifth. So below that contrast, a picture that
+ * says "empty" counts for less, down to the second number. With the full vote, a shiny can had dents
+ * on 17% of its surface instead of 13%, and a teapot on 8% instead of 2.5%.
+ */
+const [PLAIN, PLAIN_VOTE] = [0.08, 0.15];
+/** Contrast is measured this many pixels to each side. */
+const CONTRAST_AROUND = 3;
+/**
+ * A picture knows less and less about what lies further behind the surface it shows. From this far in
+ * on, in cut-offs, its vote for "inside" fades. Without that, pictures of its outside made the wall of a
+ * mug up to 5 mm thicker.
+ */
+const BEHIND = 0.2;
+/** From this clearness a depth has a full vote. */
+const CLEAR = 0.12;
+/** What a depth is worth by how many neighbours agree with it. */
+const WORTH = [0.05, 0.35, 1];
+/** Clear votes after which a cube no longer follows its surroundings. */
+const FULL = 4;
+const FOLLOW = 1.2;
+const FOLLOW_ROUNDS = 15;
+/** Times that cubes are put back where an outline is not filled, by how much more each time, and how long the others then follow. */
+const [FILL_ROUNDS, FILL_STEP, FILL_FOLLOW] = [2, 0.05, 8];
+/** Cubes around one that was put back, and how much their own votes still count. */
+const [DOUBTED, DOUBT] = [2, 0.1];
+/**
+ * Pixels from the outline. Outlines of real pictures are a pixel or two off, and
+ * filling closer to them than this gave a real cube bumpy edges.
+ */
+const WELL_INSIDE = -3;
+/**
+ * Their errors differ from picture to picture, though. So up to this close, what this many pictures
+ * miss at about the same place is filled too. With three, a real cube got bumpy edges again.
+ */
+const [NEARLY_INSIDE, AGREE_MISSING] = [-1, 6];
+/**
+ * There, putting back single cubes left bumps on a real cube's edges. So the surface is
+ * pushed out gently instead: so many times, this hard, and each push spread over this many cubes to each side, three times.
+ */
+const [PUSHES, PUSH, SPREAD] = [8, 4, 2];
+/** Holes narrower than twice this many cubes are more likely a wrong depth than there, unless they were measured clearly. */
+const PIT = 3;
+/** Holes are looked for so many times, because closing one may lay bare another. A cube of a lid counts as this sure. */
+const [LID_ROUNDS, LID_HELD] = [2, 0.3];
+/** Around a strand, such as a lace, fewer cubes than this are part of the object, of the 343 up to three away. Around any wall there are more. */
+const STRAND = 65;
+/** Lines of sight are looked at in steps of so many cubes. */
+const STRIDE = 0.7;
+/** This share of the outlines must allow a cube. */
+const OUTLINES_KEEP = 0.9;
+/** More pictures than this against it, and a cube is far outside. */
+const OUTLINES_AGAINST = 0.12;
+
+/**
+ * `fill` puts the surface back where an outline is not filled, and irons it. Not for the
+ * rough shapes that are joined: what joining takes for a match was measured without it.
+ */
+export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = true): Solid {
+  const { side, allowed } = grid;
+  const cutOff = place.reach * CUT_OFF;
+  const near = grow(allowed, side, 2);
+  const edges = maps.map((m) => distanceToOutline(m.view));
+  const limit = outlineDistance(maps.map((m) => m.view), edges, place, grid, near, cutOff);
+  const { voted, held } = vote(maps, limit, grid, near, cutOff, fill);
+  const inner = within(near, side);
+  const box = boxAround(near, side, 1);
+  const settle = (from: Float32Array, rounds: number) => {
+    const followed = follow(from, voted, held, inner, side, rounds);
+    const distance = smooth(followed, side, box);
+    for (let j = 0; j < distance.length; j++) distance[j] = Math.max(distance[j], limit[j]);
+    return { followed, distance };
+  };
+  let { followed, distance } = settle(voted, FOLLOW_ROUNDS);
+  const views = maps.map((m) => m.view);
+  for (let round = 0; fill && round < LID_ROUNDS; round++) {
+    const lids = lidsOn(distance, limit, views, grid, grid.cell / cutOff);
+    if (!lids.size) break;
+    lids.forEach((at, j) => {
+      voted[j] = followed[j] = at;
+      held[j] = LID_HELD;
+    });
+    ({ followed, distance } = settle(followed, FILL_FOLLOW));
+  }
+  const hits = views.map(({ size }) => new Int32Array(size * size).fill(-1));
+  const putBack = new Set<number>();
+  const inside = edges.map((away) => pixelsWithin(away, WELL_INSIDE));
+  for (let round = 0; fill && round < FILL_ROUNDS; round++) {
+    const missed = missedBy(distance, limit, views, inside.map((list) => list.slice()), hits, grid, 1);
+    if (!round) for (const j of pitsIn(distance, limit, held, side)) missed.add(j);
+    if (!missed.size) break;
+    for (const j of missed) {
+      voted[j] = Math.min(voted[j], limit[j]) - Math.max(0, distance[j]) - FILL_STEP;
+    }
+    // What cut into the object there is wrong about its surroundings too, so those take after the cubes put back.
+    const [row, layer] = [side, side * side];
+    for (const j of missed) {
+      for (let c = -DOUBTED; c <= DOUBTED; c++) {
+        for (let b = -DOUBTED; b <= DOUBTED; b++) for (let a = -DOUBTED; a <= DOUBTED; a++) held[j + c * layer + b * row + a] = Math.min(held[j + c * layer + b * row + a], DOUBT);
+      }
+    }
+    for (const j of missed) putBack.add(j);
+    for (const j of putBack) held[j] = 1;
+    ({ followed, distance } = settle(followed, FILL_FOLLOW));
+  }
+  // A push only ever adds to the object, so a line that hits it once is not looked at again.
+  const open = edges.map((away) => pixelsWithin(away, NEARLY_INSIDE));
+  for (let round = 0; fill && round < PUSHES; round++) {
+    const missed = missedBy(distance, limit, views, open, hits, grid, AGREE_MISSING);
+    if (!missed.size) break;
+    const push = new Float32Array(distance.length);
+    for (const j of missed) push[j] = PUSH * (Math.max(0, distance[j]) + FILL_STEP);
+    evenOut(push, side, boxAround(push, side, 3 * SPREAD));
+    for (let j = 0; j < push.length; j++) if (push[j]) distance[j] = Math.max(limit[j], distance[j] - push[j]);
+  }
+  if (fill) {
+    // Ironing takes strands away. They stay as they are.
+    const strands = strandsIn(distance, side);
+    const ironed = iron(distance, held, views, edges, grid, grid.cell / cutOff);
+    for (let j = 0; j < ironed.length; j++) ironed[j] = strands[j] ? distance[j] : Math.max(ironed[j], limit[j]);
+    const even = smooth(ironed, side, box);
+    for (let j = 0; j < even.length; j++) if (!strands[j]) distance[j] = even[j];
+  }
+  keepLargest(distance, side);
+  return { grid, distance };
+}
+
+// The functions below go through millions of cubes, pixels and points. They make
+// and take apart no lists (`const [a, b] = …`) in there, because in Safari that
+// took longer than the calculation.
+
+/** For every cube, how far it is from the surface as the pictures see it, and how sure they are. `fine` is for the final surface. */
+function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number, fine: boolean): { voted: Float32Array; held: Float32Array } {
+  const voted = new Float32Array(side ** 3).fill(1);
+  const held = new Float32Array(side ** 3).fill(1);
+  const says = new Float64Array(maps.length + 1);
+  const worths = new Float64Array(maps.length + 1);
+  const outlineVote = fine ? OUTLINE_VOTE : ROUGH_OUTLINE_VOTE;
+  const emptyVotes = fine ? maps.map((m) => emptyVote(m.view)) : [];
+  let i = 0;
+  for (let c = 0; c < side; c++) {
+    const z = origin[2] + (c + 0.5) * cell;
+    for (let b = 0; b < side; b++) {
+      const y = origin[1] + (b + 0.5) * cell;
+      for (let a = 0; a < side; a++, i++) {
+        if (!near[i]) continue;
+        const x = origin[0] + (a + 0.5) * cell;
+        says[0] = limit[i];
+        worths[0] = outlineVote;
+        let n = 1;
+        let sum = 0;
+        for (let j = 0; j < maps.length; j++) {
+          const { view: { camera: k, size }, depth, clear, agree } = maps[j];
+          const { R, t, f } = k;
+          const d = R[6] * x + R[7] * y + R[8] * z + t[2];
+          const u = (f * (R[0] * x + R[1] * y + R[2] * z + t[0])) / d + k.cx;
+          const v = (f * (R[3] * x + R[4] * y + R[5] * z + t[1])) / d + k.cy;
+          if (!(u >= 0 && v >= 0 && u < size && v < size)) continue;
+          const q = (v | 0) * size + (u | 0);
+          if (!depth[q]) continue;
+          const say = (depth[q] - d) / cutOff;
+          if (say < -1) continue; // Hidden behind the surface: this picture cannot tell.
+          const sure = Math.min(1, clear[q] / CLEAR);
+          let worth = sure * sure * WORTH[Math.min(2, agree[q])];
+          if (fine && say > 0) worth *= emptyVotes[j][q];
+          else if (fine && say < -BEHIND) worth *= (1 + say) / (1 - BEHIND);
+          if (worth < 0.004) continue;
+          n = insert(says, worths, n, Math.min(1, say), worth);
+          sum += worth;
+        }
+        const enough = (sum + outlineVote) * VOTE;
+        let counted = 0;
+        let last = 0;
+        while ((counted += worths[last]) < enough && last < n - 1) last++;
+        voted[i] = says[last];
+        held[i] = Math.min(1, sum / FULL);
+      }
+    }
+  }
+  return { voted, held };
+}
+
+/** What it is worth when a picture says "empty", for every pixel: less on plain areas. */
+function emptyVote({ size, rgb, outline }: View): Float32Array {
+  // The sums over everything above and to the left of a corner give the sum over any square at once.
+  const wide = size + 1;
+  const sums = new Float64Array(wide * wide);
+  const squares = new Float64Array(wide * wide);
+  const counts = new Float64Array(wide * wide);
+  for (let y = 0; y < size; y++) {
+    let sum = 0;
+    let square = 0;
+    let count = 0;
+    for (let x = 0; x < size; x++) {
+      const q = y * size + x;
+      if (outline[q] >= 128) {
+        const grey = (rgb[q * 3] * 0.3 + rgb[q * 3 + 1] * 0.5 + rgb[q * 3 + 2] * 0.2) / 255;
+        sum += grey;
+        square += grey * grey;
+        count++;
+      }
+      const i = (y + 1) * wide + x + 1;
+      sums[i] = sums[i - wide] + sum;
+      squares[i] = squares[i - wide] + square;
+      counts[i] = counts[i - wide] + count;
+    }
+  }
+  const out = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const top = Math.max(0, y - CONTRAST_AROUND) * wide;
+    const bottom = Math.min(size, y + CONTRAST_AROUND + 1) * wide;
+    for (let x = 0; x < size; x++) {
+      if (outline[y * size + x] < 128) continue;
+      const left = Math.max(0, x - CONTRAST_AROUND);
+      const right = Math.min(size, x + CONTRAST_AROUND + 1);
+      const count = counts[bottom + right] - counts[top + right] - counts[bottom + left] + counts[top + left];
+      const mean = (sums[bottom + right] - sums[top + right] - sums[bottom + left] + sums[top + left]) / count;
+      const square = (squares[bottom + right] - squares[top + right] - squares[bottom + left] + squares[top + left]) / count;
+      // The little that is added keeps noise in the dark from counting as contrast.
+      const contrast = Math.sqrt(Math.max(0, square - mean * mean)) / (mean + 0.05);
+      out[y * size + x] = Math.max(PLAIN_VOTE, Math.min(1, contrast / PLAIN));
+    }
+  }
+  return out;
+}
+
+/** Puts a vote in its place among the `n` there are, sorted by what they say. Returns how many there are now. */
+function insert(says: Float64Array, worths: Float64Array, n: number, say: number, worth: number): number {
+  let to = n;
+  for (; to > 0 && says[to - 1] > say; to--) {
+    says[to] = says[to - 1];
+    worths[to] = worths[to - 1];
+  }
+  says[to] = say;
+  worths[to] = worth;
+  return n + 1;
+}
+
+/** The pixels at most `most` away from the outline. Inside it, that is below zero. */
+function pixelsWithin(away: Float32Array, most: number): Int32Array {
+  const out: number[] = [];
+  away.forEach((d, q) => d <= most && out.push(q));
+  return Int32Array.from(out);
+}
+
+/**
+ * On plain or shiny areas wrong depths can cut into the object. But whatever
+ * is inside an outline hits the object somewhere along its line of sight. For
+ * every line that does not, this gives the cube that is nearest to being part of it,
+ * if `agree` pictures miss something around there. `pixels` are the lines to look
+ * at, for every picture. Those that do hit the object are taken out, and `hits`
+ * remembers where they did. They mostly do so again in the next round.
+ */
+function missedBy(distance: Float32Array, limit: Float32Array, views: View[], pixels: Int32Array[], hits: Int32Array[], { side, cell, origin }: Grid, agree: number): Set<number> {
+  const missed = new Set<number>();
+  /** Around every such cube: how many pictures miss something, and the last one that did. */
+  const count = new Uint8Array(side ** 3);
+  const last = new Uint8Array(side ** 3);
+  views.forEach((view, j) => {
+    const along = line(view.camera, origin, cell);
+    pixels[j] = pixels[j].filter((q) => {
+      const at = nearestOnLine(distance, limit, side, along, view, q, hits[j]);
+      if (at < 0) return false;
+      missed.add(at);
+      for (let c = -1; agree > 1 && c <= 1; c++) {
+        for (let b = -1; b <= 1; b++) {
+          for (let a = -1; a <= 1; a++) {
+            const i = at + (c * side + b) * side + a;
+            if (i < 0 || i >= count.length || last[i] === j + 1) continue;
+            last[i] = j + 1;
+            count[i]++;
+          }
+        }
+      }
+      return true;
+    });
+  });
+  if (agree > 1) for (const i of missed) if (count[i] < agree) missed.delete(i);
+  return missed;
+}
+
+/**
+ * The cubes in narrow holes: those that no ball beside the object can reach. A highlight
+ * or a plain spot often gives a few pictures the same wrong depth, which bores into the object.
+ */
+function pitsIn(distance: Float32Array, limit: Float32Array, held: Float32Array, side: number): number[] {
+  const ball: number[] = [];
+  for (let c = -PIT; c <= PIT; c++) {
+    for (let b = -PIT; b <= PIT; b++) {
+      for (let a = -PIT; a <= PIT; a++) if (a * a + b * b + c * c <= (PIT + 0.3) ** 2) ball.push((c * side + b) * side + a);
+    }
+  }
+  const around = [1, -1, side, -side, side * side, -side * side];
+  const from = PIT * (side * side + side + 1);
+  const to = distance.length - from;
+  const near = new Uint8Array(distance.length);
+  const stamp = (marked: Uint8Array, i: number) => { for (let k = 0; k < ball.length; k++) marked[i + ball[k]] = 1; };
+  const touches = (i: number, is: (j: number) => boolean) => {
+    for (let k = 0; k < 6; k++) if (is(i + around[k])) return true;
+    return false;
+  };
+  const isFree = (i: number) => distance[i] >= 0;
+  const isOpen = (i: number) => distance[i] >= 0 && !near[i];
+  for (let i = from; i < to; i++) if (distance[i] < 0 && touches(i, isFree)) stamp(near, i);
+  const reached = new Uint8Array(distance.length);
+  for (let i = from; i < to; i++) if (near[i] && distance[i] >= 0 && touches(i, isOpen)) stamp(reached, i);
+  const pits: number[] = [];
+  for (let i = from; i < to; i++) if (near[i] && !reached[i] && distance[i] >= 0 && limit[i] < 0 && held[i] < 1) pits.push(i);
+  return pits;
+}
+
+/** The cubes along strands: parts so thin that no block of 3 x 3 x 3 cubes fits into them, and with little else around. */
+export function strandsIn(distance: Float32Array, side: number): Uint8Array {
+  const layer = side * side;
+  const inside = new Uint8Array(distance.length);
+  for (let i = 0; i < inside.length; i++) inside[i] = distance[i] < 0 ? 1 : 0;
+  // The middles of all blocks that fit.
+  let thick = inside;
+  for (const step of [1, side, layer]) {
+    const next = new Uint8Array(inside.length);
+    for (let i = layer; i < next.length - layer; i++) next[i] = thick[i] & thick[i - step] & thick[i + step];
+    thick = next;
+  }
+  // Then the blocks themselves, and the cubes right beside them, such as on a rounded edge.
+  for (const step of [1, side, layer]) {
+    const next = new Uint8Array(inside.length);
+    for (let i = 2 * layer; i < next.length - 2 * layer; i++) next[i] = thick[i] | thick[i - step] | thick[i + step] | thick[i - 2 * step] | thick[i + 2 * step];
+    thick = next;
+  }
+  const strands = new Uint8Array(inside.length);
+  for (let i = 3 * (layer + side + 1); i < inside.length - 3 * (layer + side + 1); i++) {
+    if (!inside[i] || thick[i]) continue;
+    let around = 0;
+    for (let c = -3; c <= 3; c++) {
+      for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) around += inside[i + c * layer + b * side + a];
+    }
+    if (around < STRAND) strands[i] = 1;
+  }
+  return grow(strands, side, 3);
+}
+
+/** A camera as the lines of sight from it need it: counted in cubes from the corner of the grid. */
+interface Lines {
+  from: Vec3;
+  cell: number;
+}
+const line = (camera: View['camera'], origin: Vec3, cell: number): Lines => ({ from: positionOf(camera).map((v, k) => (v - origin[k]) / cell) as Vec3, cell });
+
+/** Along the line of sight through a pixel, the cube that is nearest to being part of the object. -1 when one is, or none may be. */
+function nearestOnLine(distance: Float32Array, limit: Float32Array, side: number, { from, cell }: Lines, { camera: { R, f, cx, cy }, size }: View, q: number, hits: Int32Array): number {
+  if (hits[q] >= 0 && distance[hits[q]] < 0) return -1;
+  const x = ((q % size) + 0.5 - cx) / f;
+  const y = (Math.floor(q / size) + 0.5 - cy) / f;
+  const vx = R[0] * x + R[3] * y + R[6];
+  const vy = R[1] * x + R[4] * y + R[7];
+  const vz = R[2] * x + R[5] * y + R[8];
+  const shrink = 1 / (Math.sqrt(vx * vx + vy * vy + vz * vz) * cell);
+  const wx = vx * shrink;
+  const wy = vy * shrink;
+  const wz = vz * shrink;
+  const ox = from[0];
+  const oy = from[1];
+  const oz = from[2];
+  // Where the line enters and leaves the grid.
+  const start = Math.max(0, Math.min(-ox / wx, (side - ox) / wx), Math.min(-oy / wy, (side - oy) / wy), Math.min(-oz / wz, (side - oz) / wz));
+  const end = Math.min(Math.max(-ox / wx, (side - ox) / wx), Math.max(-oy / wy, (side - oy) / wy), Math.max(-oz / wz, (side - oz) / wz));
+  const step = cell * STRIDE;
+  let best = Infinity;
+  let at = -1;
+  for (let t = start + step / 2; t < end; t += step) {
+    const a = Math.floor(ox + wx * t);
+    const b = Math.floor(oy + wy * t);
+    const c = Math.floor(oz + wz * t);
+    if (a < 0 || b < 0 || c < 0 || a >= side || b >= side || c >= side) continue;
+    const i = (c * side + b) * side + a;
+    if (distance[i] < best && limit[i] < 0) {
+      best = distance[i];
+      at = i;
+      if (best < 0) {
+        hits[q] = i;
+        return -1;
+      }
+    }
+  }
+  return at;
+}
+
+/** The lowest and highest cube along each axis. */
+type Box = { low: Vec3; high: Vec3 };
+
+/** What holds all cubes with a value, and `more` around them. */
+function boxAround(values: ArrayLike<number>, side: number, more: number): Box {
+  const [low, high]: Vec3[] = [[side, side, side], [-1, -1, -1]];
+  for (let z = 0, i = 0; z < side; z++) {
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++, i++) {
+        if (!values[i]) continue;
+        if (x < low[0]) low[0] = x;
+        if (x > high[0]) high[0] = x;
+        if (y < low[1]) low[1] = y;
+        if (y > high[1]) high[1] = y;
+        if (z < low[2]) low[2] = z;
+        high[2] = z;
+      }
+    }
+  }
+  return { low: low.map((v) => Math.max(0, v - more)) as Vec3, high: high.map((v) => Math.min(side - 1, v + more)) as Vec3 };
+}
+
+/** Spreads values over the cubes around them: three running averages along every axis. `box` must have room for what spreads. */
+function evenOut(values: Float32Array, side: number, { low, high }: Box): void {
+  const strides = [1, side, side * side];
+  const width = 2 * SPREAD + 1;
+  const line = new Float32Array(side);
+  for (let axis = 0; axis < 3; axis++) {
+    const [stride, u, v] = [strides[axis], (axis + 1) % 3, (axis + 2) % 3];
+    const [from, to] = [low[axis], high[axis]];
+    for (let b = low[v]; b <= high[v]; b++) {
+      for (let a = low[u]; a <= high[u]; a++) {
+        const start = a * strides[u] + b * strides[v];
+        let any = false;
+        for (let i = from; i <= to; i++) {
+          line[i] = values[start + i * stride];
+          any ||= line[i] !== 0;
+        }
+        if (!any) continue;
+        for (let time = 0; time < 3; time++) {
+          let sum = 0;
+          for (let i = from; i < from + SPREAD; i++) sum += line[i];
+          for (let i = from; i <= to; i++) {
+            if (i + SPREAD <= to) sum += line[i + SPREAD];
+            values[start + i * stride] = sum / width;
+            if (i - SPREAD >= from) sum -= line[i - SPREAD];
+          }
+          for (let i = from; i <= to; i++) line[i] = values[start + i * stride];
+        }
+      }
+    }
+  }
+}
+
+/** Marks everything within `steps` cubes along an axis. */
+export function grow(marked: Uint8Array, side: number, steps: number): Uint8Array {
+  const out = marked.slice();
+  for (let i = 0; i < marked.length; i++) {
+    if (!marked[i]) continue;
+    for (const stride of [1, side, side * side]) {
+      for (let s = 1; s <= steps; s++) {
+        if (i + s * stride < out.length) out[i + s * stride] = 1;
+        if (i - s * stride >= 0) out[i - s * stride] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+/** How far each cube is from where the outlines and the table end the object. */
+function outlineDistance(views: View[], edges: Float32Array[], { up, floor }: Place, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number): Float32Array {
+  const out = new Float32Array(side ** 3).fill(1);
+  /** The largest so far, largest first. No more are needed to tell what most of them allow. */
+  const largest = new Float64Array(views.length + 1);
+  const most = overlooked(views.length) + 1;
+  const mayBeAgainst = Math.max(views.length > ENOUGH_OTHERS ? 1 : 0, views.length * OUTLINES_AGAINST);
+  let i = 0;
+  for (let c = 0; c < side; c++) {
+    const z = origin[2] + (c + 0.5) * cell;
+    for (let b = 0; b < side; b++) {
+      const y = origin[1] + (b + 0.5) * cell;
+      for (let a = 0; a < side; a++, i++) {
+        if (!near[i]) continue;
+        const x = origin[0] + (a + 0.5) * cell;
+        let count = 0;
+        let against = 0;
+        for (let j = 0; j < views.length && against <= mayBeAgainst; j++) {
+          const { camera: k, size } = views[j];
+          const { R, t } = k;
+          const d = R[6] * x + R[7] * y + R[8] * z + t[2];
+          const u = (k.f * (R[0] * x + R[1] * y + R[2] * z + t[0])) / d + k.cx - 0.5;
+          const v = (k.f * (R[3] * x + R[4] * y + R[5] * z + t[1])) / d + k.cy - 0.5;
+          if (u < 0.5 || v < 0.5 || u >= size - 1.5 || v >= size - 1.5) continue;
+          const away = (between(edges[j], size, u, v) * d) / k.f / cutOff;
+          if (away > 1) against++;
+          let to = Math.min(count++, most);
+          for (; to > 0 && largest[to - 1] < away; to--) largest[to] = largest[to - 1];
+          largest[to] = away;
+        }
+        if (against <= mayBeAgainst && count >= 3) out[i] = Math.max(-1, Math.min(1, largest[overlooked(count)]));
+        if (floor !== null) out[i] = Math.max(out[i], Math.min(1, (floor - up[0] * x - up[1] * y - up[2] * z) / cutOff));
+      }
+    }
+  }
+  return out;
+}
+
+/** Of `count` outlines, so many may be against a cube that still counts as allowed. */
+const overlooked = (count: number) => count - 1 - Math.floor(OUTLINES_KEEP * (count - 1));
+
+function between(values: Float32Array, size: number, u: number, v: number): number {
+  const i = Math.floor(v) * size + Math.floor(u);
+  const fx = u - Math.floor(u);
+  const fy = v - Math.floor(v);
+  return (values[i] * (1 - fx) + values[i + 1] * fx) * (1 - fy) + (values[i + size] * (1 - fx) + values[i + size + 1] * fx) * fy;
+}
+
+/** The marked cubes that have neighbours on all sides. */
+function within(near: Uint8Array, side: number): Int32Array {
+  const inner: number[] = [];
+  for (let z = 1; z < side - 1; z++) {
+    for (let y = 1; y < side - 1; y++) {
+      for (let x = 1, i = (z * side + y) * side + 1; x < side - 1; x++, i++) if (near[i]) inner.push(i);
+    }
+  }
+  return Int32Array.from(inner);
+}
+
+/** Cubes with clear votes stay; the others take after their neighbours. */
+function follow(from: Float32Array, voted: Float32Array, held: Float32Array, inner: Int32Array, side: number, rounds: number): Float32Array {
+  let now: Float32Array = from.slice();
+  let next: Float32Array = from.slice();
+  const row = side;
+  const layer = side * side;
+  for (let round = 0; round < rounds; round++) {
+    for (let n = 0; n < inner.length; n++) {
+      const i = inner[n];
+      const around = (now[i - 1] + now[i + 1] + now[i - row] + now[i + row] + now[i - layer] + now[i + layer]) / 6;
+      const hold = held[i] + 0.02;
+      next[i] = (hold * voted[i] + FOLLOW * around) / (hold + FOLLOW);
+    }
+    const other = now;
+    now = next;
+    next = other;
+  }
+  return now;
+}
+
+/** Averages every cube with its neighbours. Outside `box` all values must be the same. */
+function smooth(values: Float32Array, side: number, { low, high }: Box): Float32Array {
+  let now = values;
+  let next: Float32Array = values.slice();
+  for (const stride of [1, side, side * side]) {
+    for (let z = low[2]; z <= high[2]; z++) {
+      for (let y = low[1]; y <= high[1]; y++) {
+        const row = (z * side + y) * side;
+        const to = Math.min(row + high[0] + 1, now.length - stride);
+        for (let i = Math.max(row + low[0], stride); i < to; i++) next[i] = 0.25 * now[i - stride] + 0.5 * now[i] + 0.25 * now[i + stride];
+      }
+    }
+    const done = next;
+    next = now === values ? values.slice() : now;
+    now = done;
+  }
+  return now;
+}
+
+/** Turns every piece but the largest into empty space. */
+function keepLargest(distance: Float32Array, side: number): void {
+  const piece = new Int32Array(distance.length);
+  let [best, most, pieces] = [0, 0, 0];
+  for (let start = 0; start < distance.length; start++) {
+    if (distance[start] >= 0 || piece[start]) continue;
+    const id = ++pieces;
+    const todo = [start];
+    piece[start] = id;
+    let count = 0;
+    while (todo.length) {
+      const i = todo.pop()!;
+      count++;
+      for (const step of [1, -1, side, -side, side * side, -side * side]) {
+        const j = i + step;
+        if (j < 0 || j >= distance.length || distance[j] >= 0 || piece[j]) continue;
+        piece[j] = id;
+        todo.push(j);
+      }
+    }
+    if (count > most) [best, most] = [id, count];
+  }
+  for (let i = 0; i < distance.length; i++) if (distance[i] < 0 && piece[i] !== best) distance[i] = 0.5;
+}
+
+/** One point for every small cube the surface passes through, `finer` of them along each side of a cube of the grid. */
+export function pointsOn(solid: Solid, finer: number): Points {
+  const { grid: { side }, distance } = solid;
+  const at: number[] = [];
+  const facing: number[] = [];
+  const corner = new Float32Array(8);
+  for (let z = 0; z < side - 1; z++) {
+    for (let y = 0; y < side - 1; y++) {
+      for (let x = 0; x < side - 1; x++) {
+        if (!crossed(distance, (z * side + y) * side + x, side)) continue;
+        for (let c = 0; c < finer; c++) {
+          for (let b = 0; b < finer; b++) for (let a = 0; a < finer; a++) pointIn(solid, x + a / finer, y + b / finer, z + c / finer, finer, corner, at, facing);
+        }
+      }
+    }
+  }
+  return { count: at.length / 3, at: Float32Array.from(at), facing: Float32Array.from(facing) };
+}
+
+/** Whether the surface passes between the eight cubes from `i` on. */
+function crossed(distance: Float32Array, i: number, side: number): boolean {
+  const inside = distance[i] < 0;
+  const j = i + side * side;
+  return (
+    distance[i + 1] < 0 !== inside || distance[i + side] < 0 !== inside || distance[i + side + 1] < 0 !== inside ||
+    distance[j] < 0 !== inside || distance[j + 1] < 0 !== inside || distance[j + side] < 0 !== inside || distance[j + side + 1] < 0 !== inside
+  );
+}
+
+/** Which way the surface faces is measured this far to each side, in cubes. */
+const TO_SIDE = 0.75;
+
+/** Adds the point in the middle of where the surface passes through one small cube, if it does. Places are counted in cubes of the grid. */
+function pointIn({ grid: { side, cell, origin }, distance }: Solid, x: number, y: number, z: number, finer: number, corner: Float32Array, at: number[], facing: number[]): void {
+  let inside = 0;
+  for (let k = 0; k < 8; k++) {
+    corner[k] = valueAt(distance, side, x + (k & 1) / finer, y + ((k >> 1) & 1) / finer, z + (k >> 2) / finer);
+    if (corner[k] < 0) inside++;
+  }
+  if (inside === 0 || inside === 8) return;
+  let px = 0;
+  let py = 0;
+  let pz = 0;
+  let count = 0;
+  for (let a = 0; a < 8; a++) {
+    for (let bit = 1; bit < 8; bit *= 2) {
+      const b = a | bit;
+      if (b === a || corner[a] < 0 === corner[b] < 0) continue;
+      const share = corner[a] / (corner[a] - corner[b]);
+      px += (a & 1) + (bit === 1 ? share : 0);
+      py += ((a >> 1) & 1) + (bit === 2 ? share : 0);
+      pz += (a >> 2) + (bit === 4 ? share : 0);
+      count++;
+    }
+  }
+  const qx = x + px / count / finer;
+  const qy = y + py / count / finer;
+  const qz = z + pz / count / finer;
+  const slope = normalize([
+    valueAt(distance, side, qx + TO_SIDE, qy, qz) - valueAt(distance, side, qx - TO_SIDE, qy, qz) + 1e-9,
+    valueAt(distance, side, qx, qy + TO_SIDE, qz) - valueAt(distance, side, qx, qy - TO_SIDE, qz),
+    valueAt(distance, side, qx, qy, qz + TO_SIDE) - valueAt(distance, side, qx, qy, qz - TO_SIDE),
+  ]);
+  at.push(origin[0] + (qx + 0.5) * cell, origin[1] + (qy + 0.5) * cell, origin[2] + (qz + 0.5) * cell);
+  facing.push(slope[0], slope[1], slope[2]);
+}
+
+/** Between the cubes' own values. */
+function valueAt(distance: Float32Array, side: number, x: number, y: number, z: number): number {
+  const most = side - 1.001;
+  const u = Math.max(0, Math.min(most, x));
+  const v = Math.max(0, Math.min(most, y));
+  const w = Math.max(0, Math.min(most, z));
+  const a = u | 0;
+  const b = v | 0;
+  const c = w | 0;
+  const fx = u - a;
+  const fy = v - b;
+  const fz = w - c;
+  const i = (c * side + b) * side + a;
+  const j = i + side * side;
+  const near = (distance[i] * (1 - fx) + distance[i + 1] * fx) * (1 - fy) + (distance[i + side] * (1 - fx) + distance[i + side + 1] * fx) * fy;
+  const far = (distance[j] * (1 - fx) + distance[j + 1] * fx) * (1 - fy) + (distance[j + side] * (1 - fx) + distance[j + side + 1] * fx) * fy;
+  return near * (1 - fz) + far * fz;
+}
+
+/** Whether a place is inside the object. */
+export function isInside({ grid: { side, cell, origin }, distance }: Solid, x: number, y: number, z: number): boolean {
+  const [a, b, c] = [Math.floor((x - origin[0]) / cell), Math.floor((y - origin[1]) / cell), Math.floor((z - origin[2]) / cell)];
+  return Math.min(a, b, c) >= 0 && Math.max(a, b, c) < side && distance[(c * side + b) * side + a] < 0;
+}

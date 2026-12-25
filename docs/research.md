@@ -61,7 +61,19 @@ Checked 2026-12-22 unless noted.
 - **Presigned URLs:** S3 API domain only, not custom domains; can lock content type; need CORS rules for browser use. https://developers.cloudflare.com/r2/api/s3/presigned-urls/
 - **Lifecycle rules:** objects are typically removed within 24 hours of expiry. https://developers.cloudflare.com/r2/buckets/object-lifecycles/
 - **R2 needs a checkout** to add the subscription, even for the free tier. https://developers.cloudflare.com/r2/get-started/
+- **Not used since 2026-12-25:** R2, Durable Objects, presigned URLs and lifecycle rules. Shared objects are in Workers KV (roadmap.md, D5).
 - Plans overview (carried over): https://www.cloudflare.com/plans.md · https://www.cloudflare.com/r2/
+
+Workers KV and static files, checked 2026-12-25:
+- **KV free plan, per day:** 100,000 keys read, 1,000 written, 1,000 deleted, 1,000 list requests. 1 GB stored. Reading a key that does not exist counts too. The days start at 00:00 UTC. Past a limit, "further operations of that type will fail with an error". https://developers.cloudflare.com/kv/platform/pricing/
+- **KV sizes:** 25 MiB per value, 512 bytes per key, 1,024 bytes of metadata, one write per second to the same key. https://developers.cloudflare.com/kv/platform/limits/
+- **KV is behind elsewhere:** a change may take 60 seconds or more to be seen in other places. That a key does not exist is remembered as well, so looking for a link before it exists delays it there. No atomic operations. https://developers.cloudflare.com/kv/concepts/how-kv-works/
+- **KV expiry:** `expirationTtl` in seconds, at least 60. Lists leave out expired keys and give up to 1,000 keys with their metadata per request, up to a minute behind. https://developers.cloudflare.com/kv/api/write-key-value-pairs/ · https://developers.cloudflare.com/kv/api/list-keys/
+- **Workers Free:** still 100,000 requests a day and 10 ms of computing per request. Past the daily limit Cloudflare shows its own error 1027. https://developers.cloudflare.com/workers/platform/limits/
+- **Static files of a Worker** are free and unlimited, up to 25 MiB each. https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- **Logs are on by default for new Workers,** one entry per visit. `share/wrangler.jsonc` turns them off. https://developers.cloudflare.com/workers/wrangler/configuration/
+- **Turnstile:** the visitor's address is optional when checking a token, and we do not send it. https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
+- **Safari's engine loads a file twice** when `<link rel="preload" as="fetch">` announces it (own test on the Mac), so `share/page/public/early.js` starts the download instead.
 
 ## 6. Formats, viewer and previews
 
@@ -74,7 +86,7 @@ Checked 2026-12-22 unless noted.
 - **glTF `KHR_gaussian_splatting`:** ratified; a possible later export. It does not cover SPZ compression · checked 2026-12-22 · https://raw.githubusercontent.com/KhronosGroup/glTF/main/extensions/2.0/Khronos/KHR_gaussian_splatting/README.md
 - **Messages previews** (Apple TN3156): no JavaScript and no meta redirects, though server redirects are followed; same metadata for every user agent; images at least 900 px wide; HTML up to 1 MB and all resources up to 10 MB; a direct MP4 in `og:video` autoplays · checked 2026-12-22 · https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages.md
 
-## 7. Home GPU references
+## 7. Home GPU references (option dropped 2026-12-23)
 
 - gsplat: https://github.com/nerfstudio-project/gsplat · SAM 2: https://github.com/facebookresearch/sam2
 - Speed: gsplat MCMC, 1M Gaussians, about 15.4 minutes on an A100 (30k iterations), https://arxiv.org/pdf/2409.06765. Faster-GS, about 3–4.5 minutes on an RTX 4090 (licence unstated), https://arxiv.org/html/2602.09999
@@ -83,7 +95,7 @@ Checked 2026-12-22 unless noted.
 
 | Idea | Why not |
 |---|---|
-| Native iPhone app with a cloud GPU pipeline ([earlier design](https://claude.ai/code/artifact/9d49b739-5e5a-461b-9844-b9eaac5de84f)) | Jasper wants a web page with no per-scan cost and no accounts. Its research on formats, platforms and licences is still useful. |
+| Native iPhone app with a cloud GPU pipeline (an earlier design) | Jasper wants a web page with no per-scan cost and no accounts. Its research on formats, platforms and licences is still useful. |
 | Cloud GPUs (Modal, RunPod, H100) | About $0.50–1.10 per scan. |
 | Permanent hosted links | Storage cost grows with every scan. Links expire; the download is the permanent copy. |
 | One new file format to share everywhere | No social network renders splats. A link plus a file covers texting. |
@@ -103,3 +115,120 @@ Useful only if scope grows to social posting, AR or commerce. Carried over, not 
 - RealityKit `GaussianSplatComponent`: iOS and visionOS 27+, A14 or newer, no file loader, ignores scene lighting, undisclosed splat cap. The earlier design doc says iOS 27.2+.
 - Apple Object Capture was reported broken on iPhone 17 Pro on iOS 26.4 and 26.5: https://developer.apple.com/forums/thread/828928
 - Competitors: Luma left capture, Scaniverse moved to enterprise, and Polycam draws complaints about crashes, glossy objects, watermarks and billing. No one does consumer scan-and-share well.
+
+## 10. Our own measurements (2026-12-23)
+
+Desktop Chrome on Jasper's Mac, with a computer-made scene: a mug on a table in a patterned room, filmed in a full circle. **Not a phone, and an easier scene than real life.** Runs shared the machine, so treat times as rough. Memory is the peak of the page process plus the peak of our WebGPU buffers.
+
+| Settings, 100 pictures | Page | GPU | Placed | Solve | Build |
+|---|---|---|---|---|---|
+| Solve 960 px, build 480 px, 100K splats, 3 workers | 1,044 MB | 188 MB | 100 | 65 s | 11 s |
+| **Rough (default):** 720 / 400 px, 60K, 2 workers | 608 MB | 111 MB | 100 | 45 s | 7 s |
+| **Light (retry):** 560 / 320 px, 40K, 1 worker | 407 MB | 62 MB | 100 | 19 s | 5 s |
+
+- The largest single GPU buffer in Rough is 51 MB, under WebGPU's guaranteed 128 MB.
+- Through the real scan page, one 30-second circle kept 46 pictures; all were placed, and the page peaked at 533 MB.
+- `finalTrials: 1` and `initTrials: 1` were faster and scored higher here (34.8 against 26.6 dB on unseen pictures). One scene only.
+- A flat, sideways-only test feed built "successfully" instead of failing. A flat scene is still not detected.
+
+**Browser support for WebGPU, which building needs:** every iPhone browser uses Safari's engine and needs iOS 26 or later. Chrome on Android has it from version 121 on Android 12+ with Qualcomm or ARM graphics. Firefox on Android does not ship it. Opera and Samsung Internet are Chromium-based and probably match Chrome; not confirmed. https://caniuse.com/webgpu · https://en.wikipedia.org/wiki/WebGPU · https://threejsresources.com/webgpu/browser-support
+
+**Tab memory limits:** no official figures. Developer reports for iPhones range from about 1 to 3 GB. https://github.com/leehack/llama-web-bridge/issues/257 · https://github.com/Nehanth/pooled/issues/207
+
+**First finished build on a phone (Jasper's iPhone, Safari 27.2, 2026-12-23), light settings, saved positions:** 39 pictures, 34 placed, 5 of the placed ones left out as blurry. 31,131 splats, 23 seconds in all, 18 of them building at about 200 steps a second. Match to its own pictures 20.3 dB, against about 33 dB for the computer-made scene, so real scans look much rougher. The phone allows graphics buffers up to 1 GB. Memory use was not measured. The first try, with the default settings, stopped at 70% before logging existed.
+
+**Why the first real scan looked like nothing (2026-12-23).** A Rubik's cube on the iPhone came out as coloured blobs. These faults showed up with a computer-made cube on a desk, before the real pictures arrived. What the real pictures showed is below the list.
+
+| Fault | Seen in tests | Fix |
+|---|---|---|
+| Splat.js reports every camera as placed while some are far off | Plain desk: half the cameras more than 33 degrees off. Wood grain: worst 47 degrees, 0.2 with `siftPeak` 0.4 | Accept fainter detail, check against the motion sensor |
+| Gaps in the scan | Up to 29 degrees without a picture, and the solve broke apart at the gaps | Also take a picture every 6 degrees of turn. Widest gap now about 16 |
+| Repeated laps | 100 pictures full of repeats: 22 of 100 cameras right | Skip sides already seen. Same route: 47 pictures, 46 right after the second try |
+| Object too small in the pictures | About 35 pixels wide, with most splats spent on the room | Build from close-up windows |
+| Spikes past the object's edges | Visible in every build | `blobRatio: 4` |
+
+- Two full laps, low then higher, through the real scan page: 100 of 100 cameras agreed with the simulated sensor, and all sides were clean. About 38 seconds of scanning and 38 of building on the Mac.
+- The sensor was simulated with 60 to 80 ms of delay and 4 degrees a minute of drift. **Not yet tried with a real iPhone's sensor.**
+- More solver passes (`finalTrials: 3`) made long scans worse: it keeps the pass with the smallest error, which was often the wrong one.
+- A cube on a completely plain desk still comes out wrong, with the warning shown.
+- Memory with 100 pictures, default settings: page 552 MB; Chrome's whole graphics process 396 MB, of which 148 MB was there before building. Light settings were not measured again.
+- Safari's engine on the Mac built 47 pictures in 31 seconds without graphics errors.
+
+**What the real pictures showed (2026-12-23, 39 pictures over 16 seconds).** Camera positions were checked against the cube's own corners, read off 14 of the pictures by hand.
+
+- The solver was right: 13 of the 14 within 2 degrees, one 5 degrees off.
+- **The object moved.** A hand was still placing it in the first 9 pictures, and it was turned about a quarter turn by hand between 11.0 and 12.9 seconds. Every pose was mixed into one object. Comparing pictures taken from nearly the same spot finds this: a turned cube differed by 0.14 or more in average colour, a still one by up to 0.11, computer-made scans by up to 0.09.
+- **"Up" was about 40 degrees off,** because it was averaged from cameras that covered only part of a circle. Taking the direction square to every camera's sideways axis gives 1 degree.
+- **Safari's `drawImage` draws nothing when any of the source rectangle lies outside the picture;** Chrome draws the part that is inside. The close-up step therefore lost about two thirds of these pictures in Safari's engine, without an error (13 of 38 were left).
+- With all three fixed, the same pictures give a sharp, upright cube in Safari's engine on the Mac, from the 23 that agree. The unscanned sides stay blurry.
+- Solving only 22 of those pictures put a stretch 18 to 20 degrees off, so fewer pictures is not a safe way to save work.
+
+**The build crashed on the iPhone (2026-12-23).** Three of three tries died about 3.4 seconds into matching, after the close-up step had made each step about twice as heavy.
+
+- Safari reports the crash as `destroyed`, which Splat.js takes for a deliberate ending, so it raises no event. In one of the tries Safari then gave no new graphics adapter until the page was reloaded.
+- Splat.js queued up to 327 pieces of work, a 2.4 second wait in Safari's engine on the Mac. In batches of 8 with nothing waiting, that is 11 pieces and 0.09 seconds, at the same speed. A WebKit report describes the same kind of trouble from too many waiting command buffers (https://bugs.webkit.org/show_bug.cgi?id=311598).
+- That the queue is what killed it is the best explanation, **not proven**: the crash does not happen on the Mac.
+
+## 11. The rebuilt pipeline (2026-12-24)
+
+Measured on Jasper's Mac unless a row says iPhone. "Computer-made" scans come from `bench/`, where the right answer is known.
+
+**Why splats laid on a measured surface instead of optimised ones.** Jasper's second real scan, with the optimising build, was still unusable. The pictures were fine. Optimising from about 40 hand-held pictures leaves too much freedom, and turning the object breaks its basic assumption that nothing moves. The same 39 pictures now give a clean cube with straight edges, readable maker's logo and the right colour on every side that was filmed.
+
+| Finding | Evidence |
+|---|---|
+| Splat.js's `uiYield` option spoils the cameras | It adjusts cameras while still adding new ones. A third were up to 7 degrees off; without it all were within 0.2. |
+| Its first guess of the lens does not suit phones | Assuming 0.8 instead of 1.2 of the picture's longer side, and refusing cameras that explain under 60% of their points, fixed most failed scans. |
+| One wrong outline could empty a whole position | Below 13 pictures no outline was allowed to be wrong. The empty position was then joined at a random angle, without a warning. Fixed. |
+| The table could be found on the object itself | With few points on a bare table, a side of the object was taken for it, and up to 43% was cut off. Fixed by leaving out points on the object. |
+| A surface reaching the camera made an endless loop | Happened when the table was picked by mistake. Fixed. |
+| A cube laid on its side lost that whole side | It fits its own outline standing up too, so the right turn was never tried. Now turns are ranked by colour and pattern as well. |
+| One resting position could be split in two and rejoined upside down | It happened to a mug whose blurred pictures broke its longest stretches into halves. Two halves are now recognised as one by their pattern: of 105 test parts that lay the same way all but one were below 0.52, of 85 turned ones none below 0.68. The mug's overlap with the truth went from 0.88 to between 0.94 and 0.97. |
+| Lining up against a surface drifts | The surface comes from the same silhouettes, so both move together: five rounds gave worse results than two, and a shiny teapot stayed about 5 degrees off. Planes that touch the object need no surface: one through two cameras has to touch the outline in both pictures. Average error over 21 test scans went from 1.61 to about 0.40 degrees, and everything but a round can was under 0.35. It also saves two rounds of depth work. |
+| Outlines cannot tell how far a round can is turned | It was up to 8 degrees off after joining. Comparing the print at every small turn, for all positions together, brought that to about 1 degree. One position after the other ended in a wrong turn that several agreed on. |
+| Two ways to join can score nearly the same | A can with one position turned over by 143 degrees came within 0.5 points of the right one. Once both were lined up exactly the right one led by 2.9, so close calls are now decided after lining up. |
+| Outlines alone show whether positions belong together | Planes that touch the object, through one camera of each position, are at most 0.009 reaches apart when the object lay the same way or was joined right (0.014 in real scans), and at least 0.023 when it was not, also for wire baskets that have no usable surface. Not so for ways that have the same outline: a box back to front, or a can turned around its axis. |
+| Turning a round can about nearly its axis flatters the right answer | Around the middle instead of the true axis, 0.01 reaches off, every other turn scored worse only because it wobbled. Around the true axis the right turn led by 2 to 6 points instead of about 20 on two cans, because the usual score likes filmed sides on top of each other and the light in the room fits best there. Unrolling the label and comparing only what differs from its surroundings found the right turn in the three can scans with whole positions (replayed on its own, one had been joined 166 degrees wrong). In a fourth, of short pieces, it did not. |
+| A cube that nobody touched came out in several positions | Blurred neighbouring pictures shared 4 to 20 details on the object, mostly chance matches, which counted as signs of a turn. Outlines now decide. |
+| Wrong depth on plain and shiny areas dents the object | Whatever is inside an outline must be hit along that line of sight. Cubes are put back until it is, and those around them lose most of their say. Only in the final surface: in the rough ones it made a can so round that it was joined 170 degrees wrong. And only from 3 pixels inside the outline: 1 pixel scored 0.970 instead of 0.961 on average, but real outlines are less exact than computer-made ones, and it gave a real cube bumpy edges. |
+| Plain sides came out wavy | A real cube has straight edges, its splat had waves of about 1%. Trusting outlines more or less changed nothing: the depth itself wobbles on plain plastic. Replacing every depth by the flat patch around it (`steady.ts`) straightened the seams, but lies too deep on round things. Adding back what the patches miss on average cured most of that. Using patches only where depth is unclear brought the waves back. |
+| Dents on plain, shiny sides were left after all that | 2026-12-24. Measured depth is too deep nearly everywhere, by 1.3 to 2% of the object's size where it is clear and 3 to 14% where it is not. Two reasons: the space that depth may lie in ended right at the surface, so it could only be wrong to the inside, and a highlight on something round seems to lie behind it. Now that space is one cube larger, and the finished surface is ironed (`iron.ts`), pulled to the outlines that see it from the side. On 6 test scans the surface went from 2.1 to 1.4% off and its facing from 21 to 12 degrees off, in less time than `steady.ts` took, which is no longer used. Tried without success: a narrower range of depths, two cubes more space, ironing further (it rounds small things off) or less far (waves stay), and moving everything outwards by one amount (too fat). |
+| Ironing took a shoe's lace bow away | The average error had gone down, so only the pictures showed it. Parts into which no block of 3 x 3 x 3 cubes fits, with little else around, now stay as measured. Asking only for thinness left scars on a mug's wall. |
+| Going all the way to the outlines blurred print | A carton with print, measured well, came out 0.9% too fat, and its detail score fell from 0.701 to 0.635. Without the outlines, a plain teapot was 1.6% off instead of 0.9. Weighing the outlines less where depth is clear cost the can (1.2 instead of 0.8). What settles it: compare the small patterns that the pictures show at the same places, once with the outlines, once without and once halfway, and go as far as costs at most 5% more disagreement. |
+| A strip in another tint beside a cube's edge | The light of a picture was matched by place in the picture alone, so two sides that meet gave each other their light. Matching by facing first removed it. |
+| Splats were laid further apart than the pictures' detail | 1.5 times finer and a little narrower: detail score (SSIM) 0.667 to 0.696 on 18 scans together with the row above, the logo on a real cube became readable, and the file grew from about 1.5 to 3 MB. Larger pictures for the colours changed nothing. |
+| Round, plain things came out pinched | Within three pixels of an outline nothing was filled, because real outlines are a pixel or two off. Filling there where six pictures agree raised the overlap from 0.960 to 0.967, but put back cube by cube it made a real cube's rim 40% bumpier. Pushing the surface out in small, spread-out steps keeps the gain and the smooth rim. |
+| The first build on an iPhone took 15 minutes | Measured 2026-12-24 13:21, iOS 27.2: after MediaPipe's tracker had run, finding the features of one picture took 16 to 20 seconds (0.3 on the Mac), and everything else in JavaScript was as slow, while graphics work was not. 9.9 seconds for the first picture is what Safari's engine needs on the Mac with compiled code switched off (8.2). After a reload of the page the rest of the build, at lighter settings, took 24 seconds. Why is not known: small limits on the space for compiled code did not cause it on the Mac. The page now reloads after the outlines. |
+| The slow iPhone pages are slow from the start | 2026-12-24. Three pages that Jasper opened took 18 to 34 ms for a fixed calculation, or 10 s for a picture's landmarks. Five pages that a script had reloaded took 0 to 2 ms, also with the outline model loaded and after it had run. On a fast page the outlines of 33 pictures took 4.4 s in all, on a slow one 23 s. So the earlier row that blames the outline model is wrong. Not known: what makes the first page slow, and whether it always is. |
+| Memory measured on the Mac says little about a phone | Safari's engine lets unused memory pile up in proportion to what the machine has. The same 130-picture build peaked anywhere from 1.1 to 1.6 GB on a Mac with 32 GB. Started with `__XPC_JSC_forceRAMSize=3221225472` in its environment, as on a phone with 3 GB, the page peaked at 831 MB. Compare memory only that way. |
+| Painting kept every point of every picture | With finer splats that took hundreds of megabytes. Now it keeps the numbers of the points, and evens out the light on one point in seven. As on a 3 GB phone, the last step of a 130-picture build went from 818 to 516 MB and the build got 15 s faster. All 23 test scans score the same. |
+| Overlap with the truth does not see a round object turned wrongly | That can still scored 0.98, with "Torato" on its label. Look at the degrees per position and at the pictures too. |
+| Splat.js counts from the middle of the first pixel | The rest counted from its edge. On a box laid upside down, matched details were three times closer to where they belong once that was corrected. |
+| Searching for the lens takes long and much memory | Splat.js solves the scan once per candidate lens. Trying 0.8 of the longer side first placed as many cameras. In Safari's engine a scan of 130 pictures took 119 s instead of 136 and at most 1,071 to 1,163 MB instead of 1,261, one of 39 took 31 s instead of 38 and 717 MB. Results on 18 test scans stayed the same on average. A scan with a lens of 1.08 was corrected; one of 1.39 was noticed and searched. |
+| One bench score says little by itself | Tiny changes in the cameras move the overlap of a single scan by up to about 0.07. Compare averages. |
+| A drinking straw made the rest worse | 2026-12-24. Its outlines were mostly right. But the straw made the window around the box larger, so a third fewer points were found on the print, the resting positions fell apart and one was joined turned over. Now the straw is left out of what the print is read from. |
+| The outline model loses thin things from one picture to the next | Glasses were found in 7 to 31 of 60 to 80 pictures. Asked afresh with a box in a view 1.3 times their size, the outline was 0.75 right in every picture (0.49 at twice the size, with the table inside). Carrying the box along: 0.73, 0.47 and 0.44 on three scans, against 0.07, 0.23 and 0.06. The settings were chosen on the first. A closer view did not open the gaps between a basket's wires. |
+| A poster comes out folded through the normal steps | A wall has no depth to find cameras from, so flat things have their own path. |
+
+**Outline models,** from Google, both under Apache 2.0 according to their model pages ([EdgeTAM](https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM), [MagicTouch](https://huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch)). EdgeTAM's file has no licence text inside.
+
+| File | SHA-256 |
+|---|---|
+| `edgetam_S512_m2_fp16.task`, 35 MB | `7db57811cc546e85f6437bf84f99b32ed9d01da563e202fd9148124246aa8c5e` |
+| `interactive_segmentation.task` (MagicTouch v2), 30 MB | `38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03` |
+
+On 84 test taps over seven computer-made objects, the first tap gave an outline at least 90% right in 66. Twelve of the others are the wire basket. For the rest, one or two correcting taps were enough.
+
+**Bench, all 18 scans of turned objects, 2026-12-24 13:00:** average overlap with the truth 0.967 (0.913 for the first rebuilt version), lowest 0.944 (the shiny teapot, filmed sloppily). Three scans of a round can: 0.969 to 0.974, turned at most 1.2 degrees wrong. The wire basket gets 0.31.
+
+**Random numbers (2026-12-24).** Seven bench sets (box, can, cube, figure, mug, sneaker, teapot), the same code with other seeds for checking pairs of pictures. Mean PSNR: 19.11 with the seeds of Splat.js, 18.24 to 18.61 with the same scheme shifted (3 tries), 18.28 to 18.85 with seeds from the two picture numbers (4 tries). The teapot alone went from 20.1 down to 15.3. So the two schemes are equally good, the original seeds are a lucky draw, and a difference of less than about 1 dB in one bench run may be chance.
+
+**Why chance mattered, and the fix (2026-12-24).** Splat.js guesses the motion between two pictures from eight matches, and never improves the guess. On 11 sets of saved matches, two draws agreed about only 41 to 49% of the matches they kept, 26% of the right ones were thrown away, and a quarter of the pairs were used or not by chance. `src/shape/pairCheck.ts` now fine-tunes every promising guess to all matches near it. Two draws agree about 95 to 98%, 1.5 to 2% of the right ones are missed, 0.1 to 0.3% of those kept are wrong, and it takes 2 to 3 ms a pair instead of 23. On 12 whole bench scans, two draws gave a mean IoU of 0.9739 and 0.9738 and a mean PSNR of 19.62 and 19.59. With Splat.js's own check and its lucky seeds it was 0.9738. The figures of single sets still move by up to 0.01 and 0.5 dB.
+
+**Loosely held pictures (2026-12-24).** A few pictures that are fitted on by their print are held by few features. How far off they may be is worked out from those. In 24 bench scans with one position cut down to one or three pictures, a worked-out 0.3 to 1 pixel was 1 to 8 in truth, 1 to 1.7 was 1 to 9, and beyond that up to 200. In the real juice box, the only good picture of one side was at 1.0 or 1.08, depending on the tap, with the limit at 1. Now up to 1.6 will do for a side that no other picture looks at (`turned.ts`), and all four sides are crisp from four different taps.
+
+**Three findings about joining and speed (2026-12-25):**
+
+- **The same print on two sides of a carton.** In one live scan of the real juice box, looks alone folded the back onto the front, 40 degrees off. The outlines noticed, and half the pictures were dropped. The true way was among the other candidates: misfit 10.8, against 21.2 for the fold. So when the best way contradicts itself, the others are lined up too, and one is taken if it is the only one that fits (`fallBack` in `join.ts`). That scan went from 15 to 27 of 32 pictures.
+- **The axis of a round thing has to be exact.** It came from tiny movements, so after half a turn one can stood 2.65 times the limit beside itself and was not treated as round. Nobody then checked its label, which was 56 to 155 degrees off. The other can stayed at 0.1 of the limit. Now the thing is turned by 20 and then 60 degrees, the outlines pull it into place, and the axis is read from how it went (`roundAxis` in `rivals.ts`). That can came to within 1 degree, and 17 other test scans did not change.
+- **The cameras can be found while the person holds still at the end** (`rehearsal.ts`), for scans of up to 40 pictures. On the Mac the juice box then took 7 to 9 seconds after filming when the Mac was not too busy. Not measured on the iPhone.

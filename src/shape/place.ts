@@ -1,0 +1,79 @@
+// Where the object is in the room, how big it is, and what it stands on.
+
+import { positionOf, add, cross, dice, dot, length, move, nearestTo, normalize, percentile, scale, subtract, transpose, turn, type Vec3 } from './vec';
+import type { Shot } from './shot';
+
+export interface Place {
+  centre: Vec3;
+  /** The object fits in a cube that reaches this far from the centre to each side. */
+  reach: number;
+  up: Vec3;
+  /** The surface it stands on: points with `dot(up, X) = floor`. Null when none was found. */
+  floor: number | null;
+}
+
+/** Room for a corner that sticks out further than the outlines suggest. */
+const ROOM = 1.25;
+/** Points this close to a plane, in reaches, lie on it. */
+const FLAT = 0.03;
+/** Fewer points than this do not make a table. */
+const MIN_TABLE = 30;
+const TRIES = 1500;
+/** A point within the outline in more than this share of the pictures is the object's own. Less than all, because outlines are not always right. */
+const ON_OBJECT = 0.7;
+
+/** `points` are the places in the room that the cameras were found from. */
+export function placeOf(shots: Shot[], points: Vec3[]): Place {
+  const centre = middle(shots);
+  const sizes = shots.map(({ camera, box }) => {
+    const depth = turn(camera.R, centre)[2] + camera.t[2];
+    return (Math.hypot(box.right - box.left, box.bottom - box.top) / 2 / camera.f) * depth;
+  });
+  const reach = percentile(sizes, 0.8) * ROOM;
+  const lean = normalize(shots.reduce<Vec3>((sum, { camera: { R } }) => add(sum, [-R[3], -R[4], -R[5]]), [0, 0, 0]));
+  return { centre, reach, ...findTable(points.filter((X) => !isOnObject(X, shots)), centre, reach, lean) };
+}
+
+/**
+ * The points may include the object's own, and its sides are flat too. Those
+ * lie within the outline in every picture. So does what is right under the
+ * object, but there is table enough around it.
+ */
+function isOnObject(X: Vec3, shots: Shot[]): boolean {
+  let [within, seen] = [0, 0];
+  for (const { camera, size, rgba, edge } of shots) {
+    const [x, y, z] = move(camera, X);
+    const [u, v] = [(camera.f * x) / z + camera.cx, (camera.f * y) / z + camera.cy];
+    if (z <= 0 || u < edge.left || v < edge.top || u >= edge.right || v >= edge.bottom) continue;
+    seen++;
+    if (u >= 0 && v >= 0 && u < size && v < size && rgba[(Math.floor(v) * size + Math.floor(u)) * 4 + 3] >= 128) within++;
+  }
+  return within > seen * ON_OBJECT;
+}
+
+/** The point closest to the lines from every camera through the middle of the outline. */
+const middle = (shots: Shot[]): Vec3 =>
+  nearestTo(
+    shots.map(({ camera }) => positionOf(camera)),
+    shots.map(({ camera, box }) => normalize(turn(transpose(camera.R), [((box.left + box.right) / 2 - camera.cx) / camera.f, ((box.top + box.bottom) / 2 - camera.cy) / camera.f, 1]))),
+  );
+
+/** The roughly level plane under the object with the most points on it. */
+function findTable(points: Vec3[], centre: Vec3, reach: number, lean: Vec3): Pick<Place, 'up' | 'floor'> {
+  const near = points.filter((X) => length(subtract(X, centre)) < reach * 5);
+  const random = dice(1);
+  const pick = () => near[Math.floor(random() * near.length)];
+  let best = { count: 0, up: lean, floor: 0 };
+  for (let i = 0; i < TRIES && near.length >= MIN_TABLE; i++) {
+    const [a, b, c] = [pick(), pick(), pick()];
+    let up = normalize(cross(subtract(b, a), subtract(c, a)));
+    if (length(up) < 0.5) continue;
+    if (dot(up, lean) < 0) up = scale(up, -1);
+    const floor = dot(up, a);
+    if (dot(up, lean) < 0.6 || dot(up, centre) < floor) continue;
+    let count = 0;
+    for (const X of near) if (Math.abs(dot(up, X) - floor) < reach * FLAT) count++;
+    if (count > best.count) best = { count, up, floor };
+  }
+  return best.count >= MIN_TABLE ? { up: best.up, floor: best.floor } : { up: lean, floor: null };
+}

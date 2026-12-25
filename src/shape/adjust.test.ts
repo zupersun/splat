@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error It comes without types.
+import { bundleAdjust as original } from '../../node_modules/splat.js/src/sfm/ba.js';
+import { bundleAdjust, type Problem } from './adjust';
+
+/** Five cameras in a row that look at forty points, with every sighting about a pixel off and a few far off. */
+function scene(): Problem {
+  const cams = [0, 1, 2, 3, 4].map((i) => ({ R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [-0.3 * i, 0.02 * i * i, 0.01 * i] }));
+  const points = Array.from({ length: 40 }, (_, j) => [Math.sin(j * 7), Math.cos(j * 5), 4 + Math.sin(j * 3)]);
+  // Sorted by camera, the way Splat.js hands them over.
+  const obs = cams.flatMap(({ t }, ci) =>
+    points.map(([x, y, z], pi) => ({ ci, pi, u: (500 * (x + t[0])) / (z + t[2]) + 480 + Math.sin(pi * 11 + ci) * (pi === 7 ? 30 : 1), v: (500 * (y + t[1])) / (z + t[2]) + 270 + Math.cos(pi * 13 + ci) })),
+  );
+  return { cams, points, obs, f: 520, cx: 480, cy: 270 } as Problem;
+}
+
+describe('bundleAdjust', () => {
+  // The last is asked for when the cameras are found from the object alone.
+  it.each([
+    [true, true],
+    [false, true],
+    [false, false],
+  ])('ends where the one in Splat.js does, with lens distortion: %s, and focal length: %s', async (refineDistortion, refineF) => {
+    const options = { maxIters: 12, huberPx: 4, refineDistortion, refineF };
+    const [ours, theirs] = [scene(), scene()];
+    const a = bundleAdjust(ours, options);
+    const b = await original(theirs, options);
+    expect(a.iters).toBe(b.iters);
+    expect(a.rmsAfter).toBeLessThan(a.rmsBefore / 2);
+    expect(a.f).toBeCloseTo(b.f, 5);
+    expect(a.k1).toBeCloseTo(b.k1, 8);
+    expect(a.k2).toBeCloseTo(b.k2, 8);
+    const numbers = ({ cams, points }: Problem) => [...cams.flatMap(({ R, t }) => [...R, ...t]), ...points.flat()];
+    const expected = numbers(theirs);
+    expect(Math.max(...numbers(ours).map((v, i) => Math.abs(v - expected[i])))).toBeLessThan(1e-7);
+  });
+
+  it('refuses what it cannot do', () => {
+    expect(() => bundleAdjust(scene(), { refineAspect: true })).toThrow();
+  });
+});
