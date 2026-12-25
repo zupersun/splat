@@ -59,7 +59,9 @@ const PULLED = 0.5;
  * turned. The axis comes from tiny movements, so after half a turn around it a
  * can stood beside itself and did not seem round. That is why the thing is
  * first turned a little, and `settle` lets the outlines pull it into place:
- * the way it went then is around the real axis.
+ * the way it went then is around the real axis. Whether the outlines allow the
+ * turns is only asked with that one: a real can was refused for being beside
+ * itself after 20 degrees around the first.
  */
 export function roundAxis({ motions, bunches }: Pick<Given, 'motions' | 'bunches'>, axis: Axis, possible: Possible, settle: (motions: Motion[]) => Motion[]): Axis | null {
   const other = bunches.findIndex((bunch) => bunch !== bunches[0]);
@@ -67,7 +69,6 @@ export function roundAxis({ motions, bunches }: Pick<Given, 'motions' | 'bunches
   const spun = (around: Axis, degrees: number) => motions.map((motion, i) => (bunches[i] === bunches[0] ? motion : chain(turnedAbout(around, degrees), motion)));
   let exact = axis;
   for (const degrees of [LITTLE, MORE]) {
-    if (!possible(spun(exact, degrees))) return null;
     const went = chain(settle(spun(exact, degrees))[other], undo(motions[other]));
     if (degreesApart(went.R, STILL.R) < PULLED * degrees) return null;
     exact = axisOf(went, axis.through);

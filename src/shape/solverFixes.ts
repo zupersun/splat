@@ -31,11 +31,23 @@ const WHOLE_NUMBERS: Fix[] = [
   ['g[o + w] * (1 - fx) * fy + g[o + w + 1] * fx * fy;', 'g[o + w] * (1 - fx) * fy + g[o + w + 1] * fx * fy) / 65535;'],
 ];
 
+/** When too few pictures were placed. See starts.ts. The rest of its search is then never reached. */
+const REJECTED = "log(`  prior rejected (${final ? final.cams.length : 0}/${n} cameras) — falling back to the focal search`);";
+const AGAIN: Fix[] = [
+  ["import { bundleAdjust } from './ba.js';", `import { startAgain } from '${ours('./starts.ts')}'; import { bundleAdjust } from './ba.js';`],
+  [REJECTED, [
+    'const again = await startAgain((lens, start, thorough) => { checkAbort(); return runGeometry(lens / 1.2, thorough, thorough, start); }, final, n, log);',
+    "if (!again || again.cams.length < 3 || again.points.length < 50) throw new Error('reconstruction too sparse');",
+    "Object.defineProperty(again, '_feats', { value: feats, enumerable: false });",
+    'return again;',
+  ].join(' ')],
+];
+
 type Fix = [before: string, after: string];
 
-/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs` and `checkPairs` and our own adjust.ts and match.ts. */
+/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs` and `checkPairs` and our own adjust.ts, match.ts and starts.ts. */
 export function fixSolver(code: string): string {
-  for (const [before, after] of [...PLACING, ...REPLACED, ...WHOLE_NUMBERS]) {
+  for (const [before, after] of [...AGAIN, ...PLACING, ...REPLACED, ...WHOLE_NUMBERS]) {
     const parts = code.split(before);
     if (parts.length !== 2) throw new Error(`Splat.js has changed: solverFixes.ts cannot find "${before}"`);
     code = parts.join(after);

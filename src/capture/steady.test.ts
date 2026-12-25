@@ -21,6 +21,15 @@ it('leaves a message up long enough to read, and then shows the newest', () => {
   expect(shown).toEqual(['Still missing: the back', 'Still missing: a few gaps in between']);
 });
 
+it('leaves a longer one up for longer', () => {
+  steady.say('x'.repeat(100));
+  steady.say('b');
+  vi.advanceTimersByTime(4000);
+  expect(shown).toHaveLength(1);
+  vi.advanceTimersByTime(1000);
+  expect(shown).toHaveLength(2);
+});
+
 it('does not change at all when a message comes back before it was replaced', () => {
   steady.say('a');
   steady.say('b');

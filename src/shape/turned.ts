@@ -19,6 +19,8 @@ export interface Turned {
   toFirst: Motion;
   /** Put together from pictures between which the object was turned, because it never lay still for long. */
   pieced: boolean;
+  /** Other bunches it may well go with. `motion` takes places as they were in the first of its own bunch to where they were in the first of the other. */
+  likely?: { bunch: number; motion: Motion; matching: number }[];
 }
 
 export interface Sorted {
@@ -146,7 +148,7 @@ export function positionsOf(found: Gathered[], taken: Taken[]): Sorted {
   });
   const large = kept.flatMap(({ groups }) => groups).filter(({ views }) => views.length >= SMALLEST).sort((a, b) => b.views.length - a.views.length).slice(0, MOST_POSITIONS);
   const sorted: Sorted = { cameras: [], positions: [], turned: [], inRoom: found.every(({ inRoom }) => inRoom) };
-  kept.forEach(({ groups, shared }, bunch) => {
+  kept.forEach(({ groups, shared, likely }, bunch) => {
     let homes = groups.filter((group) => large.includes(group));
     const all = groups.flatMap(({ views }) => views);
     if (!homes.length && all.length >= SMALLEST) homes = [groups[0]];
@@ -163,7 +165,7 @@ export function positionsOf(found: Gathered[], taken: Taken[]): Sorted {
       cameras.sort((a, b) => a.picture - b.picture);
       sorted.cameras.push(...cameras);
       sorted.positions.push(cameras.map(({ picture }) => picture));
-      sorted.turned.push({ bunch, toFirst, pieced: home.views.length < SMALLEST });
+      sorted.turned.push({ bunch, toFirst, pieced: home.views.length < SMALLEST, likely: likely.map(({ other, ...way }) => ({ bunch: other, ...way })) });
     }
   });
   return sorted;

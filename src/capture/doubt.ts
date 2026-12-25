@@ -3,8 +3,8 @@
 
 import type { Outline } from '../cutout/outliner';
 
-/** `grew` and `shrank`: it suddenly took something along, or lost a part. `cut`: the object keeps reaching past the edge of the picture. */
-export type Doubt = 'lost' | 'grew' | 'shrank' | 'cut';
+/** `grew` and `shrank`: it suddenly took something along, or lost a part. `cut`: the object keeps reaching past the edge of the picture. `aside`: it does, though there is room for all of it. */
+export type Doubt = 'lost' | 'grew' | 'shrank' | 'cut' | 'aside';
 
 const INSIDE = 128;
 /** One odd picture puts itself right, so it has to go on for this many. */
@@ -21,6 +21,8 @@ const AT_ONCE = 3;
 const KEPT = 0.75;
 /** Of the last so many pictures, this many show the object cut off. */
 const [LAST, OFTEN] = [6, 4];
+/** Smaller than this share of the picture, both ways, all of it fits in. */
+const FITS = 0.6;
 /** Pixels on the edge of the picture before it counts as cut off. */
 const TOUCHING = 6;
 
@@ -29,6 +31,7 @@ interface Seen {
   wide: number;
   tall: number;
   cut: boolean;
+  fits: boolean;
 }
 
 export class Doubts {
@@ -47,7 +50,8 @@ export class Doubts {
       [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
       if (x === 0 || x === width - 1 || i < width || i >= width * (height - 1)) touching++;
     });
-    this.seen.push({ area, wide: right - left + 1, tall: bottom - top + 1, cut: touching > TOUCHING });
+    const [wide, tall] = [right - left + 1, bottom - top + 1];
+    this.seen.push({ area, wide, tall, cut: touching > TOUCHING, fits: wide < width * FITS && tall < height * FITS });
     if (this.seen.length > BEFORE + IN_A_ROW) this.seen.shift();
     return this.judge();
   }
@@ -58,7 +62,7 @@ export class Doubts {
     if (now.length < IN_A_ROW) return null;
     if (now.every(({ area }) => !area)) return 'lost';
     // An object that is cut off changes size by that alone.
-    if (seen.slice(-LAST).filter(({ cut }) => cut).length >= OFTEN) return 'cut';
+    if (seen.slice(-LAST).filter(({ cut }) => cut).length >= OFTEN) return now.every(({ fits }) => fits) ? 'aside' : 'cut';
     // An arm that came along and ran out of the picture makes it larger for a while.
     const before = seen.slice(0, -IN_A_ROW).filter(({ area, cut }) => area > 0 && !cut);
     if (before.length < BEFORE) return null;

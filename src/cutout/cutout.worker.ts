@@ -5,10 +5,12 @@
 
 import { DownloadProblem } from '../problems';
 import type { Engine, EngineOptions, Picked } from './engine';
+import { shown } from './findObject';
 import { Follower, type Seen } from './followObject';
 import { ThinFollower } from './followThin';
 import { HAND_PIXELS, lookAround, type Surroundings } from './hands';
-import { boxAround, contains, thicker, tidy, GRID, type Point } from './masks';
+import { PORTRAIT_PIXELS, portraitOf, type Portrait } from '../capture/portrait';
+import { boxAround, contains, thicker, type Point } from './masks';
 import { Pictures } from './pictures';
 import { openSegmenter } from './segmenter';
 import { stayHome } from './stayHome';
@@ -26,6 +28,8 @@ export interface Outline {
   confidence: number;
   /** What tells whether a hand holds the object, once all pictures are there. */
   around: Surroundings | null;
+  /** What the object looks like, to tell while filming when it is turned or covered. Null when it is not in the picture. */
+  portrait?: Portrait | null;
   /** Whether thin parts were seen in this picture or in one that was outlined before it. */
   thin?: boolean;
 }
@@ -147,7 +151,8 @@ async function answer(question: Question): Promise<Answer[Question['do']]> {
 async function pick(model: Engine, { shot: { index }, tap: place, object, only }: Extract<Question, { do: 'pick' }>): Promise<Picked | null> {
   const tap = notOnTheEdge(place);
   if (!object) return model.find(index, tap);
-  const { mask, view } = await model.start(index, object.view, object.prompt);
+  const { mask: seen, view } = await model.start(index, object.view, object.prompt);
+  const mask = shown(seen, object.thin);
   const size = await pictures.size(index);
   const [x, y] = [tap.x * size.width, tap.y * size.height];
   const inView = pointIn({ x, y }, view);
@@ -164,12 +169,14 @@ async function pick(model: Engine, { shot: { index }, tap: place, object, only }
 async function outlineOf(index: number, seen: Seen | null, { thin }: Picked): Promise<Outline> {
   const size = await pictures.size(index);
   const [width, height] = scaled(size, OUTLINE_PIXELS);
-  if (!seen) return { mask: null, width, height, confidence: 0, around: null };
-  const mask = tidy(seen.mask, GRID);
+  if (!seen) return { mask: null, width, height, confidence: 0, around: null, portrait: null };
+  const mask = shown(seen.mask, thin);
   const [w, h] = scaled(size, HAND_PIXELS);
   const around = lookAround((await pictures.small(index, w, h)).data, paste(mask, seen.view, size, w, h), w, h);
+  const [pw, ph] = scaled(size, PORTRAIT_PIXELS);
+  const portrait = portraitOf((await pictures.small(index, pw, ph)).data, paste(mask, seen.view, size, pw, ph), pw, ph);
   const whole = paste(mask, seen.view, size, width, height);
-  return { mask: thin === 'all' ? thicker(whole, width, THICKER) : whole, width, height, confidence: seen.confidence, around };
+  return { mask: thin === 'all' ? thicker(whole, width, THICKER) : whole, width, height, confidence: seen.confidence, around, portrait };
 }
 
 function scaled({ width, height }: PictureSize, longest: number): [number, number] {

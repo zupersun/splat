@@ -7,10 +7,19 @@ import { lookAlikes, type Features, type LookAlike, type Sightings } from '../sh
 import { cross, dice, dot, multiply, solveSystem, transpose, turn, type Mat3, type Vec3 } from '../shape/vec';
 import type { Quaternion } from './motion';
 
+/** With fewer landmarks than this, a picture shows nothing. */
+const BLANK = 8;
+
 /** What one picture shows of the object. */
 export interface Look {
   /** The side that faces the camera, in degrees from the first picture's, clockwise seen from above. */
   side: number;
+  /** Which way the object is from the phone, in degrees, clockwise. */
+  heading: number;
+  /** Headings can only be compared when these are the same. After a pause the phone may count from a new zero. */
+  zero: number;
+  /** Landmarks on and beside the object went the way of the room since the picture before, so nobody turned it. */
+  stayed: boolean;
   /** Degrees that the camera looks down. Always the same without a motion sensor: the guess wanders by 15 degrees, and then sides from before would seem new. */
   down: number;
   /** How often the object had been put down differently by then. */
@@ -135,16 +144,24 @@ export class SideFinder {
   private moving: { angle: number; followed: boolean; disturbed: boolean; paused: boolean } | undefined;
   /** Sights from here on count their direction from the same zero. */
   private since = 0;
+  private zero = 0;
   /** Pictures in a row that look nothing like older ones from the same spot. */
   private strange = 0;
   /** Pictures that did and did not look like a wall. */
   private flat = { yes: 0, no: 0 };
   /** Outlines say where the object is. */
   private outlined = false;
+  private last: Look | undefined;
   /** For the bench. */
   trace = '';
 
   add(sightings: Sightings, small: Small, held: Quaternion | undefined, aim: Aim): Look {
+    // Something covers the lens, or it is dark. The next picture is compared with the one before this.
+    if (this.last && sightings.n < BLANK && !aim.afterPause) return { ...this.last, unsure: true, stayed: false, round: false, known: false, guessed: false };
+    return (this.last = this.look(sightings, small, held, aim));
+  }
+
+  private look(sightings: Sightings, small: Small, held: Quaternion | undefined, aim: Aim): Look {
     const { width, height } = sightings;
     for (const place of aim.outlined ?? []) this.putRight(place);
     const hold = roomToCamera(held ?? USUAL_HOLD);
@@ -162,8 +179,10 @@ export class SideFinder {
       if (!held) sight.hold = this.guessHold(before, sight);
       const marks = this.compare(before, sight);
       ({ turned, still, calm } = marks);
-      if (aim.afterPause) turned = 0; // It would be the phone's new zero.
-      else Object.assign(sight, { x: before.x + marks.dx, y: before.y + marks.dy });
+      if (aim.afterPause) {
+        turned = 0; // It would be the phone's new zero.
+        this.zero++;
+      } else Object.assign(sight, { x: before.x + marks.dx, y: before.y + marks.dy });
     }
     if (exact) Object.assign(sight, { x: exact.x, y: exact.y });
     this.aimAt(sight);
@@ -248,7 +267,7 @@ export class SideFinder {
     const old = this.sights.at(-KEEP_LANDMARKS);
     if (old) Object.assign(old, { all: NO_LANDMARKS, rays: [] });
     const { yes, no } = this.flat;
-    return { side: sight.side, down: held ? sight.down : 0, stand: sight.stand, unsure: sight.unsure, round, known, guessed, flat: yes >= 3 && yes > 2 * no, place: { x: sight.x, y: sight.y } };
+    return { side: sight.side, heading: sight.heading, zero: this.zero, stayed: still, down: held ? sight.down : 0, stand: sight.stand, unsure: sight.unsure, round, known, guessed, flat: yes >= 3 && yes > 2 * no, place: { x: sight.x, y: sight.y } };
   }
 
   /** Following the object from picture to picture adds up small mistakes. An outline takes them out, from its picture on. */

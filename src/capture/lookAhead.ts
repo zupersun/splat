@@ -56,7 +56,7 @@ export class LookAhead {
   /** `onLook` is told about the pictures in order. About those left out it hears only when it is clear what they show. */
   constructor(
     private readonly store: Pick<ScanStore, 'saveSightings'>,
-    private readonly onLook: (look: Look) => void = () => {},
+    private readonly onLook: (look: Look, picture: number) => void = () => {},
   ) {
     try {
       this.worker = new Worker(new URL('../shape/features.worker.ts', import.meta.url), { type: 'module' });
@@ -142,26 +142,28 @@ export class LookAhead {
   }
 
   /** While the object lies still, the phone's direction says which sides the pictures show that were left out before this look. */
-  private tellLeftOut(look: Look, { held, aim }: Job): void {
-    const { last, leftOut } = this;
-    this.leftOut = [];
+  private tellLeftOut(look: Look, { held, aim, index }: Job): void {
+    const { last } = this;
+    // Newer ones have to wait, while it still goes through those of an earlier scan.
+    const leftOut = this.leftOut.filter((job) => job.index < index);
+    this.leftOut = this.leftOut.filter((job) => job.index > index);
     if (!last || !held || aim.afterPause || last.look.unsure || look.unsure || look.stand !== last.look.stand) return;
     for (const job of leftOut) {
       if (!job.held) continue;
-      const side = look.side + turnTo(headingOf(held) * 360, headingOf(job.held) * 360);
-      this.onLook({ ...look, side, round: false, guessed: false });
+      const by = turnTo(headingOf(held) * 360, headingOf(job.held) * 360);
+      this.onLook({ ...look, side: look.side + by, heading: look.heading + by, round: false, guessed: false }, job.index);
     }
   }
 
-  private tell(look: Look, { held }: Job): void {
+  private tell(look: Look, { held, index }: Job): void {
     this.last = { look, held };
-    this.onLook(look);
+    this.onLook(look, index);
   }
 
   private byPhone({ held, aim }: Job): Look {
     const { look, held: before } = this.last ?? {};
     const moved = before && held && !aim.afterPause ? turnTo(headingOf(before) * 360, headingOf(held) * 360) : 0;
     // Without any sense of direction there is no telling, so nothing may count.
-    return { side: (look?.side ?? 0) + moved, down: look?.down ?? 0, stand: look?.stand ?? 0, unsure: !held, round: false, known: false, guessed: false, flat: false, blind: true, place: { x: 0.5, y: 0.5 } };
+    return { side: (look?.side ?? 0) + moved, heading: (look?.heading ?? 0) + moved, zero: (look?.zero ?? 0) + (aim.afterPause ? 1 : 0), stayed: false, down: look?.down ?? 0, stand: look?.stand ?? 0, unsure: !held, round: false, known: false, guessed: false, flat: false, blind: true, place: { x: 0.5, y: 0.5 } };
   }
 }

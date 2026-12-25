@@ -12,7 +12,7 @@ These are the five most unusual things in it:
 4. **A hole in the surface has to prove that it is real.** Highlights bore false holes into shiny things. The page lays a lid over each hole and asks the pictures whether the lid is the true surface. ([5](#5-on-plain-and-shiny-things-depth-is-wrong-in-one-direction))
 5. **An iPhone may run a page 13 to 34 times slower than normal, and one reload cures it.** The page times itself when it opens. ([8](#8-an-iphone-may-run-a-page-far-too-slowly-until-it-is-reloaded))
 
-It is not finished. On the iPhone the last measured scan took 65 seconds after filming, and the goal is 10. Glasses, wire baskets and chrome still come out badly.
+It is not finished. On the iPhone the last measured scan took 65 seconds after filming, and the goal is 10. Wire baskets and clear glass still come out badly, and the picture that chrome reflects is painted onto it.
 
 ## How to read this
 
@@ -32,6 +32,13 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 10 | All cameras placed, and still wrong | Known, used as published |
 | 11 | The underside from single pictures | Known idea, new combination |
 | 12 | Share links that cannot cost anything | Known, used as published |
+| 13 | One lost link tears an object in half | Known idea, new setting |
+| 14 | Thin things are lost after one bad outline | Known idea, new setting |
+| 15 | Fewer pictures are not free speed | Known, a failed experiment |
+| 16 | Two sides that share nothing seem to fit perfectly | Known idea, new setting |
+| 17 | The outline model forgets a handle for good | Behaviour known; for the cure we found nobody describing it |
+| 18 | A shape cannot vouch for the guess it was made from | Known, used as published |
+| 19 | A broken camera solve needs another start, not another lens | Known idea, new setting |
 
 **Words used below**
 
@@ -149,8 +156,9 @@ That last step misled us. The surface comes from the same outlines, so both drif
 1. *Try many ways.* Turns in steps of 15 degrees standing up, and laid on eight sides or upside down if that does not settle it. They are ranked by shape, colour and pattern together ([`join.ts`](../src/shape/join.ts)).
 2. *Line up by outlines alone.* A plane through two cameras that just touches the object must touch its outline in both pictures. This is called epipolar tangency. It needs no surface and no print, so mistakes in the surface cannot spread ([`touching.ts`](../src/shape/touching.ts)).
 3. *Settle close calls late.* If two clearly different ways score within 5 points, both are lined up exactly before one is chosen.
-4. *Look for contradictions.* If a part's outlines disagree with most of the others, it is thrown out ([`check.ts`](../src/shape/check.ts)). If the best way contradicts itself, the other candidates are lined up too. One is taken only if it is the only one that fits.
+4. *Look for contradictions.* If a part's outlines disagree with most of the others, it is thrown out ([`check.ts`](../src/shape/check.ts)). If the best way contradicts itself, the other candidates are lined up too, and the one that then fits best is taken. What still contradicts the rest is thrown out.
 5. *Look for rivals.* A box is laid on each of its other sides, and a round thing is tried at every turn ([`rivals.ts`](../src/shape/rivals.ts)). A clearly better way is taken. If two are about equal, the part is left out, unless the object is plain and looks the same either way.
+6. *Touch up by paint, if the outlines are ragged.* The painted shape of each part is laid over the pictures of the others and moved until it fits ([`byPaint.ts`](../src/shape/byPaint.ts)). It is skipped when the outlines are clean, and undone when the paint does not clearly fit better afterwards.
 
 The rule behind it: a side that is missing is better than a wrong object.
 
@@ -161,6 +169,7 @@ The rule behind it: a side that is missing is better than a wrong object.
 | Average error of a join | 1.61° | about 0.40° | 21 computer-made scans | R11 |
 | The carton, filmed live and built | 0 whole | 4 of 4 whole | replays of a real scan as a live camera, on the Mac | S, D |
 | The carton, one live scan with front and back confused | 15 of 32 pictures | 27 of 32 | 1 replay | R11 |
+| Parts off from their true place, before and after the paint step | 0.88% of the reach | 0.65% | 20 computer-made scans, outlines by the app's own model | R11 |
 
 In that last scan the wrong way had a misfit of 21.2 and the right one 10.8. In 99 versions of the carton scan with one picture taken out, 89 were joined rightly, 10 stayed apart and none was joined wrongly [D].
 
@@ -169,6 +178,7 @@ In that last scan the wrong way had a misfit of 21.2 and the right one 10.8. In 
 - The 99 versions are variations of one real scan.
 - Outlines cannot tell a box back to front, or a can turned around its axis. Print has to decide.
 - Something six-sided could be joined a sixth of a turn off without a warning. No test scan shows it [D].
+- The paint step raised the mean PSNR of those 20 scans from 18.93 to 19.19 dB, but two of them score about half a decibel worse. Its two limits were set on the same scans [R11].
 
 **How new.** *Known idea, new combination.* Epipolar tangency has been used to [calibrate cameras from outlines](https://microsoft.com/en-us/research/wp-content/uploads/2016/07/SinhaCVPR2004.pdf) since at least 2004. [Cheung, Baker and Kanade](https://publications.ri.cmu.edu/visual-hull-alignment-and-refinement-across-time-a-3d-reconstruction-algorithm-combining-shape-from-silhouette-with-stereo) (2003) aligned an object that moved between moments by outlines and coloured surface points. That symmetric things fit in several ways is well known. We found nobody describing this set of checks for turned objects. We searched for ambiguous and symmetric registration, rejecting close second-best poses, and alignment from outlines.
 
@@ -190,11 +200,15 @@ In that last scan the wrong way had a misfit of 21.2 and the right one 10.8. In 
 4. Repeat with 60 degrees. If the outlines pull the part back by more than half of the turn, it is not round.
 5. Check that the outlines still fit after 40 and 110 degrees. No edge or handle repeats itself after both.
 
+Whether the outlines fit is only asked at the end. Until 2026-12-25 it was also asked after step 1, with the guessed axis, and that was too early: a can was refused for standing beside itself, which is the very thing the next steps correct.
+
 Then the label is unrolled into 120 columns and 32 rows. Only what differs from its surroundings counts, because the light in the room would otherwise favour the wrong turn. See `roundAxis` and `tryTurns` in [`rivals.ts`](../src/shape/rivals.ts).
 
 **Evidence.** All computer-made. In the scan that failed, the label had been 56 to 155 degrees off, and is now within 1 degree. 17 other test scans did not change [R11].
 
-**Limits.** One scan was cured. No real can or bottle has been tried. Print that exists only in short pieces can still fit in two ways, and then part of the object is left out [D].
+Another test can, with the model's own outlines, was built eight times with other random numbers. While step 1 still asked, 3 of 8 came out 22 to 144 degrees wrong, without a warning. Those three had gaps of 23 to 26 thousandths of the object's reach after the first turn, and 20 are allowed. The other five had 8 to 17. Now all eight are within 2.4 degrees. A teapot gave the same eight results with and without the change, and left a side out in 3 of them, with a warning. A mug, a carton and another can had every side within 0.6 degrees in all eight.
+
+**Limits.** Two scans were cured. No real can or bottle has been tried. Print that exists only in short pieces can still fit in two ways, and then part of the object is left out [D].
 
 **How new.** *We found nobody describing it.* The parts are textbook: any rigid movement has an axis, and alignment by outlines is known. We did not find the trick of turning an object on purpose and reading the axis from how it settles. We searched for the axis of a surface of revolution, slippable motions, symmetry in registration, and the axis of a cylinder from outlines.
 
@@ -301,6 +315,8 @@ The second and third row also contain other speed work.
 | Mean PSNR, other random numbers | 18.24 to 19.11 dB (8 draws, 7 scans) | 19.59 and 19.62 dB (2 draws, 12 scans) |
 | Single scan | the teapot went from 20.1 to 15.3 dB | moves by up to 0.5 dB |
 
+**Added on 2026-12-25: a mean can hide a failure that comes and goes.** With the outline model's own outlines, one can was right on the bench and wrong in 3 of 8 builds that differed only in their random numbers (entry 4). A chrome case that was really filmed used anywhere from 11 to 29 of its 32 pictures. So a change that makes one scan worse is now built 8 to 24 times, half of them without the change, before it is blamed or believed.
+
 **Limits.** The two columns of the PSNR rows come from different sets of scans, and the second has only two draws. The fix made results steadier. It did not make them better: the mean IoU was 0.9738 before, with a lucky draw, and 0.9738 to 0.9739 after.
 
 **How new.** *Known, used as published.* Improving promising guesses is [LO-RANSAC](https://link.springer.com/doi/10.1007/978-3-540-45243-0_31) from 2003. That results differ between runs is known too. What we add is where it came from in this pipeline: the check of matches, long before any splat is made.
@@ -341,7 +357,7 @@ Other pages opened by the person were slow as well, going by how long they took 
 
 **What is normally done.** Models such as [SAM 2](https://arxiv.org/abs/2408.00714) and [EdgeTAM](https://arxiv.org/abs/2501.07256) keep a memory of recent pictures. A program that runs them directly can keep a separate memory for each object. Here EdgeTAM runs inside Google's MediaPipe, in a browser, and follows one object at a time. An open model takes about 300 MB, so a second one is out of the question.
 
-**What we do instead.** After any interruption, the model is shown the tapped picture again, and then the last 16 views it had looked at, in order. Then it goes on (`Follower.interrupt` in [`followObject.ts`](../src/cutout/followObject.ts)). Things with thin parts get two looks per picture, so there it is 32.
+**What we do instead.** After any interruption, the model is shown the tapped picture again (before version 21, the picture it last started from, see entry 17), and then the last 16 views it had looked at, in order. Then it goes on (`Follower.interrupt` in [`followObject.ts`](../src/cutout/followObject.ts)). Things with thin parts get two looks per picture, so there it is 32.
 
 **Evidence.** With 6 pictures, outlines differed by 1 to 3%. With 16, the model went on exactly as if nothing had been asked [C, `followObject.ts`]. How many scans that was tested on is not written down.
 
@@ -395,7 +411,8 @@ The number has a likely explanation, which we did not test. EdgeTAM's code keeps
 1. *Try all turns.* 3,000 evenly spread turns are drawn with 700 points, 32 pixels wide. Size and place follow from the outline. The best 30 are improved with 1,500 points, and the best 5 of those with 5,000.
 2. *Score.* A pixel on one side of the outline only costs most. Next comes a wrong colour, after allowing for a different light in the whole picture. A side that nobody has filmed may have any colour, at a cost of 0.6 of a wrong one. Otherwise the unknown side would fit everywhere.
 3. *Doubt.* The best way has to be clearly better than the best one that is over 25 degrees away. If it is not, a neighbouring picture may help: the object mostly lay still from one picture to the next, so a picture that is sure tells where to look for the one beside it.
-4. *Use only what is new.* A picture that shows less than 3% of the surface for the first time is not used. What is left is lined up exactly by its outlines, checked against the others, and then paints.
+4. *Use only what is new.* A picture that shows less than 5% of the surface for the first time is not used. What is left is lined up exactly by its outlines, checked against the others, and then paints.
+5. *Do not wait for the answer.* Mostly no picture is used: of 261 test builds that had such pictures, many of them of the same scans, 46 used one. So the final surface is measured in the meantime as if none were ([`betting.ts`](../src/shape/betting.ts)). If one is used after all, the work stops and starts again with it. The object is the same to the last byte either way (6 real scans). On a Mac, two scans that used none were finished 1.5 and 1.8 seconds sooner, and one that used four 0.3 seconds later. In Safari's engine two scans gained 1.2 and 0.3 seconds.
 
 **Evidence.**
 
@@ -419,7 +436,7 @@ SSIM rose from 0.695 to 0.724. The overlap of the outlines (IoU) stayed at 0.973
 **Limits.**
 
 - A round thing without a pattern, or one that looks alike on several sides, fits in more than one way and is left out. That is why the can gained nothing.
-- The limits for a good fit were set on these same scans.
+- The limits for a good fit were set on these same scans. The first ones were too loose: in two other scans with known answers, a wire basket and a mug, three pictures were used that were 32, 134 and 147 degrees off. They are tighter now, but the closest right and wrong fits are not far apart.
 - A picture that is cut off at the edge, or has a hand in it, is not tried.
 - Joins between the new side and the rest can show a thin line in the colour of the neighbour.
 - One picture takes about half a second on a Mac. It has not been timed on a phone.
@@ -455,3 +472,214 @@ Links end after seven days, by the store's own expiry. That makes room without a
 - Some 200 to 280 objects fit at once. Someone with many addresses could fill that for a week.
 
 **How new.** *Known, used as published*, in a use it was not made for. KV [allows values of up to 25 MB](https://developers.cloudflare.com/kv/platform/limits/).
+
+---
+
+## 13. One lost link between two pictures can tear an object in half
+
+**The problem.** A chrome case, filmed for some ten seconds without touching it, came out torn. Only 8 of 32 pictures were used. We blamed the reflections.
+
+**What is normally done.** The solver places one camera after the other and then adjusts all of them together. What it reports afterwards is how many cameras it placed, and how well the points it kept fit them.
+
+**What we found.** The reflections were the smaller cause. The solver had lost one link between two pictures. It put the next camera in the wrong place, and all after that were placed relative to it. It reported no error, because it had thrown away the matches that disagreed.
+
+**What we do instead.** Those thrown-away matches are the evidence ([`mend.ts`](../src/shape/mend.ts)).
+
+1. For every two pictures, count how many of their matches agree with where their cameras are now.
+2. Take the middle value for each camera. In 14 scans, right cameras had 92% or more, except one with 69%. Wrong ones had 0 to 89%.
+3. Cameras below 90% are taken out and placed again, using only points that the right cameras see. So are pictures that the solver never placed.
+
+**Evidence.** The chrome case went from 8 to 24 of 32 used pictures, and is whole. On a computer-made mug the worst camera went from 23.5 to 0.2 degrees off, though the finished mug looked the same [R11].
+
+**Limits.**
+
+- The limit of 90% was set on those same 14 scans. A right camera that falls below it is placed again, which did no harm in the cases seen.
+- It cannot bridge a true gap. In a film of a white earbud case the phone swung 35 to 40 degrees between two pictures and 5 matches were left. 25 are needed, so 10 of its 25 pictures stay unused.
+
+**How new.** *Known idea, new setting.* Finding wrong cameras by pairs that contradict each other is an established part of structure from motion. We did not search for this exact version.
+
+---
+
+## 14. Thin things are lost for good after one bad outline
+
+**The problem.** The arms and rims of glasses are a few pixels wide. In a careless film of a pair of glasses the outlines were good at first. Then the arms disappeared, and pieces of table came in.
+
+**What is normally done.** A model that follows an object through a film goes on from its own last answers. That works well for solid things.
+
+**What we found.** One picture was enough. The glasses were blurred and cut off by the edge of the picture. The model gave an outline with a piece of table in it, with confidence 0.63, and it was accepted. Every later question was built on it. Before that picture nearly all marked places were found, and after it 1 to 8 of about 10.
+
+**What we do instead** ([`followThin.ts`](../src/cutout/followThin.ts)). An outline may be shown to the person without being good enough to go on from. The page goes on only from outlines that are both sure and whole. With any doubt, the model is shown the picture that the person tapped again. It also looks twice at every picture: once to see where the glasses went, and once close up.
+
+**Evidence.** We marked 96 places on the glasses by hand, over the whole film. The old way covered 33 of them, the new way 94. The old way also took in one marked place of the background, the new way none. All 39 pictures can now be used, and the result is a whole pair of glasses, judged by eye on a Mac.
+
+**Limits.**
+
+- The rules were tuned on this same film.
+- Four computer-made pairs of glasses are still poor: they overlap the truth by 0.16 to 0.53, and one of them got worse, from 0.59 to 0.53. Differently coloured hinges still make the arms disappear.
+- The lenses are not in the result.
+- On two of those four scans a picture takes about twice as long. It has not been timed on a phone.
+
+**How new.** *Known idea, new setting.* That such models drift is well known. We did not search for this exact cure.
+
+---
+
+## 15. Fewer pictures look like free speed, and are not
+
+**The idea.** The build of a long scan with 108 pictures took 65 seconds on the iPhone. Many of its pictures look nearly the same. Leaving out the doubles, and adjusting the cameras less exactly in between, should cost nothing.
+
+**What happened.**
+
+| Change | Gain on a Mac | What it broke |
+|---|---|---|
+| Leave out doubles, down to 72 of 80 pictures | Up to a tenth of the time | A teapot lost its whole second side: from 22.2 to 19.1 dB |
+| Adjust the cameras less exactly in between | About 1 second | A can came out with one side 143 degrees off, 4 times of 4, against 0 of 4 before |
+
+In both cases the cameras fitted the pictures as well as before. The step that joins the sides tipped over: it stood so close to the edge that a very small change was enough.
+
+**What we do instead.** Both were taken back. Joining has to become steadier first. One change was kept: solving four rows of the camera equations at a time takes about three quarters of the time in Safari's engine, and gives the same object to the last byte.
+
+**Why this is here.** An average over many scans hides it. Over 18 scans the mean fell by only 0.4 dB, while two objects were ruined. So every scan is now compared with itself, one by one.
+
+**How new.** *Known, used as published.* A failed experiment, written down so that nobody repeats it.
+
+---
+
+## 16. Two sides that share nothing seem to fit perfectly
+
+**The problem.** A mug was turned by hand in six steps of about 60 degrees while it was filmed. In 9 of 12 such films the finished mug had at least one side 89 to 180 degrees off, with no warning.
+
+**What is normally done.** Two measured parts are laid over each other, and every place where they disagree costs points. The way with the fewest points wins.
+
+**What we found.** Each part is a thin shell: only the side that was filmed. Turned to face away from each other, two shells share no spot at all. Then nothing can disagree, and the cost is zero. The right way pays 10 to 20 points for small differences, so it loses.
+
+![Left: two parts of a mug overlap, and small differences cost points. Right: they face away from each other, nothing is compared, and the cost is zero.](figures/nothing-shared.svg)
+
+**What we do instead** ([`join.ts`](../src/shape/join.ts)). Every way now gets two numbers.
+
+1. *What speaks against it.* This decides whether a way is any good, as before.
+2. *Its price.* It starts from the first number. Up to 20 points are added when less than 6% of the spots show in both parts. This only decides between several ways.
+
+The print helps in the same careful manner. Until now it either decided alone, or was thrown away when more than three places contradicted it. Now a likely match makes a way 12 points cheaper, and proves nothing.
+
+**Why two numbers.** The first version had one. An independent review showed what it broke. A book-shaped box, filmed from above and turned over, truly shares almost nothing, and it lost a side. A wrong hint could also stop the search before the right way was tried. Both are tests now.
+
+**Evidence.**
+
+| What | Before | After | Kind |
+|---|---|---|---|
+| Films in which a side ended 89 to 180 degrees off | 9 of 12 | 1 of 12 | One computer-made mug, filmed 12 times through the page |
+| Bench | 20.0 dB | 20.0 dB, single sets between -0.1 and +0.2 | 17 computer-made scans, with their true outlines |
+| Juice box and cubes | right | right, same pictures used | 4 real scans, on the Mac |
+
+**Limits.**
+
+- The numbers 20, 12 and 6% were set on the same scans that they were tested on.
+- Print alone would be wrong. On the juice box, whose front and back look nearly the same, folding one onto the other matches in 62 places and is contradicted in 9.
+- In three more of the 12 films one side was still about 30 degrees off, and in another only one position was left. The cause lay elsewhere, see entry 17.
+- The bench used the true outlines, and that hid a fault. With the outline model's own, a carton turned over once came out with one side 145 degrees off. Its front and back look alike. Folded onto each other they were the best way before they were lined up exactly, and by far the worst afterwards. Now, when the best way contradicts itself, all are lined up and compared again. The bench is run with both kinds of outlines since.
+- One more safeguard did harm. It threw out the loosest part when the average misfit was above 15, and the back of the real juice box went missing. Over 34 scans it never once helped. Now each pair is judged by itself: of 588 right pairs none had a misfit above 22, and above 30 a pair is called contradictory.
+
+**How new.** *Known idea, new setting.* That a fit must also reward overlap is well known where laser scans are joined. We did not search for this exact version.
+
+---
+
+## 17. The outline model forgets a handle for good
+
+**The problem.** In 4 of the 5 films of a mug that we measured, the outlines lost the handle at some point and never got it back, although it was in plain sight again. Without the handle nothing tells how far a plain mug was turned, so sides were joined about 30 degrees off, or left out.
+
+**What is normally done.** A model such as [EdgeTAM](https://arxiv.org/abs/2501.07256) is shown the object once, and then follows it by what it remembers. When it loses the object, a program can show it another good picture and go on from there. We did that too, when a hand hid the mug.
+
+**What we found.** That other picture stayed the model's idea of the object. If the handle was behind the mug in it, the handle was no longer part of the object, for the rest of the film.
+
+**What we do instead.** The other picture is now only used while the hand is in the way. As soon as a picture works without that help, the model is shown the one that the person tapped, then the last good views from before and after the hand, and goes on from those ([`followObject.ts`](../src/cutout/followObject.ts)).
+
+**Evidence.**
+
+| What | Before | After | Kind |
+|---|---|---|---|
+| Pictures that miss more than 4% of the object | 153 | 47 | 23 computer-made films |
+| Pictures with more than 4% too much | 28 | 27 | The same |
+| Looks at the model for each picture | 1.58 | 1.99 | The same |
+| Mug films in which every side is right, within 2 degrees, and none is left out | 2 of 12 | 12 of 12 | One computer-made mug, filmed 12 times |
+| Bench with the model's own outlines | 18.4 dB | 18.9 dB | 20 computer-made scans |
+
+The last two rows include the change to joining in entry 16. Nearly all of the gain on the bench is one carton, which went from 9.7 to 19.3 dB.
+
+**What we tried first, and dropped.**
+
+- *Asking twice*, once with each memory, and taking what only the older one saw. It helped only because it also showed the tapped picture again.
+- *Going back straight after every restart, without the views from before.* It scored just as well on the bench. An independent review showed the catch with a simulated model: once the object shows another side than in the tapped picture, the model no longer recognises it, restarts, and forgets again. Every later picture then costs six looks instead of one, which a phone cannot keep up with.
+- *Showing the tapped picture again every 4, 5 or 8 pictures.* It brought the handle back just as well. But it took two to three times as many looks, and a shoe came out worse, by up to 2.3 dB.
+
+**Limits.** It is one mug, and computer-made. A hand that turns the object is now taken for a part of it a little more often. Those are pictures that the build leaves out anyway, because the object moves in them.
+
+**How new.** That such models drift away from the first picture is *known*. For going back to it after every restart, *we found nobody describing it*, but we did not search for that in particular.
+
+---
+
+## 18. A shape cannot vouch for the guess it was made from
+
+**The problem.** A real bottle was turned by hand, about 60 degrees at a time, while the phone hardly moved. Each side was filmed from within 1 to 27 degrees. In eleven scans that went well, every resting position had 32 or more. From so narrow a view no depth can be measured. Two of the six sides came out as made-up shapes, 1.9 deep instead of 0.75, and one of those pulled a good side 28 degrees along with it.
+
+**What is normally done.** Each side is measured by itself, and then the measured parts are laid over each other.
+
+**What we do instead** ([`makeObject.ts`](../src/shape/makeObject.ts)).
+
+1. A side that was filmed from within less than 30 degrees borrows the pictures of the sides that its print ties it to. Together they see enough to measure a shape.
+2. A side with nothing to borrow is left out, and the page says so.
+3. While somebody turns the object, pictures now come faster the faster it turns, up to five a second ([`framePicker.ts`](../src/capture/framePicker.ts)). Before, the bottle could turn by 45 degrees between two of them.
+
+**The trap.** A borrowed shape is built on the print's guess of how the object was turned. Such shapes therefore agree with the guess, whether it is right or not. A side that was 6% out of place gave the bottle two necks, and still had the best score of all. So where a shape is borrowed, only the pictures are compared: the outlines and the print, which know nothing of the guess.
+
+**Evidence.** One real film, played into the page twice as if it were the camera, which gave two sets of pictures. Both versions built each set four times, with the same random numbers.
+
+| | Before | After |
+|---|---|---|
+| Finished bottles with a torn or invented shape | 3 of 8 | 0 of 8 |
+| Pictures used of the first set (60) | 15, 15, 15, 15 | 21, 28, 28, 28 |
+| Pictures used of the second set (53) | 14, 17, 22, 22 | 15, 15, 23, 23 |
+
+Eleven other real scans and films used the same number of pictures as before.
+
+**What we tried, and dropped.**
+
+- *Following the turn from picture to picture*, with the place of the bottle read off the table. It worked by itself, and gave the finished bottle nothing.
+- *Trusting the outlines less.* A step closed in one place and opened in another.
+- *Laying the left-out pictures over the finished bottle one by one.* On its blank back they fit anywhere. They were used in one of eight builds, and chewed that back up.
+- *Being less strict with sides that face away from each other.* The test for it showed that the reason we had for it was wrong.
+
+**Limits.**
+
+- It is one film of one bottle. In one of the eight builds the older version used more pictures, 22 against 15.
+- The blank back is still missing, and the page says so. The label does not line up exactly.
+- That is probably as far as this film goes. Solved by itself, the bottle gave only about 130 points, and every lens from 0.85 to 1.01 of the picture's height fitted them equally well. Moving the phone part of the way around after each turn is still what helps most, and the page asks for it.
+
+**How new.** *Known, used as published.* That a test must not use what went into the answer is a rule of statistics.
+
+---
+
+## 19. A broken camera solve needs another start, not another lens
+
+**The problem.** On carelessly filmed scans, most of the wait after filming went into one step. When Splat.js places fewer than 60% of the pictures, it concludes that the lens must be unusual, solves the scan again for six lenses, and then once more for the best of them.
+
+**What we found.** We let it solve seven recordings of four of the films with four lenses and five starting pairs each. The solver builds on two pictures, and a scan often hangs together by a few pictures in the middle. Which two it starts from, and its random numbers, decided how many pictures found their place: 8 to 23 of 31 in one film, with the same lens. All lenses from 0.80 to 0.96 of the picture's longer side reached the same best result. In the logs of 459 such searches, only 16 ended at one of the three longest lenses.
+
+**What we do instead** ([`starts.ts`](../src/shape/starts.ts)). Start again from another pair, each time with a slightly different lens a phone may have, and stop as soon as 60% are placed. If no start places more than the first solve did, the first one stays.
+
+**Evidence.** Three recordings that need this, each built with the same random numbers before and after: six times for the two of the glass jar, four times for the earbud case. On the Mac, four at once.
+
+| | Finding cameras, before | After | Pictures used, before | After |
+|---|---|---|---|---|
+| Glass jar, first recording (31 pictures) | 13.0 s | 7.7 s | 18.7 | 21.7 |
+| Glass jar, second recording (31) | 13.3 s | 9.3 s | 19.8 | 18.8 |
+| Earbud case (25) | 7.5 s | 6.2 s | 15 | 15 |
+
+Scans whose first solve works never get here. All 20 computer-made scans came out identical.
+
+**Limits.**
+
+- The number of pictures still varies a lot from run to run, before and after: 14 to 23 for the jar. The gain is time. More pictures on one recording and fewer on the other is no more than luck.
+- The order of the starts was chosen on these same recordings.
+- A scan that was filmed zoomed in was the reason to be careful. Two copies of a real scan, cropped to lenses of about 1.1 and 1.4, needed no second start at all: the first solve corrected the lens by itself.
+
+**How new.** *Known idea, new setting.* Trying several starting pairs is common, and Splat.js can do it too, for the solve that works. Using it in place of the lens search is what fits phones, whose lenses are all much alike.

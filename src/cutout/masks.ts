@@ -143,12 +143,12 @@ export function partArea(mask: Uint8Array, point: Point): number {
 }
 
 /** Removes specks and fills pinholes. */
-export function tidy(mask: Uint8Array, width: number): Uint8Array {
+export function tidy(mask: Uint8Array, width: number, speck = SPECK): Uint8Array {
   const parts = patches(mask, width, true);
   const largest = Math.max(0, ...parts.map((p) => p.pixels.length));
   const clean = new Uint8Array(mask.length);
   for (const { pixels } of parts) {
-    if (pixels.length < largest * SPECK) continue;
+    if (pixels.length < largest * speck) continue;
     for (const i of pixels) {
       clean[i] = mask[i];
       // The soft rim around what stays.

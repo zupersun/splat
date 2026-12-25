@@ -153,8 +153,10 @@ export async function solveCameras(
       // Never set uiYield: Splat.js then adjusts the cameras while still adding
       // new ones, for want of an `await`. On computer-made scans that put a third
       // of the cameras up to 7 degrees off. Without it all were within 0.2.
-      // Tries once more, less strictly, when five pictures in a row are missing.
-      pairRelaxGap: by === 'both',
+      // Else it solves the scan again, less strictly, when it placed too few
+      // pictures. Two of 43 test scans came to that, and it
+      // placed no more. See mend.ts for what does help.
+      pairRelax: false,
       ...(by === 'room' && {
         matchPairs: (_looks: unknown, all: [number, number][], _ratio: number, _log: unknown, _device: unknown, onMatched: (done: number, total: number) => void) =>
           pairs.match(all.map(([a, b]) => [used[a].picture, used[b].picture]), onMatched),

@@ -309,7 +309,7 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
         {notFilmed && <p className="stats" role="alert">{notFilmed}</p>}
         {state.canGoBack && <p className="stats">This came out worse than your last object. You can go back to that.</p>}
         {fixing && <p className="stats" role="status">{FIX_TEXT(fixing)}</p>}
-        {stats.missing === 'side' && <p className="stats">A side is missing, because some of your pictures did not fit onto the rest.{canAdd && ' Filming more of the object between turns usually helps.'}</p>}
+        {stats.missing === 'side' && <p className="stats">A side is missing, because some of your pictures did not fit onto the rest.{canAdd && ' Film that side again, and slowly on the way to it.'}</p>}
         {stats.missing === 'unfilmed' && <p className="stats">One side was never filmed, so it is closed with a plain colour.{canAdd && ' Film more to add it.'}</p>}
         {stats.missing === 'back' && <p className="stats">This looks flat, so only the side you filmed most is shown.</p>}
         {!state.kept && <p className="stats">This phone has no space to keep it or to add pictures to it, so it is gone when you scan again or close this page.</p>}
@@ -441,7 +441,8 @@ export async function build({ store, scanId, outliner, live, note, readFrames, u
   try {
     const frames = await readFrames();
     if (!frames.length) return show({ name: 'failed', message: GONE, canRetry: false, canGoBack: false });
-    const mine = live && tap.at !== undefined && live.tap.at === tap.at ? live : undefined;
+    // The tap of an older scan says no time.
+    const mine = live && live.tap.at === tap.at && live.tap.picture === tap.picture ? live : undefined;
     const of = outlinesOf(tap);
     const outlines = solved ? [] : await store.outlines(scanId, of).catch(() => []);
     if (newTap) {

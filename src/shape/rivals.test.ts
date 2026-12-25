@@ -78,26 +78,30 @@ it('calls something round when its outlines allow a turn that no corner or handl
   expect(roundAxis({ motions: [STILL, STILL], bunches: [0, 1] }, AXIS, () => false, asItWas)).toBeNull();
 });
 
-it('finds the exact axis by turning the thing a little and letting the outlines pull it into place', () => {
-  // A can that stands two degrees askew and a little to one side of where its axis seemed to be.
-  const R = turnAround([0, 0, 1], (2 * Math.PI) / 180);
-  const real = { way: turn(R, AXIS.way), through: [0.02, 3, -0.01] as Vec3 };
+/** A can that stands askew and a little to one side of where its axis seemed to be. */
+function askew(lean: number, aside: number) {
+  const R = turnAround([0, 0, 1], (lean * Math.PI) / 180);
+  const real = { way: turn(R, AXIS.way), through: [aside, 3, -aside / 2] as Vec3 };
   const start = turned([1, 0, 0], 180);
   const around = (degrees: number): Motion => {
     const spin = turnAround(real.way, (degrees * Math.PI) / 180);
     return chain({ R: spin, t: subtract(real.through, turn(spin, real.through)) }, start);
   };
+  const all = Array.from({ length: 720 }, (_, i) => around(i / 2));
   /** The way around the real axis that is closest. */
-  const pulled = ([first, second]: Motion[]) => {
-    const all = Array.from({ length: 720 }, (_, i) => around(i / 2));
-    return [first, all.reduce((best, one) => (degreesApart(one.R, second.R) < degreesApart(best.R, second.R) ? one : best))];
-  };
+  const pulled = ([first, second]: Motion[]) => [first, all.reduce((best, one) => (degreesApart(one.R, second.R) < degreesApart(best.R, second.R) ? one : best))];
   const isOnAxis = (motions: Motion[]) => {
     const [, near] = pulled(motions);
     const at = (motion: Motion) => add(turn(motion.R, [0, -3.5, 0]), motion.t);
     return length(subtract(at(near), at(motions[1]))) < 0.04;
   };
-  const found = roundAxis({ motions: [STILL, start], bunches: [0, 1] }, { ...AXIS, through: [0, 3, 0] }, isOnAxis, pulled)!;
+  return { real, start, pulled, isOnAxis };
+}
+const SEEMED = { ...AXIS, through: [0, 3, 0] as Vec3 };
+
+it('finds the exact axis by turning the thing a little and letting the outlines pull it into place', () => {
+  const { real, start, pulled, isOnAxis } = askew(2, 0.02);
+  const found = roundAxis({ motions: [STILL, start], bunches: [0, 1] }, SEEMED, isOnAxis, pulled)!;
   expect(angleTo(found, real)).toBeLessThan(0.1);
   const beside = subtract(found.through, real.through);
   expect(length(subtract(beside, scale(real.way, dot(beside, real.way))))).toBeLessThan(0.001);
@@ -105,6 +109,14 @@ it('finds the exact axis by turning the thing a little and letting the outlines 
   expect(length(beside)).toBeLessThan(0.03);
   // Something that is pulled back to where it was is not round.
   expect(roundAxis({ motions: [STILL, start], bunches: [0, 1] }, AXIS, () => true, () => [STILL, start])).toBeNull();
+});
+
+it('does so even when a little turn around the axis it seemed to have puts the can beside itself', () => {
+  const { real, start, pulled, isOnAxis } = askew(4, 0.15);
+  const little = turnAround(SEEMED.way, (20 * Math.PI) / 180);
+  expect(isOnAxis([STILL, chain({ R: little, t: [0, 0, 0] }, start)])).toBe(false);
+  const found = roundAxis({ motions: [STILL, start], bunches: [0, 1] }, SEEMED, isOnAxis, pulled);
+  expect(found && angleTo(found, real)).toBeLessThan(0.5);
 });
 
 it('lays a box on its right side when it was put together back to front', () => {

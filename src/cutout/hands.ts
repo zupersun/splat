@@ -1,7 +1,9 @@
-// Tells in which pictures a hand holds or touches the object. A cheap guess from
-// colour and shape, not a hand detector: skin is redder and pinker than what is
-// usually around the object, and an arm reaches away from the object, unlike the
-// glow of a red object on the table.
+// Tells the build in which pictures a hand holds or touches the object. A cheap
+// guess from colour and shape, not a hand detector: skin is redder and pinker than
+// what is usually around the object, and an arm reaches away from the object,
+// unlike the glow of a red object on the table. It misses many tones of skin, and
+// sees hands in wood. So nothing that people see while filming goes by it, see
+// capture/rests.ts.
 
 import { INSIDE } from './masks';
 
@@ -60,7 +62,7 @@ export function handsNear(scan: (Surroundings | null)[]): boolean[] {
   return scan.map((s) => s !== null && largestReach(s, usual + WARMER) >= SMALLEST);
 }
 
-/** The same while filming, one picture after another. It knows only what was usual so far. */
+/** The same for work that is done ahead while filming, one picture after another. It knows only what was usual so far. */
 export class HandWatch {
   private readonly usual: number[] = [];
 

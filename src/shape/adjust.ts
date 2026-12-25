@@ -77,6 +77,14 @@ interface Slopes {
 
 const CAMERA = 6;
 const BEHIND = 1e-6;
+/**
+ * How careful the first step is, and which share of the error a step has to
+ * take away for another one. Splat.js has 1e-3 and 1e-5. On eight real scans,
+ * also poor ones, these took 40% less time, and the last cameras were as close
+ * to where 60 steps put them: within 0.002 degrees, against 0.006. Starting at
+ * 1e-6 failed when there were only 12 cameras.
+ */
+const [CAUTION, ENOUGH] = [1e-5, 1e-4];
 
 export function bundleAdjust(problem: Problem, options: AdjustOptions = {}): Adjusted {
   const { maxIters = 25, huberPx: huber = 1.5, refineDistortion = true, refineF = true, log = () => {} } = options;
@@ -100,7 +108,7 @@ export function bundleAdjust(problem: Problem, options: AdjustOptions = {}): Adj
   const before = costOf(state, seen, huber);
   let { cost } = before;
   let { rms } = before;
-  let caution = 1e-3;
+  let caution = CAUTION;
   let iters = 0;
   while (iters < maxIters) {
     iters++;
@@ -125,7 +133,7 @@ export function bundleAdjust(problem: Problem, options: AdjustOptions = {}): Adj
       state = next;
       caution = Math.max(1e-9, caution / 3);
       log(`  BA iter ${iters}: rms ${rms.toFixed(3)}px`);
-      if (gained < 1e-5) break;
+      if (gained < ENOUGH) break;
     } else {
       caution *= 10;
       if (caution > 1e8) break;
@@ -478,7 +486,34 @@ function takeOut(n: number, lenses: number, Wc: Float64Array, Xc: Float64Array, 
 function solve(H: Float64Array, g: Float64Array, n: number): boolean {
   for (let i = 0; i < n; i++) {
     const row = i * n;
-    for (let j = 0; j <= i; j++) {
+    let j = 0;
+    // Four at a time, which phones do in less than half the time.
+    for (; j + 4 <= i; j += 4) {
+      const r0 = j * n;
+      const r1 = r0 + n;
+      const r2 = r1 + n;
+      const r3 = r2 + n;
+      let s0 = H[row + j];
+      let s1 = H[row + j + 1];
+      let s2 = H[row + j + 2];
+      let s3 = H[row + j + 3];
+      for (let k = 0; k < j; k++) {
+        const v = H[row + k];
+        s0 -= v * H[r0 + k];
+        s1 -= v * H[r1 + k];
+        s2 -= v * H[r2 + k];
+        s3 -= v * H[r3 + k];
+      }
+      s0 /= H[r0 + j];
+      s1 = (s1 - s0 * H[r1 + j]) / H[r1 + j + 1];
+      s2 = (s2 - s0 * H[r2 + j] - s1 * H[r2 + j + 1]) / H[r2 + j + 2];
+      s3 = (s3 - s0 * H[r3 + j] - s1 * H[r3 + j + 1] - s2 * H[r3 + j + 2]) / H[r3 + j + 3];
+      H[row + j] = s0;
+      H[row + j + 1] = s1;
+      H[row + j + 2] = s2;
+      H[row + j + 3] = s3;
+    }
+    for (; j <= i; j++) {
       const other = j * n;
       let s = H[row + j];
       for (let k = 0; k < j; k++) s -= H[row + k] * H[other + k];

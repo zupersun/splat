@@ -38,6 +38,26 @@ describe('FramePicker', () => {
     expect(run(Array.from({ length: 200 }, () => stats(uniform(0))))).toEqual([]);
   });
 
+  it('keeps pictures of a still view at the pace that is asked for', () => {
+    const picker = new FramePicker();
+    const still = Array.from({ length: 50 }, () => stats(uniform(0)));
+    // 3 seconds, a picture every 0.35.
+    const kept = still.filter((frame, i) => picker.add(frame, i * STEP, undefined, { every: 350 }).keep);
+    expect(kept.length).toBeGreaterThanOrEqual(7);
+    expect(kept.length).toBeLessThanOrEqual(9);
+  });
+
+  it('takes sparing pictures of what is covered, but sees a hand at the object as soon as ever', () => {
+    const count = (frames: FrameStats[], sparing: number, turn?: (i: number) => number) => {
+      const picker = new FramePicker();
+      return frames.filter((frame, i) => picker.add(frame, i * STEP, orientationToQuaternion(turn?.(i) ?? 0, 60, 0), { sparing }).keep).length;
+    };
+    const going = Array.from({ length: 200 }, () => stats(uniform(0.02)));
+    expect(count(going, 3, (i) => i)).toBeLessThan(count(going, 1, (i) => i) / 2);
+    const hand = Array.from({ length: 100 }, () => stats(uniform(0).map((b, i) => ([5, 6, 9, 10].includes(i) ? { dx: 0.01, dy: 0 } : b))));
+    expect(count(hand, 3)).toBe(count(hand, 1));
+  });
+
   it('does not count hand shake as movement', () => {
     const shake = Array.from({ length: 200 }, (_, i) => stats(uniform(i % 2 ? 0.02 : -0.02)));
     expect(run(shake)).toEqual([]);
@@ -114,8 +134,20 @@ describe('FramePicker', () => {
     const turning = Array.from({ length: 16 }, (_, i) => ({ dx: [9, 10, 13, 14].includes(i) ? 0.01 : 0, dy: 0 }));
     const picker = new FramePicker();
     const keep = (place: { x: number; y: number }) =>
-      Array.from({ length: 50 }, (_, i) => picker.add(stats(turning), i * STEP, undefined, 1, place).keep).filter(Boolean).length;
+      Array.from({ length: 50 }, (_, i) => picker.add(stats(turning), i * STEP, undefined, {}, place).keep).filter(Boolean).length;
     expect(keep({ x: 0.5, y: 0.75 })).toBeGreaterThanOrEqual(3);
+  });
+
+  it('takes pictures faster the faster a hand turns the object, so that one shows what the next one does', () => {
+    // A bottle that filled a third of the picture was turned by 45 degrees within 0.6 seconds: its front moves by about 12% of the picture.
+    const picker = new FramePicker();
+    const turning = (dx: number) => stats(uniform(0).map((b, i) => ([5, 6, 9, 10].includes(i) ? { dx, dy: 0 } : b)));
+    const count = (dx: number) => Array.from({ length: 50 }, (_, i) => picker.add(turning(dx), i * STEP).keep).filter(Boolean).length;
+    // 3 seconds each.
+    expect(count(0.012)).toBeGreaterThanOrEqual(9);
+    expect(count(0.004)).toBeLessThanOrEqual(6);
+    // However fast, the phone has to keep up, and the pictures have to last.
+    expect(count(0.05)).toBeLessThanOrEqual(15);
   });
 
   it('does not mind somebody moving at the edge of the picture', () => {

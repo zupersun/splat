@@ -164,6 +164,18 @@ it('puts itself right by an outline that comes later, also for the pictures sinc
   expect(add(20, { picture: 4, outlined: [{ picture: 4, x: 0.51, y: 0.5 }] }).place.x).toBe(0.51);
 });
 
+it('takes a dark picture for no view at all, and goes on from the one before', () => {
+  const finder = new SideFinder();
+  const looks = [0, 5, 10, 15, 20, 25].map((around, i) => {
+    const { sightings, small, held } = picture(around, 0);
+    const dark = { ...sightings, n: 0, x: new Float32Array(0), y: new Float32Array(0) } as Sightings;
+    return finder.add(i === 3 ? dark : sightings, small, held, i ? {} : { tap: { x: 0.5, y: 0.5 } });
+  });
+  expect(looks.map(({ unsure }) => unsure)).toEqual([false, false, false, true, false, false]);
+  expect(looks.some(({ guessed }) => guessed)).toBe(false);
+  expect(Math.abs(looks[5].side)).toBeCloseTo(25, -1);
+});
+
 it('is not thrown off by a side that looks somewhat different when nobody touches a plain object', () => {
   const finder = new SideFinder();
   // After one short step half of its colours are others. The long steps after that have no earlier picture from about the same place.

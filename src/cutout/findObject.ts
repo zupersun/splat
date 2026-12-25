@@ -45,11 +45,17 @@ const MAX_AREA = 0.55;
 const MAX_EDGE = 0.2;
 /** More than this apart from the tapped part, and the model has taken something else along. */
 const MAX_APART = 0.1;
+/** How far, in sizes of a part, the box is grown to look for the rest of it. */
+const STICKS_OUT = 0.35;
 /** Smaller than this may well be a part, so it is worth more questions. */
 const SMALL = 0.03;
 
-/** The object at the tap, or null when the model finds none. All places are in the same view, of which the picture fills `frame`. */
-export async function findObject(ask: (prompt: Prompt) => Promise<Answer>, tap: Point, frame = EVERYWHERE): Promise<Found | null> {
+/**
+ * The object at the tap, or null when the model finds none. All places are in the
+ * same view, of which the picture fills `frame`. With `part`, the box around what
+ * was found so far, it only looks for something larger.
+ */
+export async function findObject(ask: (prompt: Prompt) => Promise<Answer>, tap: Point, frame = EVERYWHERE, part?: Box): Promise<Found | null> {
   const found: Found[] = [];
   const value = ({ confidence, area }: Found) => confidence + SIZE_BONUS * Math.log2(area);
   const best = () => found.reduce<Found | null>((a, b) => (a && value(a) >= value(b) ? a : b), null);
@@ -83,19 +89,21 @@ export async function findObject(ask: (prompt: Prompt) => Promise<Answer>, tap: 
     }
   }
 
-  for (const size of CENTRED) await probe(square(tap.x, tap.y, size));
+  for (const size of CENTRED) if (!part || size > longest(part)) await probe(square(tap.x, tap.y, size));
+  if (part) for (const box of stretched(part)) await probe(box);
   await climb();
   const sofar = best();
+  if (part) return sofar;
   if (!sofar || sofar.confidence < SURE || sofar.area < SMALL) {
     for (const size of OFF_CENTRE) for (const [dx, dy] of SHIFTS) await probe(square(tap.x + dx * size, tap.y + dy * size, size));
     await climb();
   }
-  const part = best();
-  if (!part) return null;
+  const one = best();
+  if (!one) return null;
   return found
-    .filter((all) => all.confidence >= Math.max(SURE, part.confidence - NEARLY) && all.area > part.area * WHOLE[0] && all.area < part.area * WHOLE[1])
-    .filter((all) => sharedArea(all.mask, part.mask) > 0.95 * part.area)
-    .reduce((a, b) => (b.area > a.area ? b : a), part);
+    .filter((all) => all.confidence >= Math.max(SURE, one.confidence - NEARLY) && all.area > one.area * WHOLE[0] && all.area < one.area * WHOLE[1])
+    .filter((all) => sharedArea(all.mask, one.mask) > 0.95 * one.area)
+    .reduce((a, b) => (b.area > a.area ? b : a), one);
 }
 
 /** How much further than both outlines the box may reach. */
@@ -113,6 +121,11 @@ export function thinIn(mask: Uint8Array): 'parts' | 'all' | undefined {
   const { share } = withoutThin({ mask: tidy(mask, GRID), width: GRID, height: GRID });
   return share === 1 ? 'all' : share > A_PART ? 'parts' : undefined;
 }
+
+/** In an outline of thin parts only, a smaller piece may be the end of one. The tip of an arm of glasses was 3.3 percent of the rest, the end of a chain 3.8. */
+const THIN_SPECK = 0.02;
+/** The outline as the person gets to see it. A tap on what was left out as a speck is a tap beside the object. */
+export const shown = (mask: Uint8Array, thin?: 'parts' | 'all') => tidy(mask, GRID, thin === 'all' ? THIN_SPECK : undefined);
 
 /** Earlier taps on this outline, which later ones may not undo. */
 export interface Corrections {
@@ -230,6 +243,14 @@ const square = (x: number, y: number, size: number) => clip({ left: x - size / 2
 export function grown({ left, top, right, bottom }: Box, by: number): Box {
   const [dx, dy] = [(right - left) * by, (bottom - top) * by];
   return clip({ left: left - dx, top: top - dy, right: right + dx, bottom: bottom + dy });
+}
+
+const longest = ({ left, top, right, bottom }: Box) => Math.max(right - left, bottom - top);
+
+/** The box grown to all sides, and to one side at a time, because what is missing mostly sticks out on one side. */
+function stretched({ left, top, right, bottom }: Box): Box[] {
+  const [dx, dy] = [(right - left) * STICKS_OUT, (bottom - top) * STICKS_OUT];
+  return [[dx, dy, dx, dy], [0, dy, 0, 0], [0, 0, 0, dy], [dx, 0, 0, 0], [0, 0, dx, 0]].map(([l, t, r, b]) => clip({ left: left - l, top: top - t, right: right + r, bottom: bottom + b }));
 }
 
 const clip = (box: Box): Box => ({ left: Math.max(0, box.left), top: Math.max(0, box.top), right: Math.min(1, box.right), bottom: Math.min(1, box.bottom) });

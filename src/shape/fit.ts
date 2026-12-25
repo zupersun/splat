@@ -383,6 +383,8 @@ export interface Verdict {
   pattern: number;
   /** How sure the patterns are to belong together, from 0 to 1. Low when few could be compared. */
   alike: number;
+  /** Share of the spots, over all pictures, that both show. At 0 the two hide from each other, and nothing was compared. */
+  shown: number;
 }
 
 export function judge(a: Side, b: Side, r: Motion): Verdict {
@@ -393,6 +395,7 @@ export function judge(a: Side, b: Side, r: Motion): Verdict {
     clash: tints.count ? tints.clashing / tints.count : 0,
     pattern: tints.compared ? tints.unlike / tints.compared : 1,
     alike: Math.max(0, tints.compared - tints.unlike) / (tints.compared + tints.few),
+    shown: tints.count / Math.max(1, a.looks.length * b.count + b.looks.length * a.count),
   };
 }
 

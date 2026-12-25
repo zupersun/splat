@@ -3,8 +3,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-/** Milliseconds: to notice it, for every letter, and at most. */
-const [NOTICE, LETTER, MOST] = [1000, 35, 3500];
+/** Milliseconds: to notice it, and for every letter. */
+const [NOTICE, LETTER] = [1000, 35];
 
 export class Steady {
   private shown: string | undefined;
@@ -28,7 +28,7 @@ export class Steady {
     const { next } = this;
     if (next === this.shown) return;
     this.shown = next;
-    this.until = next ? Date.now() + Math.min(MOST, NOTICE + LETTER * next.length) : 0;
+    this.until = next ? Date.now() + NOTICE + LETTER * next.length : 0;
     this.show(next);
   }
 }

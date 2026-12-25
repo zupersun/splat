@@ -1,33 +1,95 @@
 import { describe, expect, it } from 'vitest';
 import { Coverage, SECTORS } from './coverage';
+import type { Portrait } from './portrait';
 import type { Look } from './sides';
 
 const look = (side: number, more: Partial<Look> = {}): Look => ({
-  side, down: 35, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 }, ...more,
+  side, heading: side, zero: 0, stayed: true, down: 35, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 }, ...more,
 });
 /** From one side to another, both included, one picture every 10 degrees. */
 const walk = (from: number, to: number, more: Partial<Look> = {}): Look[] =>
   Array.from({ length: Math.abs(to - from) / 10 + 1 }, (_, i) => look(from + Math.sign(to - from) * i * 10, more));
-const covered = (count: number) => Array.from({ length: count }, () => look(0, { unsure: true }));
 
-/** Films these, a picture every 600 ms. The scan ends at `stoppedAt`, or `waited` seconds after the last picture. */
-function film(looks: Look[]) {
+/** What a picture shows by its outline: the side of the object in view, or something that covers it. */
+type Shows = number | 'covered' | 'gone';
+/** Of things that look different from every side, and change slowly on the way. From 1000 on they lie on their side. */
+const portrait = (shows: Shows, count: number): Portrait => ({
+  filled: new Uint8Array(400).fill(255),
+  colours: Uint8Array.from({ length: 1200 }, (_, i) => (shows === 'covered' ? (i * 7919 * (count + 3)) % 251 : 128 + 100 * Math.sin(i * (Number(shows) >= 1000 ? 2.3 : 1.7) + ((Number(shows) * Math.PI) / 180) * (1 + (i % 2))))),
+});
+interface Shot { look: Look; shows: Shows }
+/** The phone goes from one direction to another while the object is turned by `turned` degrees from how it lay first. */
+const around = (from: number, to: number, turned = 0, more: Partial<Look> = {}): Shot[] =>
+  walk(from, to, more).map((l) => ({ look: l, shows: l.side + turned }));
+const hand = (side: number, count = 3): Shot[] => Array.from({ length: count }, () => ({ look: look(side, { stayed: false, unsure: true }), shows: 'covered' }));
+
+/** Films these, a picture every 600 ms, and the page says at once what there is to say. The scan ends at `stoppedAt`, or `waited` seconds after the last picture. */
+function film(shots: (Look | Shot)[]) {
   const coverage = new Coverage();
   let now = 0;
   let stoppedAt: number | undefined;
-  looks.forEach((l, i) => {
+  const isOver = (at: number) => {
+    const { say } = coverage.progress(at);
+    coverage.told(['reached', 'last-side', 'enough', 'again'].includes(say) ? say : undefined, at);
+    return coverage.isOver(at);
+  };
+  const add = (one: Look | Shot, i: number) => {
     now += 600;
-    if (coverage.isOver(now)) stoppedAt ??= i;
-    coverage.add(l, now);
-  });
-  const waited = Array.from({ length: 60 }, (_, s) => s).find((s) => coverage.isOver(now + s * 1000));
-  return { coverage, now, stoppedAt, waited, end: coverage.progress(now), later: (ms: number) => coverage.progress(now + ms) };
+    if (isOver(now)) stoppedAt ??= i;
+    const shot = 'look' in one ? one : { look: one, shows: undefined };
+    coverage.add(shot.look, now, i);
+    if (shot.shows !== undefined) coverage.outlined(i, shot.shows === 'gone' ? { mask: null, portrait: null } : { mask: new Uint8Array(1), portrait: portrait(shot.shows, i) });
+  };
+  shots.forEach(add);
+  const end = coverage.progress(now);
+  /** Also says what is on screen at every second until then. */
+  const wait = (seconds = 60) => {
+    for (let s = 0; s < seconds; s++) if (isOver(now + s * 1000)) return s;
+    return undefined;
+  };
+  return { coverage, now, stoppedAt, isOver, waited: wait(), end, later: (ms: number) => coverage.progress(now + ms) };
 }
 
 describe('when the scan ends by itself', () => {
-  it('ends soon after every side was filmed, whichever way round', () => {
-    expect(film(walk(0, 350)).waited).toBeLessThanOrEqual(9);
-    expect(film(walk(0, -350)).waited).toBeLessThanOrEqual(9);
+  it('ends after every side was filmed, whichever way round, with 15 seconds to show the underside', () => {
+    for (const { waited } of [film(walk(0, 350)), film(walk(0, -350))]) {
+      expect(waited).toBeGreaterThanOrEqual(13);
+      expect(waited).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it('counts that time from when the message is on screen, and never ends without it', () => {
+    const { coverage, now } = film(walk(0, 360));
+    coverage.told(undefined, now + 60_000);
+    expect(coverage.isOver(now + 120_000)).toBe(false);
+    coverage.told('It ends soon', now + 120_000);
+    expect(coverage.isOver(now + 134_000)).toBe(false);
+    expect(coverage.isOver(now + 135_000)).toBe(true);
+  });
+
+  it('gives whoever still walks after a whole round twice the time', () => {
+    const { coverage, now } = film(walk(0, 360));
+    coverage.told('It ends soon', now);
+    // To and fro where it was filmed before.
+    for (let s = 1; s <= 28; s++) {
+      expect(coverage.isOver(now + s * 1000)).toBe(false);
+      coverage.add(look(360 + (s % 2) * 20), now + s * 1000, 100 + s);
+    }
+    expect(coverage.isOver(now + 31_000)).toBe(true);
+  });
+
+  it('starts that time again when another message takes its place', () => {
+    const { coverage, now } = film(walk(0, 360));
+    coverage.told('one', now + 60_000);
+    coverage.told('other', now + 74_000);
+    expect(coverage.isOver(now + 80_000)).toBe(false);
+  });
+
+  it('does not call it enough while a side is known to be missing', () => {
+    // Nearly a quarter of the way round is missing, and nobody turned back.
+    const most = film(around(0, 280));
+    expect(most.end.say).toBe('missing');
+    expect(most.coverage.isEnough).toBe(false);
   });
 
   it('never ends halfway, however long the phone is held still or put down', () => {
@@ -42,41 +104,35 @@ describe('when the scan ends by itself', () => {
     expect(pan.waited).toBeUndefined();
   });
 
-  it('ends during a second lap at the same height, but films all of a second lap from higher up', () => {
-    expect(film([...walk(0, 360), ...walk(370, 720)]).stoppedAt).toBeLessThan(50);
-    const higher = film([...walk(0, 360), ...walk(370, 720, { down: 60 })]);
-    expect(higher.stoppedAt).toBeUndefined();
-    expect(higher.waited).toBeLessThanOrEqual(9);
+  it('ends during further laps at the same height, but films all of a second lap from higher up', () => {
+    expect(film([...walk(0, 360), ...walk(370, 1080)]).stoppedAt).toBeLessThan(90);
+    expect(film([...walk(0, 360), ...walk(370, 720, { down: 60 })]).stoppedAt).toBeUndefined();
   });
 
   it('films all the way round again after the object was laid on its side', () => {
-    const noticed = film([...walk(0, 360), ...walk(360, 720, { stand: 1 })]);
-    expect(noticed.stoppedAt).toBeUndefined();
-    // A plain object looks the same as before, but there was a hand.
-    const plain = film([...walk(0, 360), ...covered(3), ...walk(360, 720)]);
-    expect(plain.stoppedAt).toBeUndefined();
+    const laid = film([...around(0, 360), ...hand(0), ...around(0, 360, 0, { down: 36 }).map((shot) => ({ ...shot, shows: Number(shot.shows) + 1080 }))]);
+    expect(laid.stoppedAt).toBeUndefined();
+    expect(laid.end.say).toBe('again');
+    expect(laid.waited).toBeLessThanOrEqual(10);
   });
 
-  it('waits longer while a hand is on the object, counted from when the hand came', () => {
-    expect(film([...walk(0, 360), ...covered(2)]).waited).toBeGreaterThan(10);
+  it('never ends while something moves at the object', () => {
+    expect(film([...around(0, 360), ...hand(0, 40)]).stoppedAt).toBeUndefined();
   });
 
-  it('gives time to lay the object on its side, even when no hand was seen', () => {
-    const { coverage, now } = film(walk(0, 360));
-    // Holding still for 7 seconds is reading the message and reaching for the object.
-    expect(coverage.isOver(now + 7000)).toBe(false);
+  it('gives time to lay the object on its side, even when nobody saw that', () => {
+    const { coverage, now, isOver } = film(walk(0, 360));
     let at = now + 7500;
     // A plain thing looks the same as before, but whoever goes on after a break has a reason.
-    for (const l of walk(370, 720)) {
-      coverage.add(l, at += 600);
-      expect(coverage.isOver(at)).toBe(false);
-    }
-    expect(coverage.isOver(at + 7000)).toBe(true);
+    walk(370, 720).forEach((l, i) => {
+      coverage.add(l, at += 600, 100 + i);
+      expect(isOver(at)).toBe(false);
+    });
   });
 
   it('ends for a poster, which has one side', () => {
     const poster = film([...walk(0, 30, { flat: true }), ...walk(20, -30, { flat: true })]);
-    expect(poster.end.say).toBe('last-side');
+    expect(poster.end.say).toBe('reached');
     expect(poster.waited).toBeLessThanOrEqual(6);
   });
 
@@ -84,89 +140,125 @@ describe('when the scan ends by itself', () => {
     const there = [...walk(0, 60), ...walk(50, -60)];
     expect(film([...there, ...walk(-50, -20)]).waited).toBeUndefined();
     const corner = film([...there, ...walk(-50, 60), ...walk(50, 0)]);
-    expect(corner.end.say).toBe('last-side');
+    expect(corner.end.say).toBe('reached');
     expect(corner.stoppedAt).toBeUndefined();
-    expect(corner.waited).toBeLessThanOrEqual(9);
+    expect(corner.waited).toBeLessThanOrEqual(16);
   });
 
-  /** A third of a circle, then a turn that nobody could follow, and so on. */
-  const quarters = (count: number, how: Partial<Look> = { guessed: true }) =>
-    Array.from({ length: count }, (_, k) => {
-      const arc = walk(k * 45 + (k % 2 ? 110 : 0), k * 45 + (k % 2 ? 0 : 110), { stand: k });
-      return k ? [{ ...arc[0], ...how }, ...arc.slice(1)] : arc;
-    }).flat();
-
-  it('ends when the object was turned until every side was shown, however far each turn was', () => {
-    const all = film(quarters(4));
-    expect(all.stoppedAt).toBeUndefined();
-    expect(all.waited).toBeLessThanOrEqual(9);
-    expect(film(quarters(2)).waited).toBeUndefined();
+  it('counts a turn once the phone went around the object enough after it', () => {
+    const turns = (arc: number, count: number) => Array.from({ length: count }, (_, k) => [...(k ? hand(0) : []), ...around(0, arc, k * 90), ...around(arc, 0, k * 90)]).flat();
+    const all = film(turns(80, 4));
+    expect(all.coverage.isEnough).toBe(true);
+    expect(all.waited).toBeLessThanOrEqual(16);
+    // Two or three pictures from one spot after every turn: the build cannot place those.
+    const thin = film(turns(20, 12));
+    expect(thin.coverage.isEnough).toBe(false);
+    expect(thin.waited).toBeUndefined();
+    expect(thin.end.say).toBe('settle');
   });
 
-  it('needs more patience the less was shown, and says how to end it', () => {
-    const three = film(quarters(3).slice(0, 27));
+  it('counts nothing for turning it back to a side from before', () => {
+    const wiggle = Array.from({ length: 8 }, (_, k) => [...hand(0), ...around(0, 60, (k % 2) * 90), ...around(60, 0, (k % 2) * 90)]).flat();
+    expect(film(wiggle).coverage.isEnough).toBe(false);
+  });
+
+  it('does not end on a guess, however long it takes', () => {
+    const three = film([...around(0, 60), ...hand(60), ...around(60, 0, 120), ...hand(0), ...around(0, 60, 240)]);
     expect(three.coverage.isEnough).toBe(false);
-    expect(three.later(6000).say).toBe('perhaps-done');
-    expect(three.waited).toBeGreaterThan(12);
+    expect(three.waited).toBeUndefined();
   });
 
-  it('counts a hand that was on a plain object as a turn, because such a thing looks the same afterwards', () => {
-    const turns = (count: number) => [look(0), ...Array.from({ length: count }, () => [...covered(3), look(0), look(3)]).flat()];
-    expect(film(turns(7)).waited).toBeDefined();
-    expect(film(turns(3)).waited).toBeGreaterThan(12);
-    expect(film(turns(2)).waited).toBeUndefined();
-  });
-
-  it('counts a hand that was seen as a turn too, even when the guide noticed nothing', () => {
+  it('counts nothing when the outline is empty either', () => {
     const coverage = new Coverage();
-    let now = 0;
-    for (let turn = 0; turn < 6; turn++) {
-      if (turn) coverage.handSeen(true, now += 600);
-      if (turn) coverage.handSeen(false, now += 600);
-      for (const l of [look(0), look(3)]) coverage.add(l, now += 600);
-    }
-    expect(coverage.isEnough).toBe(true);
-    expect(coverage.isOver(now + 9000)).toBe(true);
-    coverage.handSeen(true, now + 3000);
-    expect(coverage.isOver(now + 10_000)).toBe(false);
-    expect(coverage.progress(now + 10_000).say).toBe('hand');
+    walk(0, 100).forEach((l, i) => {
+      coverage.add(l, i * 600, i);
+      coverage.outlined(i, { mask: new Uint8Array(1), portrait: null });
+    });
+    expect(coverage.progress(6000).say).toBe('gone');
   });
 
-  it('gives no less time to turn the object again when it only thinks that it saw every side', () => {
-    const { coverage, now } = film([look(0), ...Array.from({ length: 5 }, () => [...covered(3), look(0), look(3)]).flat()]);
-    expect(coverage.isEnough).toBe(true);
-    // In the test films, turning it takes up to 7 seconds without a hand in the picture.
-    expect(coverage.isOver(now + 8000)).toBe(false);
-    expect(coverage.isOver(now + 10_000)).toBe(true);
+  it('counts nothing while the object is not in the picture', () => {
+    const gone = film(walk(0, 360).map((l) => ({ look: l, shows: 'gone' as const })));
+    expect(gone.end.filled.filter(Boolean)).toHaveLength(0);
+    expect(gone.end.say).toBe('gone');
+    expect(gone.waited).toBeUndefined();
+  });
+});
+
+describe('a phone that stays put while the object is turned', () => {
+  const still = (shows: number, count: number, at = 360): Shot[] => Array.from({ length: count }, () => ({ look: look(at), shows }));
+
+  it('asks for pictures of every new way the object lies, though nothing moves, until there are enough', () => {
+    expect(film(still(0, 5, 0)).coverage.pace(100).every).toBe(Infinity);
+    const paused = film([...around(0, 360), ...hand(360), ...still(90, 2)]);
+    expect(paused.coverage.pace(80).every).toBeLessThanOrEqual(350);
+    // A lap showed that side, so five have to do.
+    expect(film([...around(0, 360), ...hand(360), ...still(90, 5)]).coverage.pace(80).every).toBe(Infinity);
+    const flipped = (count: number) => film([...around(0, 360), ...hand(360), ...still(1080, count)]).coverage.pace(80).every!;
+    expect(flipped(2)).toBeLessThanOrEqual(350);
+    expect(flipped(5)).toBeGreaterThan(flipped(2));
+    expect(flipped(5)).toBeLessThan(Infinity);
+    expect(flipped(9)).toBe(Infinity);
+    // The last picture still shows the hand.
+    expect(film([...around(0, 360), ...hand(360)]).coverage.pace(80).every).toBeLessThanOrEqual(350);
   });
 
-  it('counts one turn once, whether the looks tell of it first or the hand', () => {
-    for (const handFirst of [false, true]) {
-      const coverage = new Coverage();
-      let now = 0;
-      const see = (l: Look, hand: boolean) => {
-        now += 600;
-        if (handFirst) coverage.handSeen(hand, now);
-        coverage.add(l, now);
-        if (!handFirst) coverage.handSeen(hand, now + 300);
-      };
-      see(look(0), false);
-      for (let turn = 1; turn <= 4; turn++) {
-        for (const l of covered(3)) see(l, true);
-        // The outline of the last picture with the hand comes after the first clear look.
-        see(look(turn * 45, { guessed: true, stand: turn }), !handFirst);
-        for (let i = 0; i < 4; i++) see(look(turn * 45, { stand: turn }), false);
-      }
-      // Four turns of an eighth each: a little more than half was shown.
-      expect(coverage.isEnough, `hand first: ${handFirst}`).toBe(false);
-    }
+  it('leaves it to the movement when the phone goes on, because pictures from one spot more often confuse the build', () => {
+    const walker = film([...around(0, 360), ...around(375, 385, 1080)]);
+    expect(walker.coverage.pace(80).every).toBe(Infinity);
+    expect(walker.waited).toBeDefined();
+    const leaving = film([...around(0, 60), ...hand(60), ...around(60, 80, 90)]);
+    expect(leaving.coverage.pace(80).every).toBe(Infinity);
+    // A hand in front of somebody who walks.
+    expect(film([...around(0, 60), ...hand(75)]).coverage.pace(80).every).toBe(Infinity);
   });
 
-  it('never ends while the person is still going, unless they go over the same sides again and again', () => {
-    const going = film([...quarters(4), ...walk(135, 200, { stand: 3 })]);
-    expect(going.stoppedAt).toBeUndefined();
-    const onAndOn = Array.from({ length: 6 }, () => [...walk(135, 235, { stand: 3 }), ...walk(235, 135, { stand: 3 })]).flat();
-    expect(film([...quarters(4), ...onAndOn]).stoppedAt).toBeDefined();
+  it('takes fewer pictures of a hand the longer that stays', () => {
+    const { every } = film([...around(0, 90), ...hand(90, 20)]).coverage.pace(80);
+    expect(every!).toBeGreaterThan(1000);
+  });
+
+  it('neither ends nor calls it enough before the newest way it lies was filmed', () => {
+    const begun = film([...around(0, 360), ...hand(360), ...still(1080, 3)]);
+    expect(begun.end.say).toBe('hold');
+    expect(begun.waited).toBeUndefined();
+    const done = film([...around(0, 360), ...hand(360), ...still(1080, 6)]);
+    expect(done.end.say).toBe('again');
+    expect(done.waited).toBeLessThanOrEqual(10);
+  });
+
+  it('says something else while it is being turned', () => {
+    expect(film([...around(0, 360), ...hand(360)]).end.say).toBe('turning');
+  });
+
+  it('does not tell somebody who walks to hold still', () => {
+    expect(film([...around(0, 60), ...hand(60), ...around(60, 30, 90)]).end.say).not.toBe('hold');
+    // It suddenly looks different, but the phone went on meanwhile.
+    expect(film([...around(0, 60), ...around(75, 85, 120)]).end.say).not.toBe('hold');
+    expect(film([...around(0, 360), ...around(375, 385, 1080)]).end.say).toBe('again');
+  });
+
+  it('counts the pictures that the page has not got round to yet', () => {
+    const { coverage } = film([...around(0, 360), ...hand(360), ...still(1080, 2)]);
+    expect(coverage.pace(80, 2).every).toBeLessThanOrEqual(350);
+    expect(coverage.pace(80, 3).every).toBeGreaterThan(1000);
+    expect(film([...around(0, 90), ...hand(90, 3)]).coverage.pace(80, 9).every).toBeGreaterThan(1000);
+  });
+
+  it('takes what a new way needs, however few pictures are left', () => {
+    const begun = film([...around(0, 360), ...hand(360), ...still(1080, 2)]);
+    expect(begun.coverage.pace(8).sparing).toBeGreaterThan(1);
+    expect(begun.coverage.pace(8).every).toBeLessThanOrEqual(350);
+  });
+
+  it('is sparing with sides that are covered at that height', () => {
+    expect(film(walk(0, 100)).coverage.pace(100).sparing).toBe(1);
+    const twice = walk(0, 440);
+    // Not more, or a turn that nobody noticed would leave the build too few pictures of a side.
+    expect(film(twice).coverage.pace(100).sparing).toBe(2);
+    expect(film([...twice, look(450, { down: 60 })]).coverage.pace(100).sparing).toBe(1);
+    // Slowly, but for the first time.
+    expect(film(Array.from({ length: 40 }, (_, i) => look(i * 3))).coverage.pace(100).sparing).toBe(1);
   });
 });
 
@@ -175,36 +267,44 @@ describe('after somebody came back to a scan that had ended, to film more', () =
   const back = (before: Look[] = [...walk(0, 360), ...walk(370, 520)]) => {
     const coverage = new Coverage();
     coverage.expectMore();
-    before.forEach((l, i) => coverage.add(l, i * 600));
+    before.forEach((l, i) => coverage.add(l, i * 600, i));
     const now = before.length * 600;
     expect(coverage.isOver(now + 60_000)).toBe(false);
     expect(coverage.progress(now)).toMatchObject({ say: 'more', missing: [] });
     coverage.cameBack(now);
     return { coverage, now };
   };
-  const film = (coverage: Coverage, from: number, looks: Look[]) => looks.reduce((now, l) => {
-    coverage.add(l, now + 600);
+  const film = (coverage: Coverage, from: number, looks: Look[]) => looks.reduce((now, l, i) => {
+    coverage.add(l, now + 600, 1000 + i);
     return now + 600;
   }, from);
+  /** The page says at once what there is to say. */
+  const isOver = (coverage: Coverage, now: number) => {
+    const { say } = coverage.progress(now);
+    coverage.told(['reached', 'last-side', 'enough', 'again'].includes(say) ? say : undefined, now);
+    return coverage.isOver(now);
+  };
 
   it('never ends before something was shown, however long the phone is held still', () => {
     const { coverage, now } = back();
     expect(coverage.isEnough).toBe(true);
-    for (let s = 0; s < 300; s++) expect(coverage.isOver(now + s * 1000)).toBe(false);
+    for (let s = 0; s < 300; s++) expect(isOver(coverage, now + s * 1000)).toBe(false);
     expect(coverage.progress(now + 60_000).say).toBe('more');
   });
 
   it('does not end because of one more picture, nor of going to and fro in one spot', () => {
     const { coverage, now } = back();
     const later = film(coverage, now + 20_000, Array.from({ length: 12 }, () => [...walk(160, 180), ...walk(170, 170)]).flat());
-    expect(coverage.isOver(later + 60_000)).toBe(false);
+    expect(isOver(coverage, later)).toBe(false);
+    expect(isOver(coverage, later + 60_000)).toBe(false);
   });
 
   it('ends by itself once more was shown and nothing else comes, with more patience than before', () => {
     const { coverage, now } = back();
     const later = film(coverage, now + 20_000, walk(160, 320, { stand: 1 }));
-    expect(coverage.isOver(later + 10_000)).toBe(false);
-    expect(coverage.isOver(later + 16_000)).toBe(true);
+    expect(isOver(coverage, later)).toBe(false);
+    expect(isOver(coverage, later + 10_000)).toBe(false);
+    expect(isOver(coverage, later + 16_000)).toBe(true);
   });
 
   it('names what is missing when not every side was filmed before, and goes on until those were', () => {
@@ -218,16 +318,17 @@ describe('after somebody came back to a scan that had ended, to film more', () =
   it('does not speak of a hand that was there when the scan ended', () => {
     const coverage = new Coverage();
     coverage.expectMore();
-    coverage.add(look(0), 0);
-    coverage.handSeen(true, 600);
-    covered(3).forEach((l, i) => coverage.add(l, 600 + i * 600));
+    [{ look: look(0), shows: 0 as Shows }, ...hand(0)].forEach(({ look, shows }, i) => {
+      coverage.add(look, i * 600, i);
+      coverage.outlined(i, { mask: new Uint8Array(1), portrait: portrait(shows, i) });
+    });
     coverage.cameBack(3000);
     expect(coverage.progress(60_000).say).toBe('more');
   });
 
   it('still says when the object is out of the picture', () => {
     const { coverage, now } = back();
-    coverage.add(look(160, { place: { x: 0.02, y: 0.5 } }), now + 600);
+    coverage.add(look(160, { place: { x: 0.02, y: 0.5 } }), now + 600, 1000);
     expect(coverage.progress(now + 700).say).toBe('gone');
   });
 });
@@ -241,7 +342,7 @@ describe('what the page says', () => {
   });
 
   it('names no side once the object was turned nobody knows how far, or may have been', () => {
-    const turned = film([...walk(0, 110), { ...look(155), guessed: true, stand: 1 }, ...walk(150, 100, { stand: 1 })]);
+    const turned = film([...around(0, 110), ...hand(110), ...around(110, 30, 180)]);
     expect(turned.end).toMatchObject({ say: 'missing', isGuess: true, missing: [] });
     // Back over the same sides: there is no way further, or the object was turned without anybody seeing it.
     expect(film([...walk(0, 110), ...walk(100, 40)]).end).toMatchObject({ isGuess: true, missing: [] });
@@ -251,40 +352,29 @@ describe('what the page says', () => {
   });
 
   it('never asks for the back of a poster', () => {
-    const { end } = film(walk(0, 40, { flat: true }));
-    expect(end).toMatchObject({ say: 'flat', missing: [] });
+    expect(film(walk(0, 40, { flat: true })).end).toMatchObject({ say: 'flat', missing: [] });
   });
 
-  it('asks for another round once the object was laid down differently', () => {
-    expect(film([...walk(0, 360), ...covered(3), ...walk(360, 420)]).end.say).toBe('again');
-  });
-
-  it('says so when nothing new comes in', () => {
+  it('says so when nothing new comes in, but not to somebody who is turning the object', () => {
     expect(film(walk(0, 90)).later(6000).say).toBe('nothing-new');
+    expect(film([...around(0, 60), ...hand(60, 2)]).later(5500).say).toBe('turning');
   });
 
-  it('tells an object that left the picture from a hand in the way, and counts neither', () => {
-    const gone = film([look(0), look(90, { place: { x: 0.02, y: 0.5 } })]);
-    expect(gone.end.say).toBe('gone');
-    expect(gone.end.filled.filter(Boolean)).toHaveLength(1);
-    const hand = film([look(0), ...covered(2)]);
-    expect(hand.later(6000).say).toBe('hand');
-    expect(hand.end.here).toBeUndefined();
+  it('says so when something keeps covering the object', () => {
+    expect(film([...around(0, 60), ...hand(60, 20)]).end.say).toBe('covered');
   });
-});
 
-it('does not speak of a hand when outlines say that there is none', () => {
-  const coverage = new Coverage();
-  coverage.add(look(0), 0);
-  coverage.handSeen(false, 100);
-  for (const l of covered(5)) coverage.add(l, 1000);
-  expect(coverage.progress(9000).say).not.toBe('hand');
+  it('gives time after a pause before it says that nothing new comes', () => {
+    const { coverage, now } = film(walk(0, 90));
+    coverage.goOn(now + 60_000);
+    expect(coverage.progress(now + 63_000).say).toBe('missing');
+  });
 });
 
 it('spaces pictures further apart only when they run out', () => {
   const start = new Coverage();
-  expect(start.sparing(129)).toBe(1);
-  expect(start.sparing(40)).toBeGreaterThan(2);
-  expect(start.sparing(1)).toBeLessThanOrEqual(3);
-  expect(film(walk(0, 360)).coverage.sparing(40)).toBe(1);
+  expect(start.pace(129).sparing).toBe(1);
+  expect(start.pace(40).sparing).toBeGreaterThan(2);
+  expect(start.pace(1).sparing).toBeLessThanOrEqual(3);
+  expect(film(walk(0, 340)).coverage.pace(40).sparing).toBe(1);
 });

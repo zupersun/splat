@@ -9,6 +9,7 @@ import type { ObjectFeatures, Sightings } from './features';
 import { findFlat, type Flat } from './flat';
 import { Helpers } from './helpers';
 import { makeObject, type Made, type MakeStep } from './makeObject';
+import { mendCameras } from './mend';
 import { PictureWork, type WorkInput } from './pictureWork';
 import { findPositions, handsOn, straightRays, type Sight } from './positions';
 import { turnedAsFelt } from './sensor';
@@ -108,16 +109,17 @@ async function sortPictures(
     return { cameras: [], focal: 0, width, height, lens: { k1: 0, k2: 0 }, points: [], outlines, features: onObject, positions: [flat.views.map((view) => view.picture)], flat };
   }
   const solve = async (withObject: boolean, from: number, to: number): Promise<SolvedObject | null> => {
-    const solved = await solveCameras(features, withObject ? 'both' : 'room', signal, log, (share) => onProgress('placing', from + share * (to - from)), pairs);
-    if (!solved) return null;
+    const found = await solveCameras(features, withObject ? 'both' : 'room', signal, log, (share) => onProgress('placing', from + share * (to - from)), pairs);
+    if (!found) return null;
+    const solved = { ...await mendCameras(found, features, pairs, log) };
     const placed = solved.cameras.length;
     const stretches = solved.cameras.map(({ picture }) => pauses.filter((from) => from <= picture).length);
     const trusted = turnedAsFelt(solved.cameras, solved.cameras.map(({ picture }) => turns[picture]), stretches);
     if (trusted) solved.cameras = solved.cameras.filter((_, i) => trusted[i]);
     const sights = solved.cameras.flatMap((camera): Sight[] => {
-      const found = features[camera.picture];
+      const picture = features[camera.picture];
       const outline = outlines[camera.picture];
-      return found && outline ? [{ ...camera, object: found.object, room: found.room, outline, hand: hands[camera.picture] }] : [];
+      return picture && outline ? [{ ...camera, object: picture.object, room: picture.room, outline, hand: hands[camera.picture] }] : [];
     });
     const positions = findPositions(sights, solved, await compared).map((group) => group.map((i) => sights[i].picture));
     log(`placed ${placed} of ${pictures.length}${withObject ? ' with the object' : ''}, ${trusted ? solved.cameras.length : 'an unknown number'} as the motion sensor felt; the object lay still in ${positions.map((p) => `${p[0]}-${p.at(-1)} (${p.length})`).join(', ') || 'none'}`);

@@ -1,13 +1,17 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { outlinesAgree } from './check';
 import { alone } from './crew';
+import type { Side } from './fit';
+import { placeOf } from './place';
 import type { Shot, View } from './shot';
 import { lookAt, ring, shoot, trueDepths } from './testBox';
-import { chain, degreesApart, multiply, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
+import type { Turned } from './turned';
+import { chain, degreesApart, multiply, STILL, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
 
 const BOX: Vec3 = [0.5, 0.3, 0.2];
 let half = BOX;
 vi.mock('./depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => trueDepths(half, views) }));
-const { believable, makeObject, shareFilled, withoutLoosePieces } = await import('./makeObject');
+const { believable, lineUp, makeObject, shapeless, shareFilled, shapedFrom, withoutLoosePieces } = await import('./makeObject');
 
 const turned = (degrees: number): Motion => ({ R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] });
 let pictures = 0;
@@ -15,8 +19,9 @@ let pictures = 0;
 function position(cameras: Motion[], degrees = 0, wrong = 0): Shot[] {
   return cameras.map((camera, i) => shoot(half, chain(camera, turned(degrees)), camera, pictures++, { wrong: i >= 1 && i <= wrong }));
 }
-async function make(...positions: Shot[][]) {
-  const made = await makeObject(null as never, positions, [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {} });
+async function make(first: Shot[] | { turned: Turned[] }, ...others: Shot[][]) {
+  const [positions, told] = Array.isArray(first) ? [[first, ...others], {}] : [others, first];
+  const made = await makeObject(null as never, positions, [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {}, ...told });
   const { turn: R, scale, slide } = made.toFile;
   const back = undo({ R, t: [0, 0, 0] });
   // Every splat of the outer layer, in the box's own space.
@@ -38,6 +43,16 @@ it('leaves a group out, and says so, when nothing solid comes out of it', async 
   const made = await make(position(ring(24, 1.4)), position(ring(5, 1.2, 0, 300), 90, 2));
   expect(made.leftOut).toBe(5);
   expect(made.onSurface).toBeGreaterThan(0.97);
+}, 60_000);
+
+it('does not call it a left out position when a picture from in between fits nowhere', async () => {
+  half = BOX;
+  // While a hand turned the box, its outline showed something else.
+  const strays = [0, 1, 2].map((i) => ({ shot: shoot([0.15, 0.5, 0.15], ring(12, 1.4, 5, 365)[i * 3], ring(12, 1.4, 5, 365)[i * 3], pictures++) }));
+  const lines: string[] = [];
+  const made = await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {}, strays, log: (line) => lines.push(line) });
+  expect(lines.filter((line) => line.includes('fits nowhere'))).toHaveLength(3);
+  expect(made.leftOut).toBe(0);
 }, 60_000);
 
 it('closes the back of something filmed only from the front, without making up a body behind it', async () => {
@@ -112,6 +127,82 @@ it('does not believe the print when the outlines rule it out', () => {
   expect(told(undo(turned(90)))).toEqual([0, 0]);
   const [first, wrong] = told(undo(turned(60)));
   expect(wrong).not.toBe(first);
+});
+
+it('still tries what the print told when the outlines rule it out, as it may only be a little off', () => {
+  half = BOX;
+  const [a, b] = [position(ring(16, 1.4)), position(ring(12, 1.4, 5, 365), 90)];
+  const elsewhere = { bunch: 3, motion: turned(20), matching: 50 };
+  const [, doubted] = believable([a, b], [{ bunch: 0, toFirst: turned(0), pieced: false }, { bunch: 0, toFirst: undo(turned(60)), pieced: false, likely: [elsewhere] }]);
+  expect(doubted.likely).toMatchObject([elsewhere, { bunch: 0, motion: STILL }]);
+});
+
+describe('the pictures that a position is shaped from', () => {
+  const told = (bunch: number, degrees = 0) => ({ bunch, toFirst: undo(turned(degrees)), pieced: false });
+  const numbers = (shots: Shot[]) => shots.map(({ picture }) => picture);
+  half = BOX;
+  const [still, wide, alone] = [position(ring(5, 1.4, 0, 10)), position(ring(9, 1.4, 0, 90), 90), position(ring(5, 1.4, 0, 10), 40)];
+
+  it('are its own first, and when the phone hardly moved also those that its print ties it to', () => {
+    const from = shapedFrom(still, told(0), [still, wide, alone], [told(0), told(0, 90), told(1)]);
+    expect(numbers(from)).toEqual(numbers([...still, ...wide]));
+    expect(from.slice(0, 5)).toEqual(still);
+    // Laid as if the box had never been turned: its real corners are where the outlines say.
+    expect(outlinesAgree(still, from.slice(5), placeOf(from, []))).toBe(true);
+    expect(outlinesAgree(still, wide, placeOf(from, []))).toBe(false);
+  });
+
+  it('are only its own when the phone moved enough, or no print tells', () => {
+    expect(shapedFrom(wide, told(0, 90), [still, wide, alone], [told(0), told(0, 90), told(1)])).toEqual(wide);
+    expect(shapedFrom(alone, told(1), [still, wide, alone], [told(0), told(0, 90), told(1)])).toEqual(alone);
+    expect(shapedFrom(still, undefined, [still, wide, alone], undefined)).toEqual(still);
+  });
+});
+
+it('lines up without the rough shapes when those were made as the print laid the pictures', () => {
+  half = BOX;
+  const [a, b] = [position(ring(6, 1.4, 0, 12)), position(ring(6, 1.4, 0, 12), 80)];
+  const table = placeOf(a, []);
+  const none = {} as Side; // Looking at it would throw.
+  const { motions, middle } = lineUp([a, b], [none, none], [STILL, undo(turned(90))], table, true);
+  const moved = (motion: Motion) => b.map((shot) => ({ ...shot, camera: { ...shot.camera, ...chain(shot.camera, undo(motion)) } }));
+  expect(outlinesAgree(a, moved(undo(turned(90))), middle)).toBe(false);
+  expect(outlinesAgree(a, moved(motions[1]), middle)).toBe(true);
+}, 60_000);
+
+it('puts sides right that were each filmed from one spot, when their print told the turn but not quite the place', async () => {
+  half = BOX;
+  const aside = (motion: Motion): Motion => ({ ...motion, t: [0.09, 0, 0] });
+  const spots = [0, 80, 160, 250].map((degrees) => ({ shots: position(ring(6, 1.4, 0, 12), degrees), told: { bunch: 0, toFirst: undo(turned(degrees)), pieced: false } }));
+  const turns = spots.map(({ told }, i) => (i === 2 ? { ...told, toFirst: aside(told.toFirst) } : told));
+  const made = await make({ turned: turns }, ...spots.map(({ shots }) => shots));
+  expect(made.leftOut).toBe(0);
+  expect(made.onSurface).toBeGreaterThan(0.95);
+}, 180_000);
+
+describe('a position that was filmed from one spot and that no print ties to another', () => {
+  half = BOX;
+  const [around, more, spot] = [position(ring(16, 1.4)), position(ring(12, 1.4, 5, 365), 90), position(ring(5, 1.4, 0, 8), 40)];
+  const told = (bunch: number, degrees = 0) => ({ bunch, toFirst: undo(turned(degrees)), pieced: false });
+
+  it('has no shape of its own to join by', () => {
+    expect(shapeless([around, more, spot], [told(0), told(0, 90), told(1)])).toEqual([false, false, true]);
+    expect(shapeless([around, more, spot], undefined)).toEqual([false, false, true]);
+  });
+
+  it('does when its print ties it to one that was filmed all round', () => {
+    expect(shapeless([around, more, spot], [told(0), told(0, 90), told(0, 40)])).toEqual([false, false, false]);
+  });
+
+  it('is joined all the same when there is nothing better', () => {
+    expect(shapeless([spot, spot], undefined)).toEqual([false, false]);
+  });
+
+  it('is left out, and counted', async () => {
+    const made = await make(around, spot);
+    expect([made.cameras.length, made.leftOut]).toEqual([16, 5]);
+    expect(made.onSurface).toBeGreaterThan(0.97);
+  }, 90_000);
 });
 
 it('leaves out, and counts, a position that contradicts the others after joining', async () => {

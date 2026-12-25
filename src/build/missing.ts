@@ -17,7 +17,7 @@ export type Missing = 'side' | 'unfilmed' | 'back' | null;
 
 export interface Outcome {
   flat: boolean;
-  /** Pictures of positions that did not fit onto the others. */
+  /** Pictures of positions that did not fit onto the others. Single ones from in between are not counted. They are mostly of a hand that turns the object, so a side that was only shown for a moment goes missing without a word. */
   leftOut: number;
   /** No picture that was used shows a large part of the surface, which was closed with a plain colour. */
   open: boolean;

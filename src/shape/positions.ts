@@ -5,9 +5,9 @@
 import type { SolvedScan } from './cameras';
 import { spread } from './fit';
 import { lookAlikes, type Features, type LookAlike, type ObjectFeatures } from './features';
-import { cornersOf, eyeOf, middleOf, planesApart, type Eye } from './planes';
+import { cornersOf, eyeOf, middleOf, planesApart, planesBetween, type Eye } from './planes';
 import type { Outline } from './shot';
-import { chain, multiply, STILL, turn, undo, type Mat3, type Motion, type Vec3 } from './vec';
+import { chain, multiply, percentile, STILL, turn, undo, type Mat3, type Motion, type Vec3 } from './vec';
 
 export interface Sight extends Motion {
   /** Number of the picture in the scan. */
@@ -59,12 +59,22 @@ export const SMALLEST = 5;
  * Whether the object lay still can also be seen from its outlines. Whoever turns
  * it moves it a little as well. Of 100 pairs of groups from test scans, those of
  * one position had their planes at most 0.009 reaches apart, and others at least
- * 0.026. This says yes up to the first number, or for ragged outlines as much as
- * they are off within one group, up to the second.
+ * 0.026. This says yes up to the first number. With ragged outlines, as on
+ * chrome, it says yes up to so many times as much as they are off within one
+ * group, though never beyond the second number. Turned objects were off by 14
+ * times that or more, also in real scans, and chrome that nobody touched by up to 3.
  */
-const [STILL_APART, RAGGED_APART] = [0.012, 0.018];
+const [STILL_APART, RAGGED_APART, TIMES] = [0.012, 0.045, 2.5];
 /** Outlines of something round say nothing when it is turned on the spot. Its print then says at most this for each two pictures; in the pairs of one position above, at least -6. */
 const TURNED_ON_THE_SPOT = -8;
+/** An outline this many times as far off as is usual in its group contradicts it, and one this far off, in reaches, always does. */
+const [RAGGED, MOST_OFF] = [3, 0.045];
+/** Planes that an outline is judged by. */
+const ENOUGH = 8;
+/** With fewer matches, the share that agrees says nothing. */
+const FEW_MATCHES = 4;
+/** Never less, so that many matches that all disagree still tell that something round was turned. */
+const LEAST_TRUST = 0.35;
 /** Pictures of a group whose outlines are compared. */
 const OUTLINES = 14;
 
@@ -116,30 +126,54 @@ export function stillGroups(sights: Sight[], { focal, width, height, lens }: See
     const counted = countAgreeing(sights[j], sights[i], alike('room', j, i), roomRays[j], roomRays[i], focal);
     return evidence(counted, rightShare(degreesBetween(sights[i], sights[j])), WRONG_SHARE) > ROOM_DISAGREES;
   };
+  const near = sights.flatMap((_, i) => {
+    let first = true;
+    return Array.from({ length: Math.min(i, LOOK_BACK) }, (__, n) => i - 1 - n).filter((j) => !hand[i] && !hand[j]).map((j) => {
+      const degrees = degreesBetween(sights[i], sights[j]);
+      const roomDoubts = i - j <= ROOM_LOOK_BACK && !roomAgrees(i, j);
+      const nearest = first && !roomDoubts;
+      if (nearest) first = false;
+      return { i, j, nearest, degrees, roomDoubts, counted: countAgreeing(sights[j], sights[i], alike('object', j, i), rays[j], rays[i], focal) };
+    });
+  });
+  const trust = trustIn(near.filter(({ nearest }) => nearest));
   /** How strongly two pictures show the same position, by their numbers. Below zero: another one. */
   const says = sights.map(() => new Map<number, number>());
-  for (let i = 0; i < sights.length; i++) {
-    let nearest = true;
-    for (let j = i - 1; j >= Math.max(0, i - LOOK_BACK); j--) {
-      if (hand[i] || hand[j]) continue;
-      if (i - j <= ROOM_LOOK_BACK && !roomAgrees(i, j)) {
-        says[i].set(j, -LOUDEST);
-        says[j].set(i, -LOUDEST);
-        continue;
-      }
-      const counted = countAgreeing(sights[j], sights[i], alike('object', j, i), rays[j], rays[i], focal);
-      const all = evidence(counted, stillShare(degreesBetween(sights[i], sights[j])), TURNED_SHARE);
-      let value = Math.max(-LOUDEST, Math.min(LOUDEST, all));
-      const between = hand.slice(j + 1, i);
-      if (between.includes(true)) value += HAND;
+  for (const { i, j, nearest, degrees, roomDoubts, counted } of near) {
+    let value = -LOUDEST;
+    if (!roomDoubts) {
+      value = Math.max(-LOUDEST, Math.min(LOUDEST, evidence(counted, Math.max(TURNED_SHARE, trust * stillShare(degrees)), TURNED_SHARE)));
+      if (hand.slice(j + 1, i).includes(true)) value += HAND;
       else if (nearest && i - j <= ROOM_LOOK_BACK) value += NO_HAND;
-      nearest = false;
-      says[i].set(j, value);
-      says[j].set(i, value);
     }
+    says[i].set(j, value);
+    says[j].set(i, value);
   }
-  // Join whatever is most surely the same, until only contradictions are left.
-  const groups = sights.map((_, i) => [i]).filter(([i]) => !hand[i]);
+  const eyes = sights.map((sight): Eye => {
+    const { cutOff, ...corners } = cornersOf(sight.outline, width);
+    return eyeOf(sight, STILL, { rays: straightRays(corners, focal, width, height, lens), cutOff });
+  });
+  const groups = gather(sights.flatMap((_, i) => (hand[i] ? [] : [i])), says).flatMap((group) => sortedByOutlines(group, eyes, says));
+  return joinByOutlines(groups, eyes, (a, b) => {
+    const said = a.flatMap((i) => b.flatMap((j) => says[i].get(j) ?? []));
+    return said.reduce((sum, value) => sum + value, 0) < TURNED_ON_THE_SPOT * said.length;
+  }).sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * How far the spots on this object can be trusted, from 0 to 1. Reflections in
+ * chrome and glass slide over it although it lies still. Whoever turns an
+ * object does that a few times, so most pictures and the one before them show
+ * it lying the same, and what their spots do is what this object's spots do.
+ */
+function trustIn(neighbours: { degrees: number; counted: Agreeing }[]): number {
+  const shares = neighbours.flatMap(({ degrees, counted: { matches, agreeing } }) => (matches >= FEW_MATCHES ? [agreeing / matches / stillShare(degrees)] : []));
+  return shares.length < SMALLEST ? 1 : Math.max(LEAST_TRUST, Math.min(1, percentile(shares, 0.5)));
+}
+
+/** Joins whatever is most surely the same, until only contradictions are left. */
+function gather(pictures: number[], says: Map<number, number>[]): number[][] {
+  const groups = pictures.map((i) => [i]);
   for (;;) {
     let best = { value: 0, a: -1, b: -1 };
     for (let a = 0; a < groups.length; a++) {
@@ -149,14 +183,40 @@ export function stillGroups(sights: Sight[], { focal, width, height, lens }: See
         if (value > best.value) best = { value, a, b };
       }
     }
-    if (best.a < 0) break;
+    if (best.a < 0) return groups;
     groups[best.a] = [...groups[best.a], ...groups[best.b]].sort((p, q) => p - q);
     groups.splice(best.b, 1);
   }
-  return joinByOutlines(groups, sights, { focal, width, height, lens }, (a, b) => {
-    const said = a.flatMap((i) => b.flatMap((j) => says[i].get(j) ?? []));
-    return said.reduce((sum, value) => sum + value, 0) < TURNED_ON_THE_SPOT * said.length;
-  }).sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Takes out the pictures whose outline contradicts the rest of the group, and
+ * gathers those again by themselves. Someone who turns an object over and
+ * films the other side for a moment leaves too few spots to tell. In 32 test
+ * scans the outline of such a picture was off by 0.01 to 0.33 reaches from the
+ * others, mostly by more than 0.05, and those of one position by up to 0.005.
+ * Real outlines are off by 0.004 to 0.015.
+ */
+function sortedByOutlines(group: number[], eyes: Eye[], says: Map<number, number>[]): number[][] {
+  const { fitting, contradicted } = byOutlines(group, eyes);
+  if (!contradicted.length) return [group];
+  return [fitting, ...gather(contradicted, says).flatMap((part) => sortedByOutlines(part, eyes, says))];
+}
+
+function byOutlines(group: number[], eyes: Eye[]): { fitting: number[]; contradicted: number[] } {
+  const own = group.map((i) => eyes[i]);
+  const off = planesBetween(own, middleOf(own));
+  let left = group.map((_, k) => k);
+  for (;;) {
+    const each = left.map((k) => {
+      const all = left.flatMap((other) => off[k][other]);
+      return all.length < ENOUGH ? 0 : percentile(all, 0.5);
+    });
+    const worst = each.indexOf(Math.max(...each));
+    if (left.length < SMALLEST || each[worst] < Math.min(MOST_OFF, Math.max(STILL_APART, RAGGED * percentile(each, 0.5)))) break;
+    left = left.filter((_, n) => n !== worst);
+  }
+  return { fitting: left.map((k) => group[k]), contradicted: group.filter((_, k) => !left.includes(k)) };
 }
 
 /**
@@ -164,12 +224,8 @@ export function stillGroups(sights: Sight[], { focal, width, height, lens }: See
  * is right, and pictures of one position end up in several groups. In a film
  * around a cube that was never touched that was one picture in six.
  */
-function joinByOutlines(groups: number[][], sights: Sight[], { focal, width, height, lens }: Seen, turned: (a: number[], b: number[]) => boolean): number[][] {
+function joinByOutlines(groups: number[][], eyes: Eye[], turned: (a: number[], b: number[]) => boolean): number[][] {
   if (groups.length < 2) return groups;
-  const eyes = sights.map((sight): Eye => {
-    const { cutOff, ...corners } = cornersOf(sight.outline, width);
-    return eyeOf(sight, STILL, { rays: straightRays(corners, focal, width, height, lens), cutOff });
-  });
   const some = (group: number[]) => spread(group.length, OUTLINES).map((i) => eyes[group[i]]);
   const within = (group: number[]) => {
     const own = some(group);
@@ -179,7 +235,7 @@ function joinByOutlines(groups: number[][], sights: Sight[], { focal, width, hei
     if (Math.max(a.length, b.length) < SMALLEST) return Infinity;
     const [p, q] = [some(a), some(b)];
     const off = planesApart(p, q, middleOf([...p, ...q])) ?? Infinity;
-    return off < Math.max(STILL_APART, Math.min(RAGGED_APART, Math.max(within(a), within(b)))) && !turned(a, b) ? off : Infinity;
+    return off < Math.max(STILL_APART, Math.min(RAGGED_APART, TIMES * Math.max(within(a), within(b)))) && !turned(a, b) ? off : Infinity;
   };
   const pairs = groups.flatMap((a, i) => groups.slice(i + 1).map((b) => ({ a, b, off: apart(a, b) })));
   for (;;) {

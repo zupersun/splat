@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Features } from './features';
 import { comparePictures, findPositions, type Sight } from './positions';
 import type { Outline } from './shot';
-import { add, dice, move, multiply, turn, turnAround, type Mat3, type Motion, type Vec3 } from './vec';
+import { add, dice, move, multiply, scale, turn, turnAround, type Mat3, type Motion, type Vec3 } from './vec';
 
 const LENS = { focal: 800, width: 540, height: 960, lens: { k1: 0, k2: 0 } };
 const random = dice(3);
@@ -111,6 +111,33 @@ describe('findPositions', () => {
     const poor = [4, 5, 6, 7, 8];
     const scan = numbers(0, 16).map((i) => ({ ...sight(i), ...(poor.includes(i) && { object: hardlyMatching(i, OBJECT) }) }));
     expect(findPositions(scan, LENS)).toEqual([numbers(0, 16)]);
+  });
+
+  it('leaves out the few pictures of an object that was quickly turned over', () => {
+    const over = turned(OBJECT, turnAround([1, 0, 0], 1.6));
+    const scan = numbers(0, 18).map((i) => ({ ...sight(i, i < 14 ? OBJECT : over), object: seen(cameraAt(i * 6), i < 14 ? OBJECT : []) }));
+    expect(findPositions(scan, LENS)).toEqual([numbers(0, 14)]);
+  });
+
+  it('keeps chrome together, on which most spots are reflections that slide', () => {
+    const sliding = (i: number) => seen(cameraAt(i * 6), OBJECT.map((spot, k) => (k % 4 < 1 ? spot : { ...spot, at: around(0.3) })));
+    const scan = numbers(0, 16).map((i) => ({ ...sight(i), object: sliding(i), outline: outlineOf(cameraAt(i * 6)) }));
+    expect(findPositions(scan, LENS)).toEqual([numbers(0, 16)]);
+  });
+
+  /** Nothing on the object matches, and its outlines are drawn a little wrong, now larger, now smaller. */
+  const ragged = (i: number, list: Spot[], by = 0.004) => outlineOf(cameraAt(i * 6), list.map((spot) => ({ ...spot, at: scale(spot.at, 1 + by * [3, -4, 2, -1, 4, -3][i % 6]) })));
+  const bare = (i: number, list: Spot[], by?: number): Sight => ({ ...sight(i), object: seen(cameraAt(i * 6), []), outline: ragged(i, list, by) });
+
+  it('keeps a still object with ragged outlines together after pictures with a hand', () => {
+    const scan = numbers(0, 20).map((i) => ({ ...bare(i, OBJECT, 0.008), hand: i === 9 || i === 10 }));
+    expect(findPositions(scan, LENS)).toEqual([numbers(0, 20).filter((i) => i !== 9 && i !== 10)]);
+  });
+
+  it('keeps the positions of a turned object with ragged outlines apart', () => {
+    const other = turned(OBJECT, turnAround([0, 1, 0], 1.4));
+    const scan = numbers(0, 20).map((i) => ({ ...bare(i, i < 10 ? OBJECT : other, 0.008), hand: i === 9 || i === 10 }));
+    expect(findPositions(scan, LENS)).toEqual([numbers(0, 9), numbers(11, 20)]);
   });
 
   it('does not take a ball that was turned on the spot for a still one', () => {

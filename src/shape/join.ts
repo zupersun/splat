@@ -21,11 +21,25 @@ export interface Part {
   maps: DepthMap[];
   /** What the print on the object told, if anything. */
   turned?: Turned;
+  /** It was filmed from about one spot, so its shape was made with pictures of others too, laid as the print told. */
+  borrowed?: boolean;
 }
 
 /** How the object was turned between two positions, taking the second to the first, when its print told. */
 export function toldByPrint({ turned: a }: Pick<Part, 'turned'>, { turned: b }: Pick<Part, 'turned'>): Motion | null {
   return a && b && a.bunch === b.bunch ? chain(undo(a.toFirst), b.toFirst) : null;
+}
+
+/** Ways to take the second position to the first that the print makes likely, though it could not be sure. */
+export function hintedByPrint({ turned: a }: Pick<Part, 'turned'>, { turned: b }: Pick<Part, 'turned'>): Agreement[] {
+  if (!a || !b) return [];
+  const ways = [
+    ...(b.likely ?? []).filter(({ bunch }) => bunch === a.bunch),
+    ...(a.likely ?? []).filter(({ bunch }) => bunch === b.bunch).map((way) => ({ ...way, motion: undo(way.motion) })),
+  ];
+  const hints = ways.map(({ motion, matching }) => ({ ...chain(undo(a.toFirst), chain(motion, b.toFirst)), matches: matching, printed: true })).sort((p, q) => q.matches - p.matches);
+  // Both bunches know it, and they may have been compared more than once on the way.
+  return hints.filter((hint, n) => !hints.slice(0, n).some((other) => degreesApart(other.R, hint.R) < SAME_TURN)).slice(0, FITS);
 }
 
 export interface Joined {
@@ -62,6 +76,16 @@ const [FITS, ARRANGEMENTS, FINALISTS] = [6, 50, 6];
 const ALIKE = 60;
 /** Likewise what it costs when all colours clash. Right joins of 19 test scans had 0 to 17% of them, wrong ones of anything colourful 18% or more. */
 const CLASHING = 100;
+/** Likewise what a way gains that the print makes likely, in its price. */
+const PRINTED = 12;
+/**
+ * The least price of two positions of which nothing shows in both, and the share
+ * that must show in both for this to end. Thin shells fit perfectly when they
+ * hide from each other, because then nothing can contradict them. A mug turned
+ * in six steps was folded onto itself that way. Right ones that share little
+ * often had 10 to 20, and right neighbours always shared more than this.
+ */
+const [UNSEEN, SHARED] = [20, 0.06];
 /** Below the first number of degrees, matching patterns count for nothing; above the second, in full. */
 const MOVED = [10, 30];
 /** Motions within this many degrees are the same one. */
@@ -103,9 +127,16 @@ interface Fit {
   alike: number;
 }
 
-interface Finalist {
-  motions: Motion[];
+/** Lower is better for both. */
+interface Weight {
+  /** What the pictures say against it, less what surely matches. Tells whether it is any good. */
   misfit: number;
+  /** Likewise, but having nothing to compare counts against it, and a hint from the print for it. That is no proof, and only tells which of several ways to believe. */
+  price: number;
+}
+
+interface Finalist extends Weight {
+  motions: Motion[];
 }
 
 interface Pair {
@@ -146,27 +177,25 @@ export async function joinParts(parts: Part[], beat: (share: number) => void | P
       const matches = matchLandmarks(landmarks[i], landmarks[k]).filter(
         (m) => length(subtract(subtract(m.a, a.centre), subtract(m.b, b.centre))) > a.reach * STAYED,
       );
-      const found = agreements(matches, a.reach, FITS);
+      const found = [...hintedByPrint(parts[i], parts[k]), ...agreements(matches, a.reach, FITS)];
       pairs.push({ i, k, agreements: found, fits: await findFits(crew, coarse[i], coarse[k], [ofCoarse, ofMiddling, ofFine].map((of) => [of[i], of[k]]), found) });
       await beat(0.3 + (0.4 * pairs.length) / many);
     }
   }
 
   const score = (sides: Side[], motions: (Motion | null)[], { rough = false, of = pairs } = {}) => {
-    let sum = 0;
-    let count = 0;
+    const weights: Weight[] = [];
     for (const { i, k, agreements: found, fits } of of) {
       const [a, b] = [motions[i], motions[k]];
       if (!a || !b) continue;
       const r = chain(undo(a), b);
       // Patterns only match when very close, so while the motions are still rough the nearest fit speaks for them.
       const alike = rough ? Math.max(0, ...fits.filter((fit) => same(fit.motion, r, sides[k])).map((fit) => fit.alike)) : undefined;
-      sum += pairScore(sides[i], sides[k], r, found, alike);
-      count++;
+      weights.push(weighPair(sides[i], sides[k], r, found, alike));
     }
-    return count ? sum / count : 0;
+    return meanOf(weights);
   };
-  let finalists: Finalist[] = (await arrange(parts.length, pairs, coarse, (motions) => score(coarse, motions, { rough: true }), () => beat(0.7))).map((motions) => ({ motions, misfit: Infinity }));
+  let finalists: Finalist[] = (await arrange(parts.length, pairs, coarse, (motions) => score(coarse, motions, { rough: true }).price, () => beat(0.7))).map((motions) => ({ motions, misfit: Infinity, price: Infinity }));
   // Rounds of fewer finalists, each compared more closely.
   let second: Finalist | undefined;
   let all: Finalist[] | undefined;
@@ -177,38 +206,48 @@ export async function joinParts(parts: Part[], beat: (share: number) => void | P
   ]) {
     finalists = finalists.slice(0, keep);
     const settled = await crew.all(finalists.map(({ motions }) => ({ kind: 'settle', sides, start: motions, tries, spread, worth: BY_PATTERN }) as const));
-    finalists = settled.map((motions) => ({ motions, misfit: score(fine, motions) }));
+    finalists = settled.map((motions) => ({ motions, ...score(fine, motions) }));
     await beat(progress);
-    finalists.sort((p, q) => p.misfit - q.misfit);
+    finalists.sort((p, q) => p.price - q.price);
     all ??= finalists;
-    if (finalists.length === 2 && finalists[1].misfit - finalists[0].misfit < CLOSE_CALL) second = finalists[1];
+    if (finalists.length === 2 && finalists[1].price - finalists[0].price < CLOSE_CALL) second = finalists[1];
   }
   const [{ motions, misfit }] = finalists;
   const unlike = (a: Motion[], b: Motion[]) => a.some((m, k) => degreesApart(m.R, b[k].R) > RIVAL_TURN);
   const rival = second && unlike(second.motions, motions) ? second.motions : undefined;
   const others: Motion[][] = [];
   for (const { motions: way } of all ?? []) if ([motions, ...others].every((other) => unlike(way, other))) others.push(way);
-  const strain = parts.map((part, i) => (parts.length > 2 ? score(fine, motions, { of: pairs.filter((p) => p.i === i || p.k === i) }) : -part.shots.length)).map((v) => (Number.isNaN(v) ? Infinity : v));
+  const strain = parts.map((part, i) => (parts.length > 2 ? score(fine, motions, { of: pairs.filter((p) => p.i === i || p.k === i) }).price : -part.shots.length)).map((v) => (Number.isNaN(v) ? Infinity : v));
   return { motions, misfit, rival, others, worst: strain.indexOf(Math.max(...strain)) };
 }
 
-/** The best way, or else the only one of the others that is any good. With none, or with two to guess from, it stays the best. */
-export function fallBack<W>(best: W, others: (() => W)[], isGood: (way: W) => boolean): W {
+/**
+ * The best way, or, when it contradicts itself, whichever has the lowest price
+ * now. They were ranked before they were lined up. A carton whose back looks
+ * like its front had -16 folded and 61 once lined up, and 13 the right way.
+ * That another way does not contradict itself is no reason to take it: in the
+ * right one of a mug a position stuck out by a hair, in a wrong one none did.
+ */
+export function fallBack<W>(best: W, others: (() => W)[], isGood: (way: W) => boolean, priceOf: (way: W) => number): W {
   if (isGood(best)) return best;
-  const good = others.map((next) => next()).filter(isGood);
-  return good.length === 1 ? good[0] : best;
+  const [first, ...rest] = [best, ...others.map((next) => next())].map((way) => ({ way, price: priceOf(way) }));
+  return rest.reduce((least, next) => (next.price < least.price ? next : least), first).way;
 }
 
-/** How badly positions fit that are lined up exactly. Lower is better. */
-export function misfitOf(sides: Side[], motions: Motion[]): number {
-  let [sum, count] = [0, 0];
+/** How badly positions fit that are lined up exactly. */
+export function weightOf(sides: Side[], motions: Motion[]): Weight {
+  const weights: Weight[] = [];
   for (let i = 0; i < sides.length; i++) {
     for (let k = i + 1; k < sides.length; k++) {
-      sum += pairScore(sides[i], sides[k], chain(undo(motions[i]), motions[k]), []);
-      count++;
+      weights.push(weighPair(sides[i], sides[k], chain(undo(motions[i]), motions[k]), []));
     }
   }
-  return count ? sum / count : 0;
+  return meanOf(weights);
+}
+
+function meanOf(weights: Weight[]): Weight {
+  const mean = (kind: keyof Weight) => weights.reduce((sum, weight) => sum + weight[kind], 0) / Math.max(1, weights.length);
+  return { misfit: mean('misfit'), price: mean('price') };
 }
 
 /** Clearly different ways in which b may fit onto a, from trying every turn and from matching landmarks. */
@@ -237,7 +276,7 @@ async function findFits(crew: Crew, a: Side, b: Side, [coarse, middling, fine]: 
     upright.push(...(await improveAll(slid)));
   }
   const judgeEach = (motions: Motion[]) => crew.all(motions.map((motion) => ({ kind: 'judge', a: fine[0], b: fine[1], motion }) as const));
-  const ranked = async (tries: Try[]) => (await judgeEach(tries.map((t) => t.motion))).map((verdict, i) => ({ motion: tries[i].motion, misfit: weigh(verdict, tries[i].motion, found) }));
+  const ranked = async (tries: Try[]) => (await judgeEach(tries.map((t) => t.motion))).map((verdict, i) => ({ motion: tries[i].motion, ...weigh(verdict, tries[i].motion, found) }));
   const standing = await ranked(upright);
   let tipped: Try[] = [];
   // A cube fits its own outline on any side, so a good shape alone does not prove that it was only turned.
@@ -260,27 +299,30 @@ async function findFits(crew: Crew, a: Side, b: Side, [coarse, middling, fine]: 
 
 type Try = { motion: Motion; misfit: number };
 
-function clearlyDifferent(tries: Try[]): Motion[] {
+function clearlyDifferent(tries: (Weight & { motion: Motion })[]): Motion[] {
   const out: Motion[] = [];
-  for (const { motion } of tries.sort((p, q) => p.misfit - q.misfit)) {
+  for (const { motion } of tries.sort((p, q) => p.price - q.price)) {
     if (out.length < FITS && !out.some((m) => degreesApart(m.R, motion.R) < SAME_TURN + 1)) out.push(motion);
   }
   return out;
 }
 
 /** `known` takes the place of what the patterns say now. */
-function pairScore(a: Side, b: Side, r: Motion, found: Agreement[], known?: number): number {
+function weighPair(a: Side, b: Side, r: Motion, found: Agreement[], known?: number): Weight {
   const verdict = judge(a, b, r);
   return weigh({ ...verdict, alike: known ?? verdict.alike }, r, found);
 }
 
-/** Lower is better. Shape cannot tell a cube's four turns apart, or a teapot from one upside down; colours, patterns and landmarks can. */
-function weigh({ shape, clash, alike }: Verdict, r: Motion, found: Agreement[]): number {
-  const matches = Math.max(0, ...found.filter((m) => degreesApart(m.R, r.R) < 12).map((m) => m.matches));
+/** Shape cannot tell a cube's four turns apart, or a teapot from one upside down; colours, patterns and landmarks can. */
+export function weigh({ shape, clash, alike, shown }: Verdict, r: Motion, found: Agreement[]): Weight {
+  const near = found.filter((m) => degreesApart(m.R, r.R) < 12);
+  const matches = Math.max(0, ...near.filter(({ printed }) => !printed).map((m) => m.matches));
   // Reflections stay with the room. On a shiny object they match best when it is not turned at all, which proves nothing.
   const [from, to] = MOVED;
   const turned = Math.max(0, Math.min(1, (degreesApart(r.R, STILL.R) - from) / (to - from)));
-  return shape * 1000 + clash * CLASHING - alike * turned * ALIKE - Math.log2(1 + matches / 10);
+  const misfit = shape * 1000 + clash * CLASHING - alike * turned * ALIKE - Math.log2(1 + matches / 10);
+  const unseen = Math.max(0, UNSEEN * (1 - shown / SHARED) - shape * 1000);
+  return { misfit, price: misfit + unseen - (near.some(({ printed }) => printed) ? PRINTED : 0) };
 }
 
 const same = (a: Motion, b: Motion, { centre, reach }: Side) => degreesApart(a.R, b.R) < SAME_TURN && length(subtract(move(a, centre), move(b, centre))) < reach * 0.2;

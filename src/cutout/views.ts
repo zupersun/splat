@@ -80,6 +80,20 @@ export function cutOff(mask: Uint8Array, view: View, { width, height }: PictureS
 /** Outlines end up to this many pixels before the rim of their view. */
 const SHY = 2;
 
+/** How much of the picture's edge the object lies on, in pixels of the outline. There it goes on outside the picture. */
+export function onPictureEdge(mask: Uint8Array, view: View, { width, height }: PictureSize): number {
+  const cell = (at: number, from: number) => Math.floor(((at - from) / view.size) * GRID);
+  const [left, right] = [cell(0.5, view.x), cell(width - 0.5, view.x)];
+  const [top, bottom] = [cell(0.5, view.y), cell(height - 0.5, view.y)];
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < GRID && y < GRID && mask[y * GRID + x] >= INSIDE;
+  const near = [...Array(SHY + 1).keys()];
+  let count = 0;
+  for (let i = 0; i < GRID; i++) {
+    for (const reached of [(d: number) => on(left + d, i), (d: number) => on(right - d, i), (d: number) => on(i, top + d), (d: number) => on(i, bottom - d)]) if (near.some(reached)) count++;
+  }
+  return count;
+}
+
 /** The same for something as thin as a straw, of which only a pixel or two may touch the rim. `box` is around the outline. */
 export function reachesRim({ left, top, right, bottom }: Box, view: View, { width, height }: PictureSize): boolean {
   const near = SHY / GRID;

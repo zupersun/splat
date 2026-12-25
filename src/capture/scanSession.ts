@@ -3,7 +3,6 @@ import { BUILD_VERSION, outlinesOf } from '../build/version';
 import type { Tap } from '../cutout/cutOutObject';
 import { LiveOutlines } from '../cutout/liveOutlines';
 import type { Outline, Outliner } from '../cutout/outliner';
-import { HandWatch } from '../cutout/hands';
 import { inView } from '../inView';
 import { keepAwake } from '../keepAwake';
 import { phoneLog } from '../phoneLog';
@@ -86,8 +85,8 @@ export class ScanSession {
   /** The object may have moved since the pictures before this one, so they are not lit up. */
   private litFrom = 0;
   private readonly coverage = new Coverage();
-  /** Earlier pictures that the guide has not seen again yet, and what surrounds the object in them. */
-  private readonly again: { time: number; around?: Outline['around'] }[] = [];
+  /** When the earlier pictures that the guide has not seen again yet were taken. */
+  private readonly again: number[] = [];
   /** Where the object was in the last picture that was looked at. */
   private place: { x: number; y: number } | undefined;
   private lastProgress = -Infinity;
@@ -99,13 +98,15 @@ export class ScanSession {
   private seenLast: ImageData | undefined;
   /** Where the object of the last outline is now. */
   private spot: Spot | undefined;
-  private readonly hands = new HandWatch();
   private doubts = new Doubts();
   private doubt: Doubt | null = null;
   /** How the phone was held, for every picture. */
   private turns: (Quaternion | undefined)[] = [];
   /** Which pictures came first after a pause. */
   private pauses: number[] = [];
+  private focuses: number[] = [];
+  /** So many of the pictures have been looked at. */
+  private understood = 0;
   /** When the last picture was taken, and how many there were when the scan last seemed over. */
   private keptAt = 0;
   private perhapsAll = 0;
@@ -162,11 +163,12 @@ export class ScanSession {
       this.live?.options.solving?.sightings(index, sightings);
       return store.saveSightings(id, index, sightings);
     };
-    this.ahead = new LookAhead({ saveSightings }, (look) => {
+    this.ahead = new LookAhead({ saveSightings }, (look, picture) => {
+      this.understood = picture + 1;
       const earlier = this.again.shift();
-      if (earlier) return this.addAgain(look, earlier);
+      if (earlier !== undefined) return this.addAgain(look, picture, earlier);
       this.place = look.place;
-      this.coverage.add(look, this.clock());
+      this.coverage.add(look, this.clock(), picture, this.focuses[picture]);
     });
     this.watch(stream);
     document.addEventListener('visibilitychange', this.checkCamera);
@@ -255,7 +257,7 @@ export class ScanSession {
       if (this.ended) return;
       // The guide has to see all of them again. Meanwhile filming goes on.
       this.coverage.expectMore();
-      this.again.push(...frames.map(({ time }, i) => ({ time, around: outlines[i]?.around })));
+      this.again.push(...frames.map(({ time }) => time));
       frames.forEach(({ image, turn, afterPause }, i) => {
         const middle = outlines[i] && middleOf(outlines[i]);
         if (middle) this.ahead.outlined({ picture: i, ...middle });
@@ -265,13 +267,9 @@ export class ScanSession {
   }
 
   /** What an earlier picture shows, at the time when it was taken: which turns belong together depends on that. */
-  private addAgain(look: Look, { time, around }: { time: number; around?: Outline['around'] }): void {
-    const then = this.startedAt + time;
-    if (around !== undefined) this.coverage.handSeen(this.hands.add(around), then);
-    this.coverage.add(look, then);
-    if (this.again.length) return;
-    if (!this.live) this.coverage.noMoreHands();
-    this.coverage.cameBack(this.clock());
+  private addAgain(look: Look, picture: number, time: number): void {
+    this.coverage.add(look, this.startedAt + time, picture, this.focuses[picture]);
+    if (!this.again.length) this.coverage.cameBack(this.clock());
   }
 
   private film(outliner: Outliner | undefined, prepare: () => Promise<void>): Promise<void> {
@@ -291,10 +289,12 @@ export class ScanSession {
     this.frameCount = this.earlier = this.litFrom = frames.length;
     this.turns = frames.map(({ turn }) => turn);
     this.pauses = pausesIn(frames);
+    this.focuses = frames.map(({ focus }) => focus);
     this.saves = [];
     this.afterPause = true;
     const sightings = await this.store.sightings(this.scanId!);
     const outlines = tap ? await this.store.outlines(this.scanId!, outlinesOf(tap)) : [];
+    outlines.forEach((outline, i) => outline && this.coverage.outlined(i, outline));
     if (tap) {
       this.outline(tap, { pictures: frames.map(({ image }) => image), outlines });
       sightings.forEach((found, i) => found && this.live?.options.solving?.sightings(i, found));
@@ -374,11 +374,12 @@ export class ScanSession {
       onOutline: (picture, outline) => {
         // No space left, most likely. The pictures matter more, and the build has these already or makes them again.
         this.store.saveOutline(scanId, picture, outlinesOf(tap), outline).catch(() => {});
-        if (this.ended || picture < this.litFrom) return;
+        if (this.ended) return;
+        this.coverage.outlined(picture, outline);
+        if (picture < this.litFrom) return;
         this.outlined = picture;
         const middle = middleOf(outline);
         if (middle) this.ahead.outlined({ picture, ...middle });
-        this.coverage.handSeen(this.hands.add(outline.around), this.clock());
         const doubt = this.doubts.add(outline);
         this.tellDoubt(this.isLate ? null : doubt);
         const small = this.waiting.get(picture);
@@ -394,7 +395,6 @@ export class ScanSession {
         this.spot = undefined;
         this.handlers.onDrift(null);
         this.tellDoubt(null);
-        this.coverage.noMoreHands();
       },
       solving: new SolveAhead(),
     }, before);
@@ -404,6 +404,17 @@ export class ScanSession {
   /** What the last outline showed may no longer be so. */
   private get isLate(): boolean {
     return this.frameCount - 1 - this.outlined >= MOST_WAITING;
+  }
+
+  /** What the newest pictures show is not known yet, and it may change everything. One is nearly always being looked at while the phone moves. */
+  private get isBehind(): boolean {
+    const waits = this.live?.isRunning && this.outlined > 0;
+    return this.ahead.behind > 1 || (!!waits && this.outlined < this.frameCount - 2);
+  }
+
+  /** What the person reads from now on, if it says that the scan ends. It never does without having said so. */
+  reads(lastWords: string | undefined): void {
+    this.coverage.told(lastWords, this.clock());
   }
 
   private tellDoubt(doubt: Doubt | null): void {
@@ -444,7 +455,7 @@ export class ScanSession {
     this.seenLast = pixels;
     this.follow();
     const turn = this.motion.latest;
-    const { isBestSoFar, keep } = this.picker.add(stats, now, turn, this.coverage.sparing(MAX_FRAMES - this.frameCount), this.place);
+    const { isBestSoFar, keep } = this.picker.add(stats, now, turn, this.coverage.pace(MAX_FRAMES - this.frameCount, this.frameCount - this.understood), this.place);
     if (isBestSoFar) {
       held.drawImage(video, 0, 0, camera.width, camera.height);
       this.heldFocus = stats.focus;
@@ -455,8 +466,7 @@ export class ScanSession {
     this.updateHint(stats, now);
     this.lastAnalysis = now;
     if (keep) this.keepHeldFrame();
-    // One picture is nearly always being looked at while the phone moves.
-    if (this.frameCount >= MIN_FRAMES && this.ahead.behind <= 1 && this.coverage.isOver(now)) void this.end('full');
+    if (this.frameCount >= MIN_FRAMES && !this.isBehind && this.coverage.isOver(now)) void this.end('full');
     this.solveIfOver(now);
     if (now - this.lastProgress >= PROGRESS_INTERVAL_MS) {
       this.lastProgress = now;
@@ -482,6 +492,7 @@ export class ScanSession {
     const index = this.frameCount++;
     this.turns[index] = this.heldTurn;
     if (this.afterPause) this.pauses.push(index);
+    this.focuses[index] = this.heldFocus;
     this.keptAt = this.clock();
     if (this.live && this.heldSmall) this.waiting.set(index, this.heldSmall);
     this.waiting.delete(index - MOST_WAITING);

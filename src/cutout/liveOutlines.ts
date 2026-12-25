@@ -61,6 +61,11 @@ export class LiveOutlines {
     });
   }
 
+  /** More outlines may come. */
+  get isRunning(): boolean {
+    return !this.stopped;
+  }
+
   /** They may come in any order. */
   add(index: number, picture: Blob): void {
     if (this.stopped) return;

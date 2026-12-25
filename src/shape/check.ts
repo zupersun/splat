@@ -3,6 +3,7 @@
 // is looked whether it is any good, once everything is lined up exactly.
 
 import { judge, spread, type Middle, type Side } from './fit';
+import { weigh } from './join';
 import { eyeOf, hullOf, planesApart } from './planes';
 import type { Shot } from './shot';
 import { chain, STILL, undo, type Motion } from './vec';
@@ -18,8 +19,10 @@ const PICTURES = 14;
 const [APART, RAGGED] = [0.02, 1.5];
 /** Before they are lined up exactly, a few degrees off is no reason to doubt what the print told. */
 const ROUGHLY = 0.05;
-/** One position may stick out of the outlines and depths of another by this much, in reaches. */
-const STICKS_OUT = 0.022;
+/** One position may stick out of the outlines and depths of another by this much, in reaches. Two that share little of a mug had up to 0.025 when right, and wrong ones that the outlines allowed 0.029 and more. */
+const STICKS_OUT = 0.027;
+/** Shape, colour and pattern together (see join.ts). Of 588 right pairs in 34 scans none had more than 22. */
+const AT_ODDS = 30;
 
 const eyesOf = (shots: Shot[]) => spread(shots.length, PICTURES).map((i) => eyeOf(shots[i].camera, STILL, hullOf(shots[i])));
 
@@ -36,13 +39,23 @@ export const outlinesAllAgree = (positions: Shot[][], middle: Middle) => positio
 /**
  * Number of the position that contradicts most of the others, counted in
  * pictures, or -1 when all go together. `positions` have their cameras as if the
- * object had never moved, and `motions` say the same for `sides`.
+ * object had never moved, and `motions` say the same for `sides`. For those of one
+ * bunch their print told how they lie, which is a better proof than their colours.
+ * Those that are `borrowed` have a shape made from each other's pictures (see
+ * shapedFrom), so it cannot prove anything either, and only the outlines are left.
  */
-export function oddOneOut(positions: Shot[][], sides: Side[], motions: Motion[], middle: Middle): number {
+export function oddOneOut(positions: Shot[][], sides: Side[], motions: Motion[], middle: Middle, bunches?: number[], borrowed?: boolean[]): number {
+  const fit = (i: number, k: number) => {
+    const together = bunches && bunches[i] === bunches[k];
+    if (together && (borrowed?.[i] || borrowed?.[k])) return true;
+    const motion = chain(undo(motions[i]), motions[k]);
+    const verdict = judge(sides[i], sides[k], motion);
+    return verdict.shape < STICKS_OUT && (together || weigh(verdict, motion, []).misfit < AT_ODDS);
+  };
   const against = positions.map(() => 0);
   for (let i = 0; i < positions.length; i++) {
     for (let k = i + 1; k < positions.length; k++) {
-      if (outlinesAgree(positions[i], positions[k], middle) && judge(sides[i], sides[k], chain(undo(motions[i]), motions[k])).shape < STICKS_OUT) continue;
+      if (outlinesAgree(positions[i], positions[k], middle) && fit(i, k)) continue;
       against[i] += positions[k].length;
       against[k] += positions[i].length;
     }

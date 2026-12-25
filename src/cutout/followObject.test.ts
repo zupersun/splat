@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Prompt } from './findObject';
-import { Follower, type Eyes, type Seen, type Start } from './followObject';
+import { Follower, REMEMBERS, type Eyes, type Seen, type Start } from './followObject';
 import { boxAround, GRID } from './masks';
 import { boxIn, paste, regionOf, type PictureSize, type Region, type View } from './views';
 
@@ -70,6 +70,23 @@ it('looks again with a wider view when the object jumped to the edge', async () 
   expect(share(seen[4])).toBeCloseTo(1, 1);
 });
 
+it('moves the view when the object jumped so far that every view cuts it', async () => {
+  const { seen } = await run([at(500, 1000), at(500, 1000), at(500, 1000), at(500, 1560), at(500, 1560)]);
+  expect(share(seen[3])).toBeCloseTo(1, 1);
+});
+
+it('does not take an object for an arm because it came closer and jumped at once', async () => {
+  const { seen } = await run([at(500, 1000), at(500, 1000), at(500, 1000), at(450, 1560, 460)]);
+  expect(share(seen[3], 460)).toBeCloseTo(1, 1);
+});
+
+it('believes that the object is suddenly much closer when the model says so twice', async () => {
+  const places = [at(500, 1000), at(500, 1000), at(500, 1000), at(500, 1300, 500), at(500, 1300, 500)];
+  const { seen, calls } = await run(places);
+  expect(share(seen[3], 500)).toBeCloseTo(1, 1);
+  expect(calls.slice(calls.indexOf('follow 3'), calls.indexOf('follow 4'))).toContain('start 2');
+});
+
 it('finds the object again after it left the picture', async () => {
   const { seen } = await run([at(500, 1000), at(500, 1000), at(500, 1000), null, null, at(300, 1500)]);
   expect(seen.map((s) => s !== null)).toEqual([true, true, true, false, false, true]);
@@ -100,9 +117,9 @@ it('outlines the tapped picture even when it is the only one, and always first',
 });
 
 /** Outlines a hand as well in picture 4, unless it was shown a good picture right before. */
-function grabbed(second: 'sees the object' | 'agrees') {
-  const { eyes, calls } = world([at(500, 1000), at(500, 1000), at(500, 1000), at(500, 1000), at(500, 1000, 450), at(500, 1000)]);
-  const { eyes: without } = world(Array.from({ length: 6 }, () => at(500, 1000)));
+function grabbed(second: 'sees the object' | 'agrees', count = 6) {
+  const { eyes, calls } = world(Array.from({ length: count }, (_, i) => at(500, 1000, i === 4 ? 450 : 300)));
+  const { eyes: without } = world(Array.from({ length: count }, () => at(500, 1000)));
   let fresh = false;
   const wrapped: Eyes = {
     start: (...args) => { fresh = true; return eyes.start(...args); },
@@ -136,6 +153,19 @@ it('gives no outline when an arm came along, and goes on from the last good pict
   expect(seen[4]).toBeNull();
   expect(share(seen[5])).toBeCloseTo(1, 1);
   expect(calls).toContain('start 3');
+});
+
+it('takes an arm for an arm when it reaches in from the edge of the picture', async () => {
+  const arm: Region = { left: 0, top: 850, right: 700, bottom: 1150 };
+  const { seen } = await run([at(700, 1000), at(700, 1000), at(700, 1000), { ...arm, left: 0, right: 850 }, at(700, 1000)]);
+  expect(seen[3]).toBeNull();
+  expect(share(seen[4])).toBeCloseTo(1, 1);
+});
+
+it('knows an object that slid out of one side and comes back in at another', async () => {
+  const places = [at(500, 1000), at(500, 1000), at(500, 1000), { left: 0, top: 900, right: 200, bottom: 1200 }, { left: 690, top: 1250, right: 1080, bottom: 1550 }];
+  const { seen } = await run(places);
+  expect(seen[4]).not.toBeNull();
 });
 
 it('does not switch to some small thing while the object is out of the picture', async () => {
@@ -313,4 +343,57 @@ it('remembers as many pictures of an object with thin parts, although it looks t
   await follower.begin();
   for (let i = 1; i < 22; i++) await follower.next(i);
   expect(new Set(follower.needs).size).toBeGreaterThanOrEqual(17);
+});
+
+it('goes back to the tapped picture after it had to show the model another one', async () => {
+  // The handle of a mug is behind it in picture 3, and a hand in picture 4 makes the model start again from there.
+  const { eyes, calls } = grabbed('sees the object', 7);
+  const { eyes: grip } = world(Array.from({ length: 7 }, () => ({ left: 640, top: 950, right: 700, bottom: 1080 })));
+  let knows = true;
+  const add = async (seen: Promise<Seen>, index: number, view: View): Promise<Seen> => {
+    const [one, two] = [await seen, await grip.follow(index, view)];
+    return knows && index !== 3 ? { ...one, mask: one.mask.map((v, i) => Math.max(v, two.mask[i])) } : one;
+  };
+  const mug: Eyes = {
+    start: (index, view, asked) => { knows = index !== 3; return add(eyes.start(index, view, asked), index, view); },
+    follow: (index, view) => add(eyes.follow(index, view), index, view),
+  };
+  const seen: (Seen | null)[] = [];
+  await followObject(mug, 7, picture, start, (index, result) => { seen[index] = result; });
+  expect(shows(seen[6]!, 680, 1000)).toBe(true);
+  // Picture 5 needs no help, so the hand is gone. `grabbed` does not write down the look right after a start.
+  expect(calls.slice(calls.lastIndexOf('start 3') + 1, calls.indexOf('follow 6') + 1).slice(-5)).toEqual(['follow 5', 'start 2', 'follow 4', 'follow 5', 'follow 6']);
+});
+
+/** A model that knows the object only from views within 60 degrees of one that it was shown or remembers. Pictures are 8 degrees apart, and in those with a hand it needs help. */
+function turning(count: number, hands: number[]) {
+  const { eyes } = world(Array.from({ length: count }, () => at(500, 1000)));
+  const looks = Array.from({ length: count }, () => 0);
+  let [memory, helped, now] = [[] as number[], false, 0];
+  const nothing = (view: View): Seen => ({ mask: new Uint8Array(GRID * GRID), view, confidence: 0.1, visible: false });
+  const model: Eyes = {
+    start: (index, view, asked) => { looks[now]++; [memory, helped] = [[index], true]; return eyes.start(index, view, asked); },
+    follow: async (index, view) => {
+      looks[now]++;
+      const known = memory.some((other) => Math.abs(other - index) * 8 <= 60) && (!hands.includes(index) || helped || index < now);
+      helped = false;
+      if (!known) return nothing(view);
+      memory = [memory[0], ...[...memory.slice(1), index].slice(-REMEMBERS)];
+      return eyes.follow(index, view);
+    },
+  };
+  return { model, looks, at: (index: number) => { now = index; } };
+}
+
+it('needs no more help after a hand, although the object shows another side than in the tapped picture', async () => {
+  const { model, looks, at: picked } = turning(40, [12, 13, 14]);
+  const follower = new Follower(model, picture, { ...start, picture: 0 });
+  await follower.begin();
+  for (let i = 1; i < 40; i++) {
+    picked(i);
+    expect(await follower.next(i)).not.toBeNull();
+  }
+  // Once for all three pictures with the hand it is reminded, when the first one without is done.
+  expect(looks.slice(15, 18)).toEqual([1, 17, 1]);
+  expect(looks.slice(17)).toEqual(looks.slice(17).map(() => 1));
 });

@@ -1,0 +1,50 @@
+// What to do when the camera solver placed too few pictures. It builds on two
+// pictures that it starts from. In a scan that hangs together by a few pictures,
+// that choice and its random numbers decide how many of the others find their
+// place: from 8 to 23 of 31 in one film, with the same lens. Splat.js takes such
+// a scan for one with an unusual lens instead, and tries six.
+
+/** What Splat.js found out, as far as this needs it. */
+export interface Outcome {
+  /** One for every picture that was placed. */
+  cams: ArrayLike<unknown>;
+  points: ArrayLike<unknown>;
+  medErr: number;
+}
+
+/**
+ * Lens as a share of the picture's longer side, and which of the most promising pairs to start from. The lenses are
+ * those that phones film with: some crop the picture to steady it, which makes it longer. The last one is for
+ * whoever has zoomed in.
+ */
+export const TRIES = [
+  { lens: 0.96, start: 0 },
+  { lens: 0.88, start: 1 },
+  { lens: 0.8, start: 2 },
+  { lens: 0.69, start: 1 },
+  { lens: 1.25, start: 0 },
+];
+/** This share of the pictures is enough. Splat.js asks the same of the first solve. */
+const ENOUGH = 0.6;
+
+/** `run` solves the scan, quickly or thoroughly. `first` is what there is already. Gives whichever placed the most pictures. */
+export async function startAgain<T extends Outcome>(
+  run: (lens: number, start: number, thorough: boolean) => Promise<T | null>,
+  first: T | null,
+  pictures: number,
+  log: (line: string) => void = () => {},
+): Promise<T | null> {
+  const placed = (found: T | null) => found?.cams.length ?? 0;
+  let best: { found: T; lens: number; start: number } | undefined;
+  for (const { lens, start } of TRIES) {
+    const found = await run(lens, start, false);
+    log(`  started again from pair ${start} with a lens of ${lens}: ${placed(found)} of ${pictures}`);
+    if (!found) continue;
+    const more = placed(found) - placed(best?.found ?? null);
+    if (more > 0 || (more === 0 && found.medErr < best!.found.medErr)) best = { found, lens, start };
+    if (placed(best!.found) >= pictures * ENOUGH) break;
+  }
+  if (!best || placed(best.found) <= placed(first)) return first;
+  const final = await run(best.lens, best.start, true);
+  return placed(final) > placed(first) ? final : first;
+}

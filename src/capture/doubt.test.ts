@@ -26,7 +26,9 @@ it('says when the outline suddenly takes something along or loses a part, and th
 
 it('says when the object is gone, and when it keeps reaching past the picture', () => {
   expect(last([20, 20, 0, 0, 0])).toBe('lost');
-  expect(last([20, [20, 0], [20, 0], [20, 0], [20, 0]])).toBe('cut');
+  expect(last([40, [40, 0], [40, 0], [40, 0], [40, 0]])).toBe('cut');
+  // All of a small one would fit in, so nobody has to step back.
+  expect(last([20, [20, 0], [20, 0], [20, 0], [20, 0]])).toBe('aside');
   expect(last([20, 20, 20, 20, [20, 0], [20, 0]])).toBeNull();
   // An arm was in the outline, and then no longer.
   expect(last([[40, 0], [40, 0], [40, 0], [40, 0], 20, 20, 20])).toBeNull();

@@ -43,6 +43,16 @@ export interface Gathered {
   from(i: number): Vec3;
   /** Points on the object that two pictures both show. */
   shared(i: number, j: number): number;
+  /** Ways in which it may well go with others, though the print alone cannot be sure. */
+  likely: Likely[];
+}
+export interface Likely {
+  /** Number of the other in the list. */
+  other: number;
+  /** Takes places on the object as they were in the first group here to where they are in the first group of the other. */
+  motion: Motion;
+  /** Features that agree. */
+  matching: number;
 }
 export interface PlacedGroup {
   views: number[];
@@ -110,6 +120,8 @@ interface Way {
   unknown: number;
   /** Places on the object where the print is surely the same, over all pictures. */
   agree: number;
+  /** Likewise where it is surely different. */
+  differ: number;
 }
 
 /**
@@ -215,7 +227,28 @@ export function gatherByPrint(pictures: Pictures, groups: number[][], start: Cam
     if (!late.length) break;
     merge(late[0].base, late.filter(({ base }) => base === late[0].base));
   }
-  return several().map((bunch) => {
+  const left = several();
+  const likely = left.map((): Likely[] => []);
+  left.forEach((a, i) => left.slice(i + 1).forEach((b) => (a.points.length < b.points.length ? exactWays(b, a) : exactWays(a, b))));
+  /** Which of those that are left a bunch became part of, and how it lies there. */
+  const homeOf = ({ placed }: Bunch) => {
+    const [first] = placed.keys();
+    const at = left.findIndex((bunch) => bunch.placed.has(first));
+    return at < 0 || !left[at].inRoom ? null : { at, toIt: left[at].placed.get(first)! };
+  };
+  // Every pair that was compared on the way counts. Two positions may match clearly, but no longer once one of them is part of more.
+  for (const [base, others] of knownExact) {
+    for (const [one, ways] of others) {
+      const [a, b] = one.cameras.size > 1 ? [homeOf(base), homeOf(one)] : [];
+      if (!a || !b || a.at === b.at) continue;
+      for (const { motion: way, matching } of ways.filter(isLikely)) {
+        const motion = chain(undo(b.toIt), chain(way, a.toIt));
+        likely[a.at].push({ other: b.at, motion, matching });
+        likely[b.at].push({ other: a.at, motion: undo(motion), matching });
+      }
+    }
+  }
+  return left.map((bunch, at) => {
     const seenBy = new Map<number, Set<number>>();
     bunch.points.forEach(({ seen }, p) => { for (const { view } of seen) seenBy.set(view, (seenBy.get(view) ?? new Set()).add(p)); });
     const middle = middleOf(bunch.points);
@@ -223,6 +256,7 @@ export function gatherByPrint(pictures: Pictures, groups: number[][], start: Cam
       from: (i) => normalize(subtract(positionOf(bunch.cameras.get(i)!), middle)),
       groups: [...bunch.placed].map(([views, motion]) => ({ views, motion, loose: loosenessOf(pictures, bunch, views, motion) })),
       inRoom: bunch.inRoom,
+      likely: likely[at],
       shared: (i, j) => [...(seenBy.get(i) ?? [])].filter((p) => seenBy.get(j)?.has(p)).length,
     };
   });
@@ -315,6 +349,17 @@ export function sureWay(ways: Way[], least = LIKELY): Way | null {
   if (first.score < least) return null;
   return second && first.score - second.score < CLEARLY ? null : first;
 }
+
+/**
+ * What a way must score, in how many places it must agree, and how many may
+ * contradict it for each of those, to be worth a closer look. With more
+ * pictures more places contradict even a right way, by glare or a bend, so a
+ * fixed number cannot tell. In 30 test scans 164 such ways were right and 12
+ * wrong, all of a cube or a plain teapot. It is no proof: folding a real juice
+ * box, with nearly the same print on its front and back, had 9 against 62.
+ */
+const [WORTH_A_LOOK, SEVERAL, CONTRADICTED] = [2, 12, 0.35];
+export const isLikely = ({ score, agree, differ }: Pick<Way, 'score' | 'agree' | 'differ'>) => score >= WORTH_A_LOOK && agree >= SEVERAL && differ <= agree * CONTRADICTED;
 
 /** The way in which a single picture goes with one of several bunches, when it agrees far less with the others. */
 export function clearlyBest(ways: Way[]): Way | null {
@@ -624,7 +669,7 @@ function scoreOf(pictures: Pictures, base: Bunch, one: Bunch, motion: Motion): O
   const surely = [...places.values()].map(together);
   const [agree, differ] = [count(surely, 1, SURELY), count(surely, -1, SURELY)];
   const fits = differ <= STRAY;
-  return { score: sum / Math.max(1, compared), fits, right, wrong, unknown, agree };
+  return { score: sum / Math.max(1, compared), fits, right, wrong, unknown, agree, differ };
 }
 
 /**

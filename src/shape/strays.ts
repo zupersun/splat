@@ -95,8 +95,9 @@ export interface Stray {
   room?: Motion;
 }
 
-/** How badly a picture may fit, and how much better than in any other way. In test scans and a real one, all that passed were at most 3 degrees off. */
-const [FITS, SURELY] = [0.75, 0.04];
+/** How badly a picture may fit, and how much better than in any other way. In computer-made scans and a real one, the right ones had at most 0.57 and at least 0.07. Three with 0.57 to 0.70, and 0.06 to 0.08, were 32 to 147 degrees off. */
+const [FITS, SURELY] = [0.6, 0.065];
+export const isSure = ({ misfit, lead }: Pick<Laid, 'misfit' | 'lead'>): boolean => misfit < FITS && lead > SURELY;
 /** With a start from another picture, it may fit this much worse than that one. */
 const WORSE = 0.12;
 
@@ -118,7 +119,7 @@ export function layAll(known: Known, strays: Stray[]): (Laid | null)[] {
     found[i] = near(i, i - 1);
     if (found[i]) return;
     const laid = lay(view);
-    if (laid && laid.misfit < FITS && laid.lead > SURELY) found[i] = laid;
+    if (laid && isSure(laid)) found[i] = laid;
   });
   for (let i = strays.length - 2; i >= 0; i--) found[i] ??= near(i, i + 1);
   return found;

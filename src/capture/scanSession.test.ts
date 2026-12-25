@@ -5,6 +5,7 @@ import { FakeDocument } from '../build/fakeDocument';
 import { FakeOutliner } from '../cutout/fakeOutliner';
 import { ScanGone, ScanStore } from '../store/scanStore';
 import { OtherShape } from './camera';
+import type { Coverage } from './coverage';
 import { ScanSession } from './scanSession';
 import type { Look } from './sides';
 
@@ -43,12 +44,11 @@ class FakeWorker {
   static asked: { aim: { afterPause?: boolean; tap?: unknown } }[] = [];
   static side = 0;
   static step = 10;
-  /** What more there is to say about the earlier pictures. */
-  static lookOf: (picture: number) => Partial<Look> = () => ({});
   terminate() {}
   postMessage(job: { aim: object }) {
     FakeWorker.asked.push(job);
-    const look: Look = { side: (FakeWorker.side += FakeWorker.step), down: 30, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 }, ...FakeWorker.lookOf((job.aim as { picture?: number } | undefined)?.picture ?? 0) };
+    const side = (FakeWorker.side += FakeWorker.step);
+    const look: Look = { side, heading: side, zero: 0, stayed: true, down: 30, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 } };
     queueMicrotask(() => this.onmessage?.({ data: { sightings: { n: 1 }, look } }));
   }
 }
@@ -72,7 +72,6 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory();
   heading = FakeWorker.side = 0;
   FakeWorker.step = 10;
-  FakeWorker.lookOf = () => ({});
   [streams, said, doubts, listeners, FakeWorker.asked] = [[], [], [], new Map(), []];
   page = new FakeDocument();
   const context = (canvas: object) => ({
@@ -173,7 +172,13 @@ it('does not end by itself right after a pause, however long that was', async ()
   await session.resume();
   await film(8);
   expect(said).toEqual([expect.stringMatching(/^paused/)]);
-  await film(28);
+  await film(30);
+  // Nobody was told that it ends.
+  expect(said).toHaveLength(1);
+  session.reads('It ends soon');
+  await film(40);
+  expect(said).toHaveLength(1);
+  await film(15);
   expect(said.at(-1)).toMatch(/^ended full/);
 });
 
@@ -243,6 +248,7 @@ it('goes on with a scan from storage, after the phone threw the page away', asyn
 const filmAllAndMore = async (outliner?: FakeOutliner) => {
   await begin(outliner);
   await film(37);
+  session.reads('It ends soon');
   await hold(20);
   expect(said).toEqual([expect.stringMatching(/^ended full/)]);
   const [{ id }] = await store.scans();
@@ -266,6 +272,7 @@ it('does not end by itself when somebody films more for a scan that had ended, u
   expect(said).toEqual([]);
   FakeWorker.step = 10;
   await film(16);
+  session.reads('It ends soon');
   await hold(12);
   expect(said).toEqual([]);
   await hold(6);
@@ -302,24 +309,22 @@ it('shows the guide the earlier pictures with the landmarks and outlines that we
   expect(outliner.calls.findIndex((call) => call === `next ${before}`)).toBeGreaterThan(outliner.calls.findIndex((call) => /^go on after/.test(call)));
 });
 
-it('counts turns from before as often as they were made, though the pictures come all at once', async () => {
+it('tells the guide when the earlier pictures were taken, though they come all at once', async () => {
   await begin();
   const [{ id }] = await store.scans();
   await film(1);
   session.finish();
   await settle();
-  // Four times a hand and then another side, three seconds apart.
-  const outlines = new FakeOutliner();
-  const tap = { picture: 0, x: 0.5, y: 0.5, at: 1, object: FakeOutliner.pick(0).object };
-  await store.saveProgress(id, { tap });
   for (let i = 0; i < 25; i++) await store.addFrame(id, i, { image: new Blob(['picture']), time: i * 1000, focus: 1 });
-  FakeWorker.step = 0;
-  FakeWorker.lookOf = (i) => (i && i % 5 === 0 ? { guessed: true, stand: i / 5 } : {});
   session = await start(camera);
-  await session.goOn(id, outlines.real);
+  const { coverage } = session as unknown as { coverage: Coverage };
+  const add = vi.spyOn(coverage, 'add');
+  await session.goOn(id);
   await settle();
-  const { coverage } = session as unknown as { coverage: { mayEnd: boolean } };
-  expect(coverage.mayEnd).toBe(true);
+  const times = add.mock.calls.map(([, now]) => now);
+  expect(times.map((time) => time - times[0])).toEqual(times.map((_, i) => i * 1000));
+  expect(times).toHaveLength(25);
+  expect(add.mock.calls.map(([, , picture]) => picture)).toEqual(times.map((_, i) => i));
 });
 
 it('saves a picture again when the phone dropped it', async () => {

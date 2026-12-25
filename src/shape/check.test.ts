@@ -25,6 +25,7 @@ function position(count: number, from: number, wrong = 0) {
   return { shots: moved, side: sideOf(points, paint(points, views, grid.cell), maps, place, 900, 10), motion, place };
 }
 const odd = (...all: ReturnType<typeof position>[]) => oddOneOut(all.map((p) => p.shots), all.map((p) => p.side), all.map((p) => p.motion), all[0].place);
+const oddWith = (bunches: number[], ...all: ReturnType<typeof position>[]) => oddOneOut(all.map((p) => p.shots), all.map((p) => p.side), all.map((p) => p.motion), all[0].place, bunches);
 
 it('finds the position that was joined the wrong way', () => {
   expect(odd(position(10, 0), position(12, 15, 60), position(10, 30))).toBe(1);
@@ -41,4 +42,23 @@ it('sees from outlines alone that something is a few degrees off, but not that i
   expect(outlinesAgree(a.shots, right.shots, a.place)).toBe(true);
   expect(outlinesAgree(a.shots, off.shots, a.place)).toBe(false);
   expect(outlinesAgree(a.shots, back.shots, a.place)).toBe(true);
+}, 30_000);
+
+it('sees by the colours that a position is back to front, unless the print told so', () => {
+  const [large, back] = [position(14, 0), position(10, 15, 180)];
+  expect(odd(large, back)).toBe(1);
+  expect(odd(back, large)).toBe(0);
+  expect(oddWith([0, 0], large, back)).toBe(-1);
+  // Two small ones that agree do not outvote a large one.
+  expect(odd(position(24, 0), position(6, 15, 180), position(6, 30, 180))).not.toBe(0);
+}, 30_000);
+
+it('asks only the outlines about two that got their shapes from the same pictures, as the print laid them', () => {
+  const [a, b, off] = [position(12, 0), position(12, 15), position(12, 15, 20)];
+  // Whatever was wrong with how they were laid is in the shapes as well.
+  const swollen = { ...b.side, at: b.side.at.map((v) => v * 1.3) };
+  const borrowed = (second: typeof b, side = second.side) => oddOneOut([a.shots, second.shots], [a.side, side], [a.motion, second.motion], a.place, [0, 0], [true, true]);
+  expect(oddOneOut([a.shots, b.shots], [a.side, swollen], [a.motion, b.motion], a.place, [0, 0])).not.toBe(-1);
+  expect(borrowed(b, swollen)).toBe(-1);
+  expect(borrowed(off)).not.toBe(-1);
 }, 30_000);

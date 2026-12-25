@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 330" role="img" aria-labelledby="t d">
+  <title id="t">Two halves that hide from each other seem to fit perfectly</title>
+  <desc id="d">A mug seen from above, measured in two parts. On the left the parts overlap, so their small differences can be measured and cost points. On the right one part is turned to where the two share nothing, so nothing is measured and the cost is zero.</desc>
+  <style>
+    .card{fill:#ffffff;stroke:#d8dade}.ink{fill:#191919}.soft{fill:#5c5f66}.line{stroke:#5c5f66;fill:none}.faint{stroke:#c4c7cc;fill:none}
+    .a{fill:#257de0}.b{fill:#f47230}.al{stroke:#257de0;fill:none}.bl{stroke:#f47230;fill:none}.at{fill:#257de0;fill-opacity:.16}.bt{fill:#f47230;fill-opacity:.18}.panel{fill:#f4f5f7}.solid{fill:#dfe2e7;stroke:#5c5f66}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-size:15px}.h{font-size:17px;font-weight:600}.m{text-anchor:middle}.e{text-anchor:end}.s{font-size:14px}
+    @media (prefers-color-scheme:dark){.card{fill:#191919;stroke:#3a3d42}.ink{fill:#efefef}.soft{fill:#b0b3b8}.line{stroke:#b0b3b8}.faint{stroke:#4c5057}.a{fill:#338ced}.b{fill:#e76624}.al{stroke:#338ced}.bl{stroke:#e76624}.at{fill:#338ced;fill-opacity:.24}.bt{fill:#e76624;fill-opacity:.26}.panel{fill:#232529}.solid{fill:#33363c;stroke:#b0b3b8}}
+  </style>
+
+  <rect class="card" x=".5" y=".5" width="799" height="329" rx="10"/><path class="faint" d="M400 20V300"/>
+  <text class="ink h m" x="200" y="36">Right: the two parts overlap</text><text class="ink h m" x="600" y="36">Wrong: they face away from each other</text>
+  <circle class="faint" cx="200" cy="146" r="66" stroke-width="1.5" stroke-dasharray="4 5"/><circle class="faint" cx="600" cy="146" r="66" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <path class="al" stroke-width="6" stroke-linecap="round" d="M187 75A72 72 0 0 0 175 214"/><path class="bl" stroke-width="6" stroke-linecap="round" d="M256 125A60 60 0 0 0 141 136"/>
+  <path class="al" stroke-width="6" stroke-linecap="round" d="M589 81A66 66 0 0 0 577 208"/><path class="bl" stroke-width="6" stroke-linecap="round" d="M617 210A66 66 0 0 0 617 82"/>
+  <text class="ink m" x="200" y="252">Compared where both show the mug</text><text class="soft m" x="200" y="274">Small differences cost 10 to 20 points</text>
+  <text class="ink m" x="600" y="252">Nothing shows in both, so nothing is compared</text><text class="soft m" x="600" y="274">Cost before: about 0. Now: 20</text>
+  <text class="soft s m" x="400" y="314">A mug from above. Each arc is the part of its wall that was filmed in one resting position.</text>
+</svg>

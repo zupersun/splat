@@ -19,6 +19,8 @@ export interface Match {
 /** A motion that many matches agree on: it takes places in position b to position a. */
 export interface Agreement extends Motion {
   matches: number;
+  /** Found by comparing the print all over the object, and not only in a few spots. */
+  printed?: boolean;
 }
 
 /** Matches agree on a motion when it takes one this close to the other, in reaches. */

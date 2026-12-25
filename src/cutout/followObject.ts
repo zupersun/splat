@@ -6,7 +6,7 @@
 import { withoutThin } from '../shape/body';
 import { thinIn, type Prompt } from './findObject';
 import { areaOf, boxAround, deepestPoint, GRID, INSIDE, spreadPoints, tidy } from './masks';
-import { cutFrom, cutOff, longSide, moved, regionOf, viewAround, type PictureSize, type Region, type View } from './views';
+import { cutFrom, cutOff, longSide, moved, onPictureEdge, regionOf, viewAround, type PictureSize, type Region, type View } from './views';
 
 export interface Seen {
   mask: Uint8Array;
@@ -46,6 +46,14 @@ const SMALLER = 0.8;
 /** An outline this much larger or smaller than the last one is of something else. In the scans tried, neighbours stayed under 2. While it is out of sight it can change more: that much again for every picture. */
 const JUMP = 2.5;
 
+/** The view is moved this often at most. An arm goes on however far it moves. */
+const MOVES = 2;
+
+/** Except when it seems that much larger, and the model says the same after it was shown the last good picture again. Then the phone came closer. */
+const [LEAP, AGREES] = [5, 0.9];
+/** More pixels than this on the edge of the picture, and it may be an arm that comes in from there. */
+const TOUCHES = 2;
+
 /** For a second, closer look at an object with thin parts. */
 const CLOSE = 1.35;
 /** It counts when it shows about as much of the object, or more, because the first look missed a part. */
@@ -77,9 +85,15 @@ export class Follower {
   /** For how many pictures it has been out of sight. */
   private lost = 0;
   private size = 0;
+  /** It lay on the edge of the picture, so there is more of it than was seen. */
+  private atEdge = false;
   /** What the model has in mind: what it was shown last, and what it has looked at since. */
   private shown: Start;
   private looks: Look[] = [];
+  /** The last looks that showed the object well, also from before it was shown something else. */
+  private trail: Look[] = [];
+  /** How often it was shown a picture. */
+  private shows = 0;
   private interrupted = false;
   /** Whether thin parts were seen so far. A hand may have hidden the handle in the tapped picture, or it was behind the mug. */
   thin: boolean;
@@ -102,6 +116,7 @@ export class Follower {
     const first = await this.show(this.start);
     this.last = regionIn(first) ?? this.last;
     this.size = sizeOf(first);
+    this.atEdge = this.onEdge(first);
     return first;
   }
 
@@ -118,12 +133,14 @@ export class Follower {
       this.last = regionIn(see(viewAround(this.last, Math.max(picture.width, picture.height), picture))) ?? this.last;
       const seen = see(this.near());
       this.size = sizeOf(seen);
+      this.atEdge = this.onEdge(seen);
       this.looks.push({ index, view: seen.view });
       const close = this.closer(seen);
       if (close) this.looks.push({ index, view: close });
       this.remember(index, seen);
     }
     this.lost = lost;
+    this.trail = this.looks;
     this.interrupt();
   }
 
@@ -134,13 +151,25 @@ export class Follower {
 
   /** Numbers of the pictures that it may want to see again. */
   get needs(): number[] {
-    return [this.start.picture, this.goodIndex, this.shown.picture, ...this.looks.map(({ index }) => index)];
+    return [this.start.picture, this.goodIndex, this.shown.picture, ...[...this.trail, ...this.looks].map(({ index }) => index)];
   }
 
   /** Null when the object is not in the picture, or not clearly. */
   async next(index: number): Promise<Seen | null> {
-    const { picture, size, lost } = this;
     if (this.interrupted) await this.remind();
+    const { shows } = this;
+    const seen = await this.outline(index);
+    if (this.goodIndex === index) this.trail = this.latest([...this.trail, ...this.looks.filter((look) => look.index === index)]);
+    // Another picture was only a help while a hand was in the way. A mug's handle may be hidden in it, and with that in mind instead of the tapped one, the model left the handle out from then on.
+    if (seen && this.shown !== this.start && shows === this.shows) {
+      [this.shown, this.looks] = [this.start, this.trail];
+      this.interrupt();
+    }
+    return seen;
+  }
+
+  private async outline(index: number): Promise<Seen | null> {
+    const { picture, size, lost } = this;
     const jump = JUMP * (1 + lost);
     const usable = (seen: Seen) => clear(seen) && (!lost || seen.confidence >= BACK) && (!size || (sizeOf(seen) < size * jump && sizeOf(seen) > size / jump));
     const better = (a: Seen, b: Seen) => {
@@ -149,29 +178,37 @@ export class Follower {
       if (offA !== offB) return offA ? b : a;
       return b.confidence > a.confidence ? b : a;
     };
-    let seen = await this.look(index, this.near());
+    const first = await this.look(index, this.near());
+    let seen = await this.recentred(index, first);
     if (!usable(seen) || cutOff(seen.mask, seen.view, picture)) {
       const wide = viewAround(this.last, Math.max(this.short, longSide(this.last) * ROOM), picture);
-      seen = better(seen, await this.look(index, wide));
+      seen = better(seen, await this.recentred(index, await this.look(index, wide)));
       const all = viewAround(this.last, Math.max(picture.width, picture.height), picture);
       for (const [shown, view] of [[this.good, wide], [() => this.start, all]] as const) {
         if (usable(seen)) break;
         // What it remembers of the last pictures misleads it. Show it a good one and ask again.
         await this.show(shown());
-        seen = better(seen, await this.look(index, view));
+        const again = await this.recentred(index, await this.look(index, view));
+        if (size && isCloser(again, seen, size, picture)) return this.accept(index, again);
+        seen = better(seen, again);
       }
     }
     if (usable(seen) && size && sizeOf(seen) > GREW * size) {
       await this.show(this.good());
       const again = await this.look(index, seen.view);
       if (again.visible && again.confidence >= GOOD && sizeOf(again) < SMALLER * sizeOf(seen)) seen = again;
-      // The object fits this view with room to spare, so what runs out of it is an arm.
-      else if (cutOff(seen.mask, seen.view, picture)) seen = { ...seen, visible: false };
+      // The object fits the first view with room to spare, so what runs out of it as far as the view was moved is an arm.
+      else if (cutOff(first.mask, first.view, picture) && (cutOff(seen.mask, seen.view, picture) || (!this.atEdge && this.onEdge(seen)))) seen = { ...seen, visible: false };
     }
     if (!usable(seen)) {
       this.lost++;
       return null;
     }
+    return this.accept(index, seen);
+  }
+
+  private async accept(index: number, seen: Seen): Promise<Seen> {
+    const { picture } = this;
     this.thin ||= thinIn(seen.mask) !== undefined;
     const close = this.closer(seen);
     if (close) {
@@ -181,9 +218,27 @@ export class Follower {
     }
     this.lost = 0;
     this.size = sizeOf(seen);
+    this.atEdge = this.onEdge(seen);
     this.last = regionIn(seen)!;
     this.remember(index, seen);
     return seen;
+  }
+
+  /** The object moved, so the view cuts it off. Then what shows of it tells where to look. */
+  private async recentred(index: number, seen: Seen): Promise<Seen> {
+    for (let step = 0; step < MOVES && clear(seen) && cutOff(seen.mask, seen.view, this.picture); step++) {
+      const region = regionIn(seen)!;
+      const view = viewAround(region, Math.max(seen.view.size, longSide(region) * ROOM), this.picture);
+      if (view.x === seen.view.x && view.y === seen.view.y && view.size === seen.view.size) break;
+      const again = await this.look(index, view);
+      if (!clear(again)) break;
+      seen = again;
+    }
+    return seen;
+  }
+
+  private onEdge({ mask, view }: Seen): boolean {
+    return onPictureEdge(mask, view, this.picture) > TOUCHES;
   }
 
   private near(): View {
@@ -207,13 +262,18 @@ export class Follower {
   private show(start: Start): Promise<Seen> {
     this.shown = start;
     this.looks = [];
+    this.shows++;
     return this.eyes.start(start.picture, start.view, start.prompt);
   }
 
   private look(index: number, view: View): Promise<Seen> {
-    // With two looks at every picture it takes twice as many.
-    this.looks = [...this.looks, { index, view }].slice(-REMEMBERS * (this.thin ? 2 : 1));
+    this.looks = this.latest([...this.looks, { index, view }]);
     return this.eyes.follow(index, view);
+  }
+
+  /** As many as it remembers. With two looks at every picture that takes twice as many. */
+  private latest(looks: Look[]): Look[] {
+    return looks.slice(-REMEMBERS * (this.thin ? 2 : 1));
   }
 
   /** Shows the model again what it had in mind. */
@@ -245,6 +305,13 @@ function together({ mask, view }: Seen, first: Seen): Uint8Array {
 
 /** In square pixels of the picture, up to a constant. */
 const sizeOf = ({ mask, view }: Seen) => areaOf(mask) * view.size ** 2;
+
+/** Whether both answers show the object whole and equally large, only closer than a jump allows. `size` is what it was. */
+function isCloser(one: Seen, two: Seen, size: number, picture: PictureSize): boolean {
+  const [a, b] = [sizeOf(one), sizeOf(two)];
+  const sure = [one, two].every((seen) => clear(seen) && seen.confidence >= BACK && !cutOff(seen.mask, seen.view, picture) && onPictureEdge(seen.mask, seen.view, picture) <= TOUCHES);
+  return sure && a > size && a < size * LEAP && Math.min(a, b) > AGREES * Math.max(a, b);
+}
 
 function regionIn({ mask, view }: Seen): Region | null {
   const box = boxAround(mask);

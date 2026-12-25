@@ -57,12 +57,13 @@ The scorer writes `.json` with every number and `.png` with the truth above the 
   - `filled`: share that belongs to a real hollow, such as the inside of a mug, that was closed over.
   - `open`: share of the whole surface, filmed or not, where there is nothing.
   - A splat made from the model itself scores 0.0% in all of them. Camera errors shift them a little: half a degree is 0.4% at the rim.
+- Edges, for the cube, the box and the can: a strip of 2.5 mm to either side of every edge, in all held-out views. `colour`: typical error in it, of 255. `off`: how far the strip has to slide to fit best, in millimetres, on average and for the worst tenth. The means over whole pictures hardly notice an edge.
 - Averages over all views, views the scan saw from within 35 degrees, and views from below, plus the worst view.
 
 ## Check the bench itself
 
     node bench/selftest.mjs figure-flipped       # the set has to exist
-    npx vitest run bench                         # the measure of dents and holes
+    npx vitest run bench                         # the measures of dents, holes and edges
 
 Builds a splat straight from the model, hides it in a made-up solver's space with some wrong cameras, and checks that it scores high, that turned copies score low, and that the poses match the scan's masks.
 

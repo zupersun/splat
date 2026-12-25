@@ -3,7 +3,7 @@ import { carve } from './grid';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
-import { evenTurns, gist, layAll, layer, moments, newlyShown, type Known } from './strays';
+import { evenTurns, gist, isSure, layAll, layer, moments, newlyShown, type Known } from './strays';
 import { joinDepths, pointsOn } from './surface';
 import { lookAt, ring, shoot, trueDepths } from './testBox';
 import { chain, degreesApart, turnAround, type Motion, type Vec3 } from './vec';
@@ -54,6 +54,13 @@ it('does not take something else for the object', () => {
   const wrong = layer(box)(picture(pose, [0.5, 0.1, 0.1]))!;
   expect(wrong.misfit).toBeGreaterThan(right.misfit * 2);
 }, 60_000);
+
+it('believes the fits that were right in scans with known answers, and none that were wrong', () => {
+  // A box, a figure, a sneaker and a real cube, all at most 3 degrees off.
+  for (const [misfit, lead] of [[0.41, 0.07], [0.57, 0.63], [0.53, Infinity], [0.51, 0.08]]) expect(isSure({ misfit, lead })).toBe(true);
+  // Two of a basket and one of a mug, 134, 32 and 147 degrees off.
+  for (const [misfit, lead] of [[0.57, 0.06], [0.66, 0.06], [0.7, 0.08]]) expect(isSure({ misfit, lead })).toBe(false);
+});
 
 /** Every side the same grey, except one that nobody filmed: then a picture says too little. */
 const plain = (box: Known): Known => ({ ...box, paint: { ...box.paint, colour: box.paint.colour.map(() => 0.5) } });

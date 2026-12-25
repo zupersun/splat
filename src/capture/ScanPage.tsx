@@ -13,7 +13,7 @@ import { tidyScans } from '../store/lastScans';
 import { ScanStore } from '../store/scanStore';
 import { diedWhileFilming } from './filmingDied';
 import type { Doubt } from './doubt';
-import { cameraErrorMessage, DOUBT_TEXT, HINT_TEXT, PICK_TEXT, whatNow, type Hint, type PickHint } from './guidance';
+import { cameraErrorMessage, guide, PICK_TEXT, saysItEnds, whatNow, type Hint, type PickHint } from './guidance';
 import { Highlight } from './highlight';
 import { LapRing } from './LapRing';
 import type { Progress, Say } from './coverage';
@@ -54,7 +54,8 @@ interface Earlier {
 }
 
 /** What the page says while it still expects more. */
-const EARLY: Say[] = ['start', 'flat', 'missing'];
+const EARLY: Say[] = ['start', 'flat', 'missing', 'turning', 'hold', 'settle'];
+const START = whatNow({ say: 'start', missing: [], isGuess: false }, 0);
 const NO_DIRECTION = 'The motion sensor is off, so the guide is less exact';
 const END_NOTES: Partial<Record<EndReason, string>> = {
   full: 'Nothing new came into view, so the scan stopped by itself.',
@@ -389,7 +390,8 @@ export function ScanPage() {
     }
   };
 
-  const guidance = useSteady(phase.name === 'scanning' ? guide(phase, earlier.current) : undefined);
+  const guidance = useSteady(phase.name === 'scanning' ? guideText(phase, earlier.current) : undefined);
+  useEffect(() => session.current?.reads(saysItEnds(guidance) ? guidance : undefined), [guidance]);
   /** Somebody came from a build to film more, and has not yet. */
   const isNothingNew = (frames: number) => earlier.current?.build !== undefined && frames <= earlier.current.pictures;
 
@@ -544,12 +546,9 @@ export function ScanPage() {
   );
 }
 
-/** What the person reads while filming. The first thing to put right comes first. */
-function guide({ hint, doubt, progress, frames, knowsDirection }: Extract<Phase, { name: 'scanning' }>, earlier?: Earlier): string {
-  if (hint !== 'good') return HINT_TEXT[hint];
-  if (doubt) return DOUBT_TEXT[doubt];
-  const now = whatNow(progress ?? { say: earlier ? 'more' : 'start', missing: [], isGuess: false }, frames, earlier?.build?.lack);
-  return knowsDirection === false && (progress?.say ?? 'start') === 'start' ? `${now} (${NO_DIRECTION})` : now;
+function guideText({ hint, doubt, progress, frames, knowsDirection }: Extract<Phase, { name: 'scanning' }>, earlier?: Earlier): string {
+  const text = guide(hint, doubt ?? null, progress ?? (earlier && { say: 'more', missing: [], isGuess: false }), frames, earlier?.build?.lack);
+  return knowsDirection === false && text === START ? `${text} (${NO_DIRECTION})` : text;
 }
 
 const secondsSince = (time: number) => ((performance.now() - time) / 1000).toFixed(1);

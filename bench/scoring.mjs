@@ -15,14 +15,14 @@ export async function scoreSplat(openPage, { set, spz, cams, out }) {
   const { move, cameras, missing } = align(readCameras(cams), truth.frames);
   const page = await openPage('score.html', 'scorer');
   const splats = await page.evaluate(([b, m]) => scorer.open(b, m), [Buffer.from(spz).toString('base64'), move]);
-  const { scores, gain, sheet } = await page.evaluate(([folder, list]) => scorer.compare(folder, list), [`/bench/out/sets/${set}`, truth.holdouts]);
+  const { scores, gain, edges, sheet } = await page.evaluate(([folder, list, name]) => scorer.compare(folder, list, name), [`/bench/out/sets/${set}`, truth.holdouts, truth.object]);
   // The poster is a sheet, scored by its picture alone.
   const shape = truth.object === 'poster' ? null : await page.evaluate(([name, list]) => scorer.holes(name, list), [truth.object, truth.frames]);
   await page.close();
   const worst = scores.reduce((a, b) => (b.iou < a.iou ? b : a));
   const report = {
     set, splats, mean: summary(scores), seen: summary(scores.filter((s) => s.nearest_scan_view_deg <= SEEN)),
-    below: summary(scores.filter((s) => s.elevation < 0)), worst: { file: worst.file, elevation: worst.elevation, iou: worst.iou, psnr: worst.psnr, ssim: worst.ssim }, shape,
+    below: summary(scores.filter((s) => s.elevation < 0)), worst: { file: worst.file, elevation: worst.elevation, iou: worst.iou, psnr: worst.psnr, ssim: worst.ssim }, shape, edges,
     cameras: { matched: cameras.length, missing, agreeing: cameras.filter((c) => c.agrees).length }, colour_gain: gain, move, views: scores,
   };
   await mkdir(path.dirname(out), { recursive: true });
@@ -37,6 +37,7 @@ export function describe(r) {
   return [
     line('all views', r.mean), line('seen by scan', r.seen), line('from below', r.below),
     ...(r.shape ? [`surface       dented ${share(r.shape.dented)}  holes ${share(r.shape.holes)}  deepest ${share(r.shape.deepest)}  swollen ${share(r.shape.swollen)}  filled ${share(r.shape.filled)}  open ${share(r.shape.open)}`] : []),
+    ...(r.edges ? [`edges         colour ${r.edges.colour.toFixed(1)} of 255  off ${r.edges.off.toFixed(2)} mm  worst tenth ${r.edges.far.toFixed(2)} mm`] : []),
     `worst view    ${r.worst.file} (up ${r.worst.elevation}) IoU ${r.worst.iou.toFixed(3)}  PSNR ${r.worst.psnr.toFixed(1)}  SSIM ${r.worst.ssim.toFixed(3)}`,
     `alignment     ${r.cameras.agreeing} of ${r.cameras.matched} cameras agree, ${r.cameras.missing} pictures not placed${r.cameras.agreeing < r.cameras.matched * 0.6 ? '  <- WEAK: the score below may say more about the cameras than the splat' : ''}`,
   ].join('\n');

@@ -10,7 +10,7 @@ const group = (from: number, to: number, angle: number, loose = 0.3): PlacedGrou
 const taken = (count: number, hands: number[] = []) => numbers(0, count).map((picture) => ({ picture, camera: { R: STILL.R, t: [picture, 0, 3] } as Motion, hand: hands.includes(picture) }));
 /** `sides` says from which angle a picture looks at the object. The others look from the front. */
 const bunch = (...groups: PlacedGroup[]): Gathered => bunchFrom({}, ...groups);
-const bunchFrom = (sides: Record<number, number>, ...groups: PlacedGroup[]): Gathered => ({ groups, inRoom: true, from: (i) => [Math.sin(sides[i] ?? 0), 0, Math.cos(sides[i] ?? 0)], shared: (i, j) => (Math.abs(i - j) < 4 ? 10 : 0) });
+const bunchFrom = (sides: Record<number, number>, ...groups: PlacedGroup[]): Gathered => ({ groups, inRoom: true, likely: [], from: (i) => [Math.sin(sides[i] ?? 0), 0, Math.cos(sides[i] ?? 0)], shared: (i, j) => (Math.abs(i - j) < 4 ? 10 : 0) });
 
 describe('positionsOf', () => {
   it('uses small groups and single pictures, with the camera where the object saw it', () => {
@@ -25,6 +25,12 @@ describe('positionsOf', () => {
     expect(positions).toEqual([numbers(0, 6), numbers(6, 12)]);
     expect(degreesApart(toldByPrint({ turned: turned[0] }, { turned: turned[1] })!.R, about(-1.2).R)).toBeLessThan(0.01);
     expect(toldByPrint({ turned: turned[0] }, { turned: { ...turned[1], bunch: 7 } })).toBeNull();
+  });
+
+  it('passes on with which others a bunch probably goes', () => {
+    const [a, b] = [bunch(group(0, 6, 0)), bunch(group(6, 12, 1.2))];
+    const { turned } = positionsOf([a, { ...b, likely: [{ other: 0, motion: about(0.7), matching: 60 }] }], taken(12));
+    expect(turned.map(({ likely }) => likely)).toEqual([[], [{ bunch: 0, motion: about(0.7), matching: 60 }]]);
   });
 
   it('says which positions were only put together from pieces', () => {

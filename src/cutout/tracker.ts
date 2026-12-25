@@ -4,18 +4,17 @@
 import type { MaskTracker } from '@mediapipe/tasks-vision';
 import type { Engine, EngineOptions, Picked } from './engine';
 import { openModel, TRACKER_FILES } from './files';
-import { correct, findAgain, findObject, findRest, thinIn, type Answer, type Found, type Prompt } from './findObject';
+import { correct, findAgain, findRest, shown, thinIn, type Found, type Prompt } from './findObject';
 import type { Seen } from './followObject';
 import { openGraphics, type Graphics } from './gpu';
 import { areaOf, boxAround, contains, fromRgba, type Point } from './masks';
 import { VIEW_PIXELS, type Pictures } from './pictures';
 import { addStrand } from './strand';
-import { boxIn, frameOf, pointIn, reachesRim, regionOf, viewAround, viewWith, type PictureSize, type View } from './views';
+import { boxIn, frameOf, pointIn, reachesRim, regionOf, viewWith, type View } from './views';
+import { findWhole } from './wholeObject';
 
 /** The one object that is tracked. */
 const OBJECT = 1;
-/** Below this the tap is tried again with a view of the whole picture: the object may not fit the first view. */
-const CONVINCING = 0.9;
 
 /** MediaPipe waits for the graphics chip in a way that not every browser has. */
 export const trackerSupported = () => 'Suspending' in WebAssembly;
@@ -45,13 +44,6 @@ export async function openTracker(pictures: Pictures, { files, delegate, onLoadi
   }
 }
 
-/** Close to the tap, and the whole picture. */
-function viewsOf(tap: Point, size: PictureSize): [View, View] {
-  const [x, y] = [tap.x * size.width, tap.y * size.height];
-  const around = (side: number) => viewAround({ left: x, top: y, right: x, bottom: y }, side, size);
-  return [around(Math.min(size.width, size.height)), around(Math.max(size.width, size.height))];
-}
-
 class TrackerEngine implements Engine {
   /** The tracker only accepts times that go up. */
   private time = 0;
@@ -66,19 +58,7 @@ class TrackerEngine implements Engine {
 
   async find(picture: number, tap: Point): Promise<Picked | null> {
     const size = await this.pictures.size(picture);
-    const at = { x: tap.x * size.width, y: tap.y * size.height };
-    let best: { found: Found; view: View; answers: Answer[] } | null = null;
-    for (const view of viewsOf(tap, size)) {
-      const answers: Answer[] = [];
-      const ask = this.askIn(picture, view);
-      const found = await findObject(async (prompt) => {
-        const answer = await ask(prompt);
-        answers.push(answer);
-        return answer;
-      }, pointIn(at, view)!, frameOf(size, view));
-      if (found && (!best || found.confidence > best.found.confidence)) best = { found, view, answers };
-      if (best && best.found.confidence >= CONVINCING) break;
-    }
+    const best = await findWhole((view) => this.askIn(picture, view), tap, size);
     if (!best) return null;
     const more = await addStrand((view) => this.askIn(picture, view), best, best.answers, size);
     const { found, view } = more ?? best;
@@ -91,7 +71,8 @@ class TrackerEngine implements Engine {
     const size = await this.pictures.size(picture);
     const at = ({ x, y }: Point) => ({ x: x * size.width, y: y * size.height });
     let { view } = object;
-    const { mask, confidence } = await this.start(picture, view, prompt);
+    const { mask: seen, confidence } = await this.start(picture, view, prompt);
+    const mask = shown(seen, object.thin);
     let found: Found = { mask, confidence, prompt, area: areaOf(mask) };
     const { x, y } = at(tap);
     /** How to ask for what was found in this view in another one. */

@@ -9,11 +9,17 @@ import { turnBetween, type Quaternion } from './motion';
  * close phone orbit, 20% spacing solved 27 of 96 frames and 10% solved 176 of 181.
  */
 const SPACING = 0.1;
+/** Movement of an object that a hand turns. Its sides come and go faster than a room does when the phone goes round it, and what two pictures do not both show cannot be followed. */
+const HANDLED = 0.04;
+/** Milliseconds between two of those at least, or a hand that waves about uses up the pictures. */
+const HURRIED = 200;
 /** Turning of the phone, in degrees. */
 const TURN = 6;
 /** Milliseconds, as long as the phone moves at all, or something does where the object is: it is being turned. */
 const WAIT = 600;
 const MOVING = 0.03;
+/** Hands that hold the phone still turn it by less, in degrees. */
+const STILL = 2;
 const OVERDUE = 1.5;
 /**
  * Movement is what the faster third of the picture does. Around an object, near
@@ -30,6 +36,14 @@ const BLUR_RATIO = 0.7;
 const RECENT_FRAMES = 30;
 const ROUNDING = 1e-6;
 
+/** How many pictures to take. */
+export interface Pace {
+  /** How much further apart than usual they should be. */
+  sparing?: number;
+  /** After so many milliseconds one is due, even when nothing moves. */
+  every?: number;
+}
+
 export interface PickResult {
   /** This frame is the sharpest of the current stretch: hold on to its picture. */
   isBestSoFar: boolean;
@@ -44,8 +58,8 @@ export class FramePicker {
   private recentFocus: number[] = [];
   private start: { time: number; turn?: Quaternion } | undefined;
 
-  /** `time` is in milliseconds. `sparing` is how much further apart than usual the pictures should be. `place` is where the object is, in shares of the picture. */
-  add(frame: FrameStats, time: number, turn?: Quaternion, sparing = 1, place = { x: 0.5, y: 0.5 }): PickResult {
+  /** `time` is in milliseconds. `place` is where the object is, in shares of the picture. */
+  add(frame: FrameStats, time: number, turn?: Quaternion, { sparing = 1, every = Infinity }: Pace = {}, place = { x: 0.5, y: 0.5 }): PickResult {
     const typical = median(this.recentFocus);
     this.recentFocus.push(frame.focus);
     if (this.recentFocus.length > RECENT_FRAMES) this.recentFocus.shift();
@@ -63,8 +77,11 @@ export class FramePicker {
     const distance = quantile(lengths(this.moved), FASTER) + ROUNDING;
     const turned = turn && this.start.turn ? turnBetween(this.start.turn, turn) : 0;
     const near = quantile(lengths(aroundPlace(this.moved, place)), FASTER) + ROUNDING;
-    const waited = Math.max(distance, near) >= MOVING ? time - this.start.time : 0;
-    const due = Math.max(distance / SPACING, turned / TURN, waited / WAIT) / sparing;
+    const waited = time - this.start.time;
+    const moves = Math.max(distance, near) >= MOVING;
+    // The object may be being turned. That is news, however well it was filmed.
+    const isTouched = near >= MOVING && distance < MOVING && turned < STILL;
+    const due = Math.max(Math.max(distance / SPACING, turned / TURN, moves ? waited / WAIT : 0) / sparing, isTouched ? Math.max(waited / WAIT, Math.min(near / HANDLED, waited / HURRIED)) : 0, waited / every);
 
     const isBestSoFar = due >= EARLIEST && frame.focus > this.bestFocus;
     if (isBestSoFar) this.bestFocus = frame.focus;

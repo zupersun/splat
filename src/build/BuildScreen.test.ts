@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Tap } from '../cutout/cutOutObject';
 import { FakeOutliner } from '../cutout/fakeOutliner';
-import type { LiveOutlines } from '../cutout/liveOutlines';
+import { LiveOutlines } from '../cutout/liveOutlines';
 import { FakeDocument } from './fakeDocument';
 import type { Job } from './object.worker';
 import type { State } from './BuildScreen';
@@ -262,4 +262,14 @@ it('says that a scan is gone instead of building it', async () => {
   const { store, scanId, run } = await scan();
   await store.remove([scanId]);
   expect(await run()).toEqual([{ name: 'failed', message: expect.stringContaining('deleted in another tab'), canRetry: false, canGoBack: false }]);
+});
+
+it.each([[undefined, undefined, true], [7, 7, true], [7, undefined, false], [7, 8, false]])('goes on with what was worked out while filming if it was about this tap (%s and %s)', async (at, liveAt, uses) => {
+  const { store, scanId, outliner, run } = await scan();
+  await store.saveProgress(scanId, { tap: { picture: 0, x: 0.5, y: 0.5, at } });
+  const take = vi.fn();
+  const pictures = (await store.frames(scanId)).map(({ image }) => image);
+  const live = new LiveOutlines(outliner.real, { picture: 0, x: 0.5, y: 0.5, at: liveAt }, { onPicked() {}, onOutline() {}, solving: { outline() {}, stop() {}, take } as never }, { pictures, outlines: [] });
+  expect((await run(undefined, undefined, live)).at(-1)).toMatchObject({ name: 'done' });
+  expect(take).toHaveBeenCalledTimes(uses ? 1 : 0);
 });

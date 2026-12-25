@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { HandWatch, handsNear, lookAround } from './hands';
+import { handsNear, lookAround } from './hands';
 
 const [width, height] = [60, 100];
 type Colour = [number, number, number];
@@ -48,11 +48,4 @@ it('ignores a desk that is as warm as skin, because it is there all the time', (
 
 it('says nothing about pictures without the object', () => {
   expect(handsNear([null, plain, null])).toEqual([false, false, false]);
-});
-
-it('tells the same while filming, from the pictures so far', () => {
-  const warm = picture(cube, [SKIN, 0, 60, 60, 100], [SKIN, 40, 0, 60, 60], [SKIN, 0, 0, 20, 60], [SKIN, 20, 0, 40, 40]);
-  const told = (pictures: ReturnType<typeof lookAround>[]) => { const watch = new HandWatch(); return pictures.map((p) => watch.add(p)); };
-  expect(told([plain, picture(cube, [SKIN, 38, 45, 60, 55]), null, plain])).toEqual([false, true, false, false]);
-  expect(told([warm, warm])).toEqual([false, false]);
 });

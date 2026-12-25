@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { startAgain, TRIES, type Outcome } from './starts';
+
+const outcome = (placed: number, medErr = 1): Outcome => ({ cams: Array.from({ length: placed }), points: Array.from({ length: 100 }), medErr });
+
+/** Answers the quick tries with these in turn, and remembers what was asked. */
+function solver(quick: (Outcome | null)[], thorough = (found: Outcome | null) => found) {
+  const asked: { lens: number; start: number; thorough: boolean }[] = [];
+  const found = new Map<string, Outcome | null>();
+  const run = async (lens: number, start: number, isThorough: boolean) => {
+    asked.push({ lens, start, thorough: isThorough });
+    const key = `${lens} ${start}`;
+    if (isThorough) return thorough(found.get(key) ?? null);
+    found.set(key, quick[found.size] ?? null);
+    return found.get(key)!;
+  };
+  return { asked, run };
+}
+
+describe('startAgain', () => {
+  it('stops at the first start that places enough pictures', async () => {
+    const good = outcome(20);
+    const { asked, run } = solver([outcome(9), good, outcome(30)]);
+    expect(await startAgain(run, outcome(8), 30)).toBe(good);
+    expect(asked.map(({ thorough }) => thorough)).toEqual([false, false, true]);
+    expect(asked[2]).toMatchObject(TRIES[1]);
+  });
+
+  it('takes the one that placed the most when none places enough', async () => {
+    const most = outcome(16);
+    const { asked, run } = solver([outcome(9), most, outcome(12), null]);
+    expect(await startAgain(run, outcome(8), 30)).toBe(most);
+    expect(asked).toHaveLength(TRIES.length + 1);
+  });
+
+  it('prefers the smaller error among those that placed as many', async () => {
+    const closer = outcome(12, 0.6);
+    const { run } = solver([outcome(12, 0.9), closer]);
+    expect(await startAgain(run, null, 30)).toBe(closer);
+  });
+
+  it('keeps what was there when no start places more', async () => {
+    const first = outcome(16);
+    const { asked, run } = solver([outcome(16), outcome(9), null, null]);
+    expect(await startAgain(run, first, 30)).toBe(first);
+    expect(asked.every(({ thorough }) => !thorough)).toBe(true);
+  });
+
+  it('keeps what was there when the thorough solve loses pictures again', async () => {
+    const first = outcome(14);
+    const { run } = solver([outcome(20)], () => outcome(9));
+    expect(await startAgain(run, first, 30)).toBe(first);
+  });
+
+  it('gives nothing when nothing was found', async () => {
+    const { run } = solver([]);
+    expect(await startAgain(run, null, 30)).toBeNull();
+  });
+});

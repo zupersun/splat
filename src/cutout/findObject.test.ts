@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { correct, findAgain, findObject, findRest, type Answer, type Prompt } from './findObject';
-import { GRID } from './masks';
+import { correct, findAgain, findObject, findRest, shown, type Answer, type Prompt } from './findObject';
+import { contains, GRID, type Box } from './masks';
 
 interface Thing { left: number; top: number; right: number; bottom: number; confidence: number }
 
@@ -46,6 +46,24 @@ it('takes the mug with its handle when the model is about as sure of it as of th
   const mug = { ...body, right: 0.65, confidence: 0.979 };
   const found = await findObject(scene(body, mug, table), { x: 0.45, y: 0.5 });
   expect(found?.mask).toEqual(filled(mug));
+});
+
+it('finds the rest of a part on the side where it sticks out, and asks about nothing smaller', async () => {
+  const part = { left: 0.3, top: 0.5, right: 0.7, bottom: 0.7, confidence: 0.98 };
+  const whole = { ...part, top: 0.35, confidence: 0.97 };
+  const asked: Prompt[] = [];
+  const model = scene(sticker, part, whole, table);
+  const found = await findObject((prompt) => (asked.push(prompt), model(prompt)), { x: 0.5, y: 0.6 }, undefined, part);
+  expect(found?.mask).toEqual(filled(whole));
+  expect(Math.min(...asked.map(({ box }) => box.right - box.left))).toBeGreaterThan(0.39);
+});
+
+it('shows the end of a thin object that lies apart, but no specks', () => {
+  const [arm, tip, speck]: Thing[] = [{ left: 0.1, top: 0.5, right: 0.9, bottom: 0.52, confidence: 1 }, { left: 0.92, top: 0.5, right: 0.95, bottom: 0.52, confidence: 1 }, { left: 0.1, top: 0.1, right: 0.11, bottom: 0.11, confidence: 1 }];
+  const all = filled(arm).map((value, i) => Math.max(value, filled(tip)[i], filled(speck)[i]));
+  const place = ({ left, right, top, bottom }: Box) => ({ x: (left + right) / 2, y: (top + bottom) / 2 });
+  expect([arm, tip, speck].map((part) => contains(shown(all, 'all'), place(part)))).toEqual([true, true, false]);
+  expect([arm, tip, speck].map((part) => contains(shown(all), place(part)))).toEqual([true, false, false]);
 });
 
 it('finds an object that was tapped near its corner', async () => {

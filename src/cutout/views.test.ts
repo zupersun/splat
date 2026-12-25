@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { GRID } from './masks';
-import { boxIn, cutOff, notOnTheEdge, paste, pointIn, reachesRim, regionOf, viewAround } from './views';
+import { boxIn, cutOff, notOnTheEdge, onPictureEdge, paste, pointIn, reachesRim, regionOf, viewAround } from './views';
 
 const picture = { width: 1080, height: 1920 };
 
@@ -57,4 +57,14 @@ it('notices that a straw runs out of the view, though only a pixel or two touch 
   expect(reachesRim(straw, view, picture)).toBe(true);
   expect(reachesRim(straw, { ...view, y: 0 }, picture)).toBe(false);
   expect(reachesRim({ ...straw, top: 0.1 }, view, picture)).toBe(false);
+});
+
+it('tells how much of the object lies on the edge of the picture, wherever the view is', () => {
+  const mask = new Uint8Array(GRID * GRID);
+  for (let y = 100; y < 150; y++) mask.fill(255, y * GRID, y * GRID + 64);
+  expect(onPictureEdge(mask, { x: 0, y: 500, size: 1080 }, picture)).toBe(50);
+  expect(onPictureEdge(mask, { x: 100, y: 500, size: 540 }, picture)).toBe(0);
+  // Here the picture begins a quarter into the view.
+  expect(onPictureEdge(mask, { x: -200, y: 0, size: 1920 }, picture)).toBe(50);
+  expect(onPictureEdge(mask, { x: -840, y: 0, size: 1920 }, picture)).toBe(0);
 });

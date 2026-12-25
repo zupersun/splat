@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearlyBest, gatherByPrint, sureWay, SURELY, together, type Gathered, type Pictures, type PrintView } from './byPrint';
+import { clearlyBest, gatherByPrint, isLikely, sureWay, SURELY, together, type Gathered, type Pictures, type PrintView } from './byPrint';
 import { FEWER, lookAlikes, type ObjectFeatures } from './features';
 import { add, chain, degreesApart, dice, dot, move, multiply, normalize, positionOf, scale, STILL, subtract, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
 
@@ -117,6 +117,22 @@ describe('gatherByPrint', () => {
     expect(gatherByPrint(pictures, groups).map(({ groups: one }) => one.length)).toEqual([1, 1]);
   });
 
+  it('passes on what is likely, when too much contradicts it to be sure', () => {
+    const { lay, pictures, groups } = turnedBy(40, 2, 8);
+    // Glare hides the lower part of the print once it is turned.
+    const blots = Array.from({ length: 4096 }, dice(3));
+    for (const i of groups[1]) {
+      const { gray, outline: { mask } } = pictures.views[i];
+      for (let q = Math.floor(HEIGHT * 0.6) * WIDTH; q < gray.length; q++) if (mask[q] > 127) gray[q] = Math.round(65535 * blots[(Math.floor(q / WIDTH / 5) % 64) * 64 + Math.floor((q % WIDTH) / 5)]);
+    }
+    const [{ likely: there }, { likely: back }] = gatherByPrint(pictures, groups);
+    expect(there.length).toBeGreaterThan(0);
+    expect(back).toHaveLength(there.length);
+    const real = chain(lay[1], undo(lay[0])).R;
+    for (const { other, motion } of there) expect([other, degreesApart(motion.R, real) < 2]).toEqual([1, true]);
+    for (const { other, motion } of back) expect([other, degreesApart(motion.R, undo({ R: real, t: [0, 0, 0] }).R) < 2]).toEqual([0, true]);
+  }, 30_000);
+
   it('adds single pictures to what is known', () => {
     const lay = [STILL, about(25), about(-20)];
     const views = [...numbers(0, 5).map((k) => picture(cameraAt(k * 10 - 20))), picture(cameraAt(0), lay[1]), picture(cameraAt(0), lay[2])];
@@ -141,9 +157,9 @@ describe('gatherByPrint', () => {
 
 describe('which way is sure', () => {
   // As measured on the real juice box, whose front and back look nearly the same.
-  const folded = { motion: STILL, matching: 702, score: 7.05, fits: false, right: 147, wrong: 41, unknown: 0, agree: 89 };
-  const true_ = { motion: STILL, matching: 69, score: 1.44, fits: true, right: 22, wrong: 10, unknown: 0, agree: 34 };
-  const nothing = { motion: STILL, matching: 9, score: 0, fits: true, right: 0, wrong: 0, unknown: 0, agree: 0 };
+  const folded = { motion: STILL, matching: 702, score: 7.05, fits: false, right: 147, wrong: 41, unknown: 0, agree: 89, differ: 12 };
+  const true_ = { motion: STILL, matching: 69, score: 1.44, fits: true, right: 22, wrong: 10, unknown: 0, agree: 34, differ: 3 };
+  const nothing = { motion: STILL, matching: 9, score: 0, fits: true, right: 0, wrong: 0, unknown: 0, agree: 0, differ: 0 };
 
   it('believes print that agrees in many places, even when each picture alone tells little', () => {
     expect(sureWay([folded, true_])).toBe(true_);
@@ -158,6 +174,20 @@ describe('which way is sure', () => {
     // The most that a wrong way reached in 17 test scans was 10 places.
     expect(sureWay([{ ...true_, agree: 10 }])).toBeNull();
     expect(sureWay([{ ...true_, score: -1 }])).toBeNull();
+  });
+});
+
+describe('which way is worth a closer look', () => {
+  // A mug turned in steps of 60 degrees. With many pictures of each, a few places contradict even the right way.
+  it('is one that far more speaks for than against', () => {
+    expect(isLikely({ score: 7.2, agree: 36, differ: 11 })).toBe(true);
+    expect(isLikely({ score: 8.8, agree: 44, differ: 5 })).toBe(true);
+  });
+
+  it('is not one with as much against it, or with next to nothing for it', () => {
+    expect(isLikely({ score: -5.8, agree: 30, differ: 49 })).toBe(false);
+    expect(isLikely({ score: 5.1, agree: 37, differ: 15 })).toBe(false);
+    expect(isLikely({ score: 3.3, agree: 6, differ: 0 })).toBe(false);
   });
 });
 
@@ -181,7 +211,7 @@ describe('what pictures say together', () => {
 
 describe('where a picture belongs that goes with two bunches', () => {
   // Pictures 8 and 31 of a scan of the juice box whose halves could not be joined by print.
-  const way = { motion: STILL, matching: 40, fits: true, wrong: 0, unknown: 1 };
+  const way = { motion: STILL, matching: 40, fits: true, wrong: 0, unknown: 1, differ: 0 };
   const [there, elsewhere] = [{ ...way, score: 21, right: 14, agree: 48 }, { ...way, score: 10.7, right: 7, agree: 8, unknown: 7 }];
 
   it('is with the one it agrees with in far more places', () => {

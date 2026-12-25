@@ -28,7 +28,7 @@ afterEach(() => {
 });
 const facing = (degrees: number) => orientationToQuaternion(degrees, 70, 0);
 const at = (side: number, more: Partial<Look> = {}): Look => ({
-  side, down: 20, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 }, ...more,
+  side, heading: side, zero: 0, stayed: true, down: 20, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 }, ...more,
 });
 
 it('looks at one picture at a time and keeps what it found under the right number', async () => {
@@ -136,6 +136,17 @@ it('counts the sides of pictures that it left out, by the direction of the phone
   };
   expect(film(0)).toEqual([0, 10, 20, 30, 40, 50, 60]);
   expect(film(1)).toEqual([0, 60]);
+});
+
+it('tells about pictures in order, also when new ones are left out while it still goes through the earlier ones', () => {
+  const told: number[] = [];
+  const ahead = new LookAhead({ saveSightings: async () => {} }, (_, number) => told.push(number));
+  const { last: worker } = FakeWorker;
+  for (let i = 0; i < 4; i++) ahead.add(1, i, picture('earlier'), {}, facing(i * 10), {});
+  ahead.add(1, 4, picture('first new one'), { afterPause: true }, facing(0));
+  for (let i = 5; i < 11; i++) ahead.add(1, i, picture('new'), {}, facing(i));
+  for (let n = 0; n < worker.asked.length; n++) worker.answer({ sightings: '', look: at(n) });
+  expect(told).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 it('tells the worker where outlines found the object, each once, and not before it has seen that picture', () => {

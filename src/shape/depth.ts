@@ -30,7 +30,7 @@ const SAME = 0.03;
 /** Bytes of the Job struct. */
 const JOB_BYTES = 112 + NEIGHBOURS * 64;
 
-/** `groups` says which resting position each view belongs to. `beat` is called after every picture. */
+/** `groups` says which resting position each view belongs to. Gives nothing once `isWanted` says no, which it is asked after every picture. */
 export async function measureDepths(
   device: GPUDevice,
   views: View[],
@@ -38,7 +38,7 @@ export async function measureDepths(
   { centre, reach }: { centre: Vec3; reach: number },
   grid: Grid,
   neighbours: number,
-  beat: (done: number) => void = () => {},
+  isWanted: () => boolean = () => true,
 ): Promise<DepthMap[]> {
   const { size } = views[0];
   const owned: { destroy(): void }[] = [];
@@ -121,12 +121,13 @@ export async function measureDepths(
       }, true);
       // One picture at a time: iPhones give up on a graphics chip with a long queue.
       await device.queue.onSubmittedWorkDone();
-      beat(i + 1);
+      if (!isWanted()) break;
     }
     for (const _ of watched) {
       const error = await device.popErrorScope();
       if (error) throw new Error(`Measuring depth failed: ${error.constructor.name} ${error.message}`);
     }
+    if (!isWanted()) return [];
     await read.mapAsync(GPUMapMode.READ);
     const all = new Float32Array(read.getMappedRange());
     const maps = views.map((view, i): DepthMap => {

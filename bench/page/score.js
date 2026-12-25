@@ -1,6 +1,7 @@
 // Draws a splat with Spark at known viewpoints and compares it with the true pictures.
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import * as THREE from 'three';
+import { compareEdges, edgePlaces, summariseEdges } from './edges.js';
 import { placesOn, summarise } from './holes.js';
 import { makeObject } from './objects.js';
 
@@ -96,7 +97,7 @@ function likeness(truth, result, width, height, gain) {
 }
 
 /** Scores every holdout view and draws the comparison sheet: truth above, result below. */
-async function compare(folder, holdouts) {
+async function compare(folder, holdouts, name) {
   const views = [];
   for (const h of holdouts) views.push({ h, truth: await load(`${folder}/${h.file}`, false), result: await draw(h) });
   const gain = [0, 1, 2].map((c) => {
@@ -108,6 +109,8 @@ async function compare(folder, holdouts) {
     const plain = likeness(truth, result, h.width, h.height, [1, 1, 1]), even = likeness(truth, result, h.width, h.height, gain);
     return { file: h.file, elevation: h.elevation, azimuth: h.azimuth, nearest_scan_view_deg: h.nearest_scan_view_deg, ...overlap(truth.alpha, result.alpha), ...plain, psnr_colour_evened: even.psnr };
   });
+  const { size: whole } = makeObject(name), places = edgePlaces(name, [whole.x / 2, whole.y / 2, whole.z / 2]);
+  const edges = places && summariseEdges(views.map(({ h, truth, result }) => compareEdges(places, h, truth, result, gain)));
 
   const across = 8, size = 256, label = 22, rows = Math.ceil(views.length / across), sheet = document.createElement('canvas');
   sheet.width = across * size;
@@ -130,7 +133,7 @@ async function compare(folder, holdouts) {
     x.fillStyle = s.iou < 0.8 ? '#ff9a7a' : '#ddd';
     x.fillText(`${String(k).padStart(2, '0')}  up ${h.elevation}  IoU ${s.iou.toFixed(2)}  ${s.psnr.toFixed(1)} dB${h.nearest_scan_view_deg > 35 ? '  unseen' : ''}`, left + 6, top + 16);
   });
-  return { scores, gain, sheet: sheet.toDataURL('image/png').split(',')[1] };
+  return { scores, gain, edges, sheet: sheet.toDataURL('image/png').split(',')[1] };
 }
 
 /** Overlap with the scan's own masks, to check that the pictures' poses are true. */

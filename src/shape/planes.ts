@@ -66,16 +66,27 @@ const ENOUGH = 8;
  * rightly, had 0.001 to 0.014. Put together wrongly, 0.023 to 0.3.
  */
 export function planesApart(a: Eye[], b: Eye[], middle: Middle): number | null {
-  const ways = [a, b].map((eyes) => eyes.map(({ from }) => normalize(subtract(from, middle.centre))));
+  const ways = [a, b].map((eyes) => waysTo(eyes, middle));
   const off: number[] = [];
   a.forEach((p, i) => {
-    for (let k = a === b ? i + 1 : 0; k < b.length; k++) {
-      if (dot(ways[0][i], ways[1][k]) > Math.cos((NEAR_BY * Math.PI) / 180)) continue;
-      for (const v of planesOff(p, b[k], middle) ?? []) if (v !== null) off.push(Math.abs(v));
-    }
+    for (let k = a === b ? i + 1 : 0; k < b.length; k++) if (!isNear(ways[0][i], ways[1][k])) off.push(...sizesOf(planesOff(p, b[k], middle)));
   });
   return off.length < ENOUGH ? null : percentile(off, 0.75);
 }
+
+/** The same for every two of these pictures. None for two from nearly the same place. */
+export function planesBetween(eyes: Eye[], middle: Middle): number[][][] {
+  const ways = waysTo(eyes, middle);
+  const off: number[][][] = eyes.map(() => eyes.map(() => []));
+  eyes.forEach((p, i) => {
+    for (let k = i + 1; k < eyes.length; k++) if (!isNear(ways[i], ways[k])) off[i][k] = off[k][i] = sizesOf(planesOff(p, eyes[k], middle));
+  });
+  return off;
+}
+
+const waysTo = (eyes: Eye[], { centre }: Middle) => eyes.map(({ from }) => normalize(subtract(from, centre)));
+const isNear = (a: Vec3, b: Vec3) => dot(a, b) > Math.cos((NEAR_BY * Math.PI) / 180);
+const sizesOf = (off: ReturnType<typeof planesOff>) => (off ?? []).flatMap((v) => (v === null ? [] : [Math.abs(v)]));
 
 /** Roughly where the object is, and how large, from what each picture shows of it. */
 export function middleOf(eyes: Eye[]): Middle {
