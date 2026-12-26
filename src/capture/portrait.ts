@@ -4,6 +4,7 @@
 // for every hand, glove and tool, because nothing here looks at those.
 
 import { INSIDE } from '../cutout/masks';
+import { LENS, rollAt, uprightAxes, type Axes } from './motion';
 
 /** Longest side, in pixels, of the pictures this is made from. */
 export const PORTRAIT_PIXELS = 240;
@@ -23,8 +24,11 @@ export interface Portrait {
   colours: Uint8Array;
 }
 
-/** `rgba` and `mask` show the same picture. Null when the object is not in it. */
-export function portraitOf(rgba: Uint8ClampedArray, mask: Uint8Array, width: number, height: number): Portrait | null {
+/**
+ * `rgba` and `mask` show the same picture. Null when the object is not in it.
+ * With `up`, see `upFrom`, it comes out upright however the phone was rolled.
+ */
+export function portraitOf(rgba: Uint8ClampedArray, mask: Uint8Array, width: number, height: number, up?: Axes): Portrait | null {
   let [sumX, sumY, area] = [0, 0, 0];
   mask.forEach((value, i) => {
     if (value < INSIDE) return;
@@ -34,14 +38,16 @@ export function portraitOf(rgba: Uint8ClampedArray, mask: Uint8Array, width: num
   });
   if (area < SMALLEST) return null;
   const step = (WIDTH * Math.sqrt(area)) / SQUARES / SPOTS;
-  const from = (middle: number) => middle / area + 0.5 + (0.5 - (SQUARES * SPOTS) / 2) * step;
-  const [left, top] = [from(sumX), from(sumY)];
+  const [middleX, middleY] = [sumX / area + 0.5, sumY / area + 0.5];
+  const focal = LENS * Math.max(width, height);
+  const { right, down } = uprightAxes(up ? rollAt(up, [(middleX - width / 2) / focal, (middleY - height / 2) / focal, 1]) : 0);
   const filled = new Uint8Array(SQUARES ** 2);
   const sums = new Float32Array(SQUARES ** 2 * 3);
   const counts = new Uint8Array(SQUARES ** 2);
   for (let j = 0; j < SQUARES * SPOTS; j++) {
     for (let i = 0; i < SQUARES * SPOTS; i++) {
-      const [x, y] = [Math.floor(left + i * step), Math.floor(top + j * step)];
+      const [a, b] = [i, j].map((n) => (n + 0.5 - (SQUARES * SPOTS) / 2) * step);
+      const [x, y] = [Math.floor(middleX + a * right[0] + b * down[0]), Math.floor(middleY + a * right[1] + b * down[1])];
       if (x < 0 || y < 0 || x >= width || y >= height || mask[y * width + x] < INSIDE) continue;
       const square = Math.floor(j / SPOTS) * SQUARES + Math.floor(i / SPOTS);
       counts[square]++;

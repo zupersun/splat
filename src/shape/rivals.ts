@@ -163,6 +163,12 @@ export function trySides({ motions, bunches, middle }: Given, sides: Side[], pos
   return now !== motions ? { better: now, unsure: [] } : { better: null, unsure: [...unsure] };
 }
 
+/** Lays something end for end round each axis of the box that it fits in, turned by R already. */
+export function halfTurns(side: Pick<Side, 'count' | 'facing'>, R: Mat3): Mat3[] {
+  const faces = facesOf(side, R);
+  return [[1, -1, -1], [-1, 1, -1], [-1, -1, 1]].map(([x, y, z]) => multiply(transpose(faces), multiply([x, 0, 0, 0, y, 0, 0, 0, z], faces)));
+}
+
 /** Whether next to no point has a pattern around it. */
 function isPlain({ count, pattern }: Side): boolean {
   const each = pattern.length / count;
@@ -255,7 +261,7 @@ function addMatches(to: Float64Array, a: Label, b: Label): void {
   }
 }
 
-const about = (centre: Vec3, R: Mat3): Motion => ({ R, t: subtract(centre, turn(R, centre)) });
+export const about = (centre: Vec3, R: Mat3): Motion => ({ R, t: subtract(centre, turn(R, centre)) });
 const turnedAbout = ({ way, through }: Axis, degrees: number) => about(through, turnAround(way, (degrees * Math.PI) / 180));
 
 /** All turns that take a cube to itself, but for none at all. */
@@ -269,7 +275,7 @@ const FACE = 0.97;
 const BESIDE = 0.3;
 
 /** The ways the faces of a box point, as rows, once moved by `R`. Of anything else, two ways that much of it faces, and the one square to both. */
-function facesOf({ count, facing }: Side, R: Mat3): Mat3 {
+function facesOf({ count, facing }: Pick<Side, 'count' | 'facing'>, R: Mat3): Mat3 {
   const all = Array.from({ length: count }, (_, i) => turn(R, [facing[i * 3], facing[i * 3 + 1], facing[i * 3 + 2]]));
   const most = (among: Vec3[]): Vec3 => {
     let best: Vec3[] = [];

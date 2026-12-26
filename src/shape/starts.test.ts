@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { startAgain, TRIES, type Outcome } from './starts';
+import { pairsToStart, startAgain, TRIES, type Outcome } from './starts';
 
 const outcome = (placed: number, medErr = 1): Outcome => ({ cams: Array.from({ length: placed }), points: Array.from({ length: 100 }), medErr });
 
@@ -56,4 +56,21 @@ describe('startAgain', () => {
     const { run } = solver([]);
     expect(await startAgain(run, null, 30)).toBeNull();
   });
+});
+
+it('tries other pairs when all of the first ones show the same view, and only then', () => {
+  // Pictures 30 to 39 are of one view. Before that, neighbours share fewer points.
+  const all = Array.from({ length: 40 }, (_, j) => Array.from({ length: j }, (_, i) => ({ i, j, c: i >= 30 ? 900 : 200 - 5 * (j - i) }))).flat();
+  const shortlist = all.filter(({ i }) => i >= 30);
+  const triedWhen = (isOfUse: (pair: { i: number; j: number }) => boolean) => {
+    const [tried, found]: [typeof all, typeof all] = [[], []];
+    for (const pair of pairsToStart(shortlist, all, found)) {
+      tried.push(pair);
+      if (isOfUse(pair)) found.push(pair);
+    }
+    return { tried, found };
+  };
+  expect(triedWhen(({ i, j }) => i === 30 && j === 39).tried).toEqual(shortlist);
+  expect(triedWhen(({ i, j }) => i < 30 && j - i > 3).found.length).toBeGreaterThan(0);
+  expect(triedWhen(() => false).tried).toHaveLength(all.length);
 });

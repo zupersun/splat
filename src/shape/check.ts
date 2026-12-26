@@ -28,9 +28,13 @@ const eyesOf = (shots: Shot[]) => spread(shots.length, PICTURES).map((i) => eyeO
 
 /** Whether the outlines of two positions fit together, with the cameras as they are. */
 export function outlinesAgree(a: Shot[], b: Shot[], middle: Middle, most = APART): boolean {
+  const { apart, within } = outlinesApart(a, b, middle);
+  return apart === null || apart < Math.max(most, RAGGED * within);
+}
+/** How far apart the planes that touch the object are between two positions, and at most within one of them. */
+export function outlinesApart(a: Shot[], b: Shot[], middle: Middle): { apart: number | null; within: number } {
   const [p, q] = [eyesOf(a), eyesOf(b)];
-  const apart = planesApart(p, q, middle);
-  return apart === null || apart < Math.max(most, RAGGED * Math.max(planesApart(p, p, middle) ?? 0, planesApart(q, q, middle) ?? 0));
+  return { apart: planesApart(p, q, middle), within: Math.max(planesApart(p, p, middle) ?? 0, planesApart(q, q, middle) ?? 0) };
 }
 export const outlinesRoughlyAgree = (a: Shot[], b: Shot[], middle: Middle) => outlinesAgree(a, b, middle, ROUGHLY);
 

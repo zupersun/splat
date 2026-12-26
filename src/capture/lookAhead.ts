@@ -4,11 +4,12 @@
 
 import { LEVELS } from '../build/levels';
 import type { Sightings } from '../shape/features';
-import type { FeatureAnswer, FeatureJob } from '../shape/features.worker';
+import type { FeatureAnswer, FeatureJob, GuideAnswer, GuideNote } from '../shape/features.worker';
+import { inHalf } from '../shape/half';
 import type { ScanStore } from '../store/scanStore';
 import { phoneLog } from '../phoneLog';
 import { headingOf, type Quaternion } from './motion';
-import { turnTo, type Aim, type Look, type Place } from './sides';
+import { turnTo, type Aim, type Findings, type Look, type Place } from './sides';
 
 interface Job {
   scanId: number;
@@ -27,8 +28,21 @@ export interface FilmedBefore {
   sightings?: Sightings;
 }
 
+/** All that the guide has worked out about a scan, for when it is filmed on. */
+export interface GuideSoFar {
+  /** In the order in which they came. */
+  looks: { look: Look; picture: number }[];
+  /** How the phone was held for the last of them. */
+  held?: Quaternion;
+  findings: Findings;
+}
+
+/** Asked for what it worked out, the worker answers at once, or it has died. */
+const LEAVE_MS = 5000;
+
 /**
- * With more pictures waiting than this, the oldest are left out. A guide that
+ * With more pictures waiting than this, the oldest are left out, and first of
+ * all those that the build may do without (half.ts). A guide that
  * is ten pictures late keeps asking for sides that were just filmed, and the
  * scan cannot tell that it is done. The build finds their landmarks itself.
  */
@@ -51,6 +65,8 @@ export class LookAhead {
   /** Where outlines found the object, for pictures that the worker has not been told about. */
   private places: Place[] = [];
   private silent = 0;
+  /** What `onLook` was told. */
+  private looks: GuideSoFar['looks'] = [];
   private readonly clock: ReturnType<typeof setInterval>;
 
   /** `onLook` is told about the pictures in order. About those left out it hears only when it is clear what they show. */
@@ -87,14 +103,34 @@ export class LookAhead {
     this.places.push(place);
   }
 
-  /** Whatever is not done by now, the build does. */
-  stop(): void {
+  /** Goes on where the guide stopped when the scan was filmed before. Comes before any picture. */
+  takeUp({ looks, held, findings }: GuideSoFar): void {
+    this.looks = [...looks];
+    const last = looks.at(-1);
+    this.last = last && { look: last.look, held };
+    this.worker?.postMessage({ kind: 'take up', findings } satisfies GuideNote);
+  }
+
+  /** Whatever is not done by now, the build does. `leave` gets what was worked out, unless the worker had died. */
+  stop(leave?: (soFar: GuideSoFar) => void): void {
     clearInterval(this.clock);
     if (this.skipped) phoneLog(`the guide left out ${this.skipped} pictures, to keep up`);
-    this.worker?.terminate();
+    const { worker, current } = this;
     this.worker = undefined;
     this.waiting.length = 0;
     this.current = undefined;
+    if (!worker) return;
+    if (!leave || !this.looks.length) return worker.terminate();
+    const giveUp = setTimeout(() => worker.terminate(), LEAVE_MS);
+    worker.onmessage = ({ data }: MessageEvent<FeatureAnswer | GuideAnswer>) => {
+      // The picture it was busy with has changed the findings, too.
+      if ('look' in data && current) this.note(data.look, current);
+      if (!('findings' in data)) return;
+      clearTimeout(giveUp);
+      worker.terminate();
+      leave({ looks: this.looks, held: this.last?.held, findings: data.findings });
+    };
+    worker.postMessage({ kind: 'leave' } satisfies GuideNote);
   }
 
   /** The scan goes on without landmarks, by the phone's sense of direction alone. */
@@ -135,7 +171,10 @@ export class LookAhead {
   }
 
   private keepUp(): void {
-    const late = this.waiting.filter(({ needed }) => !needed).slice(0, -MOST_WAITING);
+    const waiting = this.waiting.filter(({ needed }) => !needed);
+    // Never the newest, which shows where the phone is now.
+    const late = waiting.slice(0, -1).sort((a, b) => Number(inHalf(a.index)) - Number(inHalf(b.index)) || a.index - b.index)
+      .slice(0, Math.max(0, waiting.length - MOST_WAITING)).sort((a, b) => a.index - b.index);
     for (const job of late) this.waiting.splice(this.waiting.indexOf(job), 1);
     this.skipped += late.length;
     this.leftOut.push(...late);
@@ -151,13 +190,20 @@ export class LookAhead {
     for (const job of leftOut) {
       if (!job.held) continue;
       const by = turnTo(headingOf(held) * 360, headingOf(job.held) * 360);
-      this.onLook({ ...look, side: look.side + by, heading: look.heading + by, round: false, guessed: false }, job.index);
+      const guess = { ...look, side: look.side + by, heading: look.heading + by, round: false, guessed: false };
+      this.looks.push({ look: guess, picture: job.index });
+      this.onLook(guess, job.index);
     }
   }
 
-  private tell(look: Look, { held, index }: Job): void {
+  private tell(look: Look, job: Job): void {
+    this.note(look, job);
+    this.onLook(look, job.index);
+  }
+
+  private note(look: Look, { held, index }: Job): void {
     this.last = { look, held };
-    this.onLook(look, index);
+    this.looks.push({ look, picture: index });
   }
 
   private byPhone({ held, aim }: Job): Look {

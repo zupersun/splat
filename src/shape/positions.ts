@@ -40,6 +40,12 @@ const WRONG_SHARE = 0.5;
 const LOUDEST = 15;
 /** Without matches, a picture and the nearest one that fits it probably show the same position, unless a hand was there in between. */
 const [NO_HAND, HAND] = [1.5, -6];
+/** Its spots say this much, over all pictures nearby, when the object surely lies as in those. */
+const SURELY_STILL = 30;
+/** Its outline is compared with those of so many pictures before and after, and is whole when it is off by at most this many times as much as is usual. On a real cube it was at most 1.5, and 1.9 and 2.3 where a finger hid the tip of a key. */
+const [AROUND, WHOLE] = [12, 1.7];
+/** The spots of two pictures say this much, or more, when both surely show the object lying in the same way. */
+const LINKED = 5;
 /** When more pictures than this seem to have a hand in them, that must be a mistake. */
 const MOST_HANDS = 0.4;
 /**
@@ -116,9 +122,66 @@ export function handsOn(hands: boolean[]): boolean[] {
 
 type Seen = Omit<SolvedScan, 'cameras' | 'points'>;
 
+/**
+ * Of the pictures with a hand, those where the object may have been moved or
+ * covered. Warm wood and the glow of something orange are taken for hands too,
+ * in 12 of 67 pictures of a real cube that nobody touched. A hand that turns the
+ * object changes what its spots do, and one that covers it changes the outline.
+ */
+export function realHands(sights: Sight[], { focal, width, height, lens }: Seen, compared = nothing): boolean[] {
+  const hand = handsOn(sights.map((sight) => sight.hand));
+  const rays = new Map<number, Vec3[]>();
+  const raysOf = (i: number) => rays.get(i) ?? rays.set(i, straightRays(sights[i].object, focal, width, height, lens)).get(i)!;
+  if (!hand.includes(true)) return hand;
+  const eyes = sights.map((sight) => eyeIn(sight, { focal, width, height, lens }));
+  /** How surely these two show the object lying in the same way, by its spots. */
+  const clear = hand.flatMap((suspected, i) => (suspected ? [] : [i]));
+  const said = new Map<string, number>();
+  const says = (i: number, n: number) => {
+    const [a, b] = [Math.min(n, i), Math.max(n, i)];
+    const known = said.get(`${a} ${b}`);
+    if (known !== undefined) return known;
+    const alike = compared('object', sights[a].picture, sights[b].picture) ?? compare('object', sights[a].object, sights[b].object);
+    const value = evidence(countAgreeing(sights[a], sights[b], alike, raysOf(a), raysOf(b), focal), Math.max(TURNED_SHARE, stillShare(degreesBetween(sights[a], sights[b]))), TURNED_SHARE);
+    said.set(`${a} ${b}`, value);
+    return value;
+  };
+  const offBy = (eye: Eye, others: Eye[]) => planesApart([eye], others, middleOf([eye, ...others])) ?? Infinity;
+  /**
+   * The clear pictures nearby that show the object lying as this one does, each by
+   * way of others that look like it, clear or not. Next to pictures from after a
+   * turn, 8 good ones of a cube seemed cut off.
+   */
+  const besides = (i: number) => {
+    const found = new Set([i]);
+    for (const a of found) {
+      for (let n = Math.max(0, i - AROUND, a - LOOK_BACK); n <= Math.min(sights.length - 1, i + AROUND, a + LOOK_BACK); n++) if (!found.has(n) && says(a, n) > LINKED) found.add(n);
+    }
+    const linked = [...found].filter((n) => !hand[n]);
+    // Where the phone moved fast, nothing may look like it. That is no sign of a turn.
+    return (linked.length ? linked : clear.filter((n) => Math.abs(n - i) <= AROUND)).map((n) => eyes[n]);
+  };
+  let usual: number | undefined;
+  const isWhole = (i: number) => {
+    // Over the whole scan. Where a finger hid the tip of a key, the clear outlines nearby were ragged too.
+    usual ??= percentile(clear.map((n) => offBy(eyes[n], clear.filter((other) => other !== n && Math.abs(other - n) <= AROUND).map((other) => eyes[other]))), 0.5);
+    return offBy(eyes[i], besides(i)) <= Math.max(STILL_APART, Math.min(RAGGED_APART, WHOLE * usual));
+  };
+  return hand.map((suspected, i) => {
+    if (!suspected) return false;
+    let still = 0;
+    for (let n = Math.max(0, i - LOOK_BACK); n <= Math.min(sights.length - 1, i + LOOK_BACK); n++) if (n !== i) still += says(i, n);
+    return still < SURELY_STILL || !isWhole(i);
+  });
+}
+
+function eyeIn(sight: Sight, { focal, width, height, lens }: Seen): Eye {
+  const { cutOff, ...corners } = cornersOf(sight.outline, width);
+  return eyeOf(sight, STILL, { rays: straightRays(corners, focal, width, height, lens), cutOff });
+}
+
 /** The same with the small groups, down to single pictures. */
 export function stillGroups(sights: Sight[], { focal, width, height, lens }: Seen, compared = nothing): number[][] {
-  const hand = handsOn(sights.map((s) => s.hand));
   const rays = sights.map(({ object }) => straightRays(object, focal, width, height, lens));
   const roomRays = sights.map(({ room }) => straightRays(room, focal, width, height, lens));
   const alike = (kind: 'object' | 'room', j: number, i: number) => compared(kind, sights[j].picture, sights[i].picture) ?? compare(kind, sights[j][kind], sights[i][kind]);
@@ -126,6 +189,8 @@ export function stillGroups(sights: Sight[], { focal, width, height, lens }: See
     const counted = countAgreeing(sights[j], sights[i], alike('room', j, i), roomRays[j], roomRays[i], focal);
     return evidence(counted, rightShare(degreesBetween(sights[i], sights[j])), WRONG_SHARE) > ROOM_DISAGREES;
   };
+  const agreeing = (i: number, j: number) => countAgreeing(sights[j], sights[i], alike('object', j, i), rays[j], rays[i], focal);
+  const hand = realHands(sights, { focal, width, height, lens }, compared);
   const near = sights.flatMap((_, i) => {
     let first = true;
     return Array.from({ length: Math.min(i, LOOK_BACK) }, (__, n) => i - 1 - n).filter((j) => !hand[i] && !hand[j]).map((j) => {
@@ -133,7 +198,7 @@ export function stillGroups(sights: Sight[], { focal, width, height, lens }: See
       const roomDoubts = i - j <= ROOM_LOOK_BACK && !roomAgrees(i, j);
       const nearest = first && !roomDoubts;
       if (nearest) first = false;
-      return { i, j, nearest, degrees, roomDoubts, counted: countAgreeing(sights[j], sights[i], alike('object', j, i), rays[j], rays[i], focal) };
+      return { i, j, nearest, degrees, roomDoubts, counted: agreeing(i, j) };
     });
   });
   const trust = trustIn(near.filter(({ nearest }) => nearest));
@@ -149,10 +214,7 @@ export function stillGroups(sights: Sight[], { focal, width, height, lens }: See
     says[i].set(j, value);
     says[j].set(i, value);
   }
-  const eyes = sights.map((sight): Eye => {
-    const { cutOff, ...corners } = cornersOf(sight.outline, width);
-    return eyeOf(sight, STILL, { rays: straightRays(corners, focal, width, height, lens), cutOff });
-  });
+  const eyes = sights.map((sight) => eyeIn(sight, { focal, width, height, lens }));
   const groups = gather(sights.flatMap((_, i) => (hand[i] ? [] : [i])), says).flatMap((group) => sortedByOutlines(group, eyes, says));
   return joinByOutlines(groups, eyes, (a, b) => {
     const said = a.flatMap((i) => b.flatMap((j) => says[i].get(j) ?? []));

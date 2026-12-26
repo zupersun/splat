@@ -22,6 +22,9 @@ const TRIES = 1500;
 /** A point within the outline in more than this share of the pictures is the object's own. Less than all, because outlines are not always right. */
 const ON_OBJECT = 0.7;
 
+/** From 0 to 1, how much the pictures must agree on where up is. A sensor that means something else says something else from every side. */
+const AGREED = 0.9;
+
 /** `points` are the places in the room that the cameras were found from. */
 export function placeOf(shots: Shot[], points: Vec3[]): Place {
   const centre = middle(shots);
@@ -30,8 +33,15 @@ export function placeOf(shots: Shot[], points: Vec3[]): Place {
     return (Math.hypot(box.right - box.left, box.bottom - box.top) / 2 / camera.f) * depth;
   });
   const reach = percentile(sizes, 0.8) * ROOM;
-  const lean = normalize(shots.reduce<Vec3>((sum, { camera: { R } }) => add(sum, [-R[3], -R[4], -R[5]]), [0, 0, 0]));
-  return { centre, reach, ...findTable(points.filter((X) => !isOnObject(X, shots)), centre, reach, lean) };
+  return { centre, reach, ...findTable(points.filter((X) => !isOnObject(X, shots)), centre, reach, roughlyUp(shots)) };
+}
+
+/** Up by the motion sensor, however the phone was held. Without one, up is where most pictures have their upper edge. */
+function roughlyUp(shots: Shot[]): Vec3 {
+  const inRoom = (up: (shot: Shot) => Vec3, some: Shot[]) => scale(some.reduce<Vec3>((sum, shot) => add(sum, turn(transpose(shot.camera.R), up(shot))), [0, 0, 0]), 1 / some.length);
+  const felt = shots.filter(({ up }) => up);
+  const up = felt.length * 2 > shots.length ? inRoom((shot) => shot.up!, felt) : null;
+  return normalize(up && length(up) >= AGREED ? up : inRoom(() => [0, -1, 0], shots));
 }
 
 /**

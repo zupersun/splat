@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Sightings } from '../shape/features';
-import { orientationToQuaternion } from './motion';
+import { orientationToQuaternion, type Quaternion } from './motion';
 import { SideFinder, turnTo, type Look } from './sides';
 
 // A drum with a colourful side stands on a speckled floor, and the phone looks at it from 60 cm.
@@ -17,12 +17,14 @@ type Spot = [number, number, number];
 const floor: Spot[] = Array.from({ length: 260 }, (_, i) => [(noise(i, 1) - 0.5) * 1.2, (noise(i, 2) - 0.5) * 1.2, noise(i, 3) * 0.02]);
 const onDrum = Array.from({ length: 160 }, (_, i) => ({ angle: noise(i, 4) * 360, z: noise(i, 5) * DRUM.height }));
 
-/** The phone stands at `around` degrees, clockwise, and the drum was turned by `turned`. */
-function picture(around: number, turned: number, hand = 0) {
+/** The phone stands at `around` degrees, clockwise, and the drum was turned by `turned`. The phone itself is rolled clockwise by `roll`. */
+function picture(around: number, turned: number, hand = 0, roll = 0) {
   const [s, c] = [Math.sin(around * DEGREES), Math.cos(around * DEGREES)];
   const [sd, cd] = [Math.sin(DOWN * DEGREES), Math.cos(DOWN * DEGREES)];
   // At first the phone is south of the drum and faces north.
-  const forward: Spot = [s * cd, c * cd, -sd], right: Spot = [c, -s, 0], below: Spot = [-s * sd, -c * sd, -cd];
+  const forward: Spot = [s * cd, c * cd, -sd], level: Spot = [c, -s, 0], under: Spot = [-s * sd, -c * sd, -cd];
+  const [sr, cr] = [Math.sin(roll * DEGREES), Math.cos(roll * DEGREES)];
+  const right = level.map((v, k) => v * cr + under[k] * sr) as Spot, below = level.map((v, k) => under[k] * cr - v * sr) as Spot;
   const eye: Spot = [-forward[0] * FAR, -forward[1] * FAR, -forward[2] * FAR + DRUM.height / 2];
   const dot = (a: Spot, b: Spot) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -66,14 +68,16 @@ function picture(around: number, turned: number, hand = 0) {
     rgb.set(colour, (v * width + u) * 3);
   }
   // Clockwise is the other way round for the browser's compass.
-  return { sightings, small: { width, height, rgb }, held: orientationToQuaternion(-around, 90 - DOWN, 0) };
+  const [x, y, z, w] = orientationToQuaternion(-around, 90 - DOWN, 0);
+  const [q, p] = [Math.sin((-roll * DEGREES) / 2), Math.cos((-roll * DEGREES) / 2)];
+  return { sightings, small: { width, height, rgb }, held: [x * p + y * q, y * p - x * q, z * p + w * q, w * p - z * q] as Quaternion };
 }
 
-function watch(moments: { around: number; turned: number; hand?: boolean }[], hasSensor = true): Look[] {
+function watch(moments: { around: number; turned: number; hand?: boolean; roll?: number }[], hasSensor = true): Look[] {
   const finder = new SideFinder();
-  return moments.map(({ around, turned, hand }, i) => {
+  return moments.map(({ around, turned, hand, roll }, i) => {
     // The hand looks different in every picture.
-    const { sightings, small, held } = picture(around, turned, hand ? i : 0);
+    const { sightings, small, held } = picture(around, turned, hand ? i : 0, roll);
     return finder.add(sightings, small, hasSensor ? held : undefined, i ? {} : { tap: { x: 0.5, y: 0.5 } });
   });
 }
@@ -137,6 +141,17 @@ it('goes on counting from the same side after a pause, even when the sensor has 
   }
 });
 
+it('goes on from what was kept as if it had never stopped', () => {
+  const moments = [0, 0, 15, 15, 30, 30, 45, 45].map((by, i) => ({ around: (i % 2) * 2 + i, turned: -by }));
+  let finder = new SideFinder();
+  const looks = moments.map(({ around, turned }, i) => {
+    finder = SideFinder.from(structuredClone(finder.findings));
+    const { sightings, small, held } = picture(around, turned);
+    return finder.add(sightings, small, held, i ? {} : { tap: { x: 0.5, y: 0.5 } });
+  });
+  expect(looks).toEqual(watch(moments));
+});
+
 it('says that it guesses when the object shows another side after a pause', () => {
   const looks = pauseIn(lap(0, 60), lap(60, 80, -140), 0);
   expect(looks.at(-1)!.unsure).toBe(false);
@@ -187,4 +202,21 @@ it('is not thrown off by a side that looks somewhat different when nobody touche
     return finder.add(plain.sightings, small, held, i ? {} : { tap: { x: 0.5, y: 0.5 } });
   });
   expect(looks.filter((l) => l.unsure)).toEqual([]);
+});
+
+it.each([['sideways', () => 90], ['upside down', () => 180], ['turned halfway through', (i: number) => (i < 6 ? 0 : 90)], ['turned slowly', (i: number) => i * 15]])('counts the same sides when the phone is held %s', (_, roll) => {
+  const looks = watch(Array.from({ length: 13 }, (_, i) => ({ around: i * 10, turned: 0, roll: roll(i) })));
+  expect(looks.filter((l) => l.unsure || l.stand > 0)).toEqual([]);
+  expect(Math.abs(looks.at(-1)!.side - 120)).toBeLessThan(12);
+});
+
+it('still sees that the object was turned after the phone was', () => {
+  const looks = watch([
+    ...Array.from({ length: 4 }, (_, i) => ({ around: i * 10, turned: 0 })),
+    ...Array.from({ length: 4 }, (_, i) => ({ around: 30 + i * 10, turned: 0, roll: 90 })),
+    ...[1, 2].map(() => ({ around: 60, turned: 0, hand: true, roll: 90 })),
+    ...Array.from({ length: 4 }, (_, i) => ({ around: 60 + i * 10, turned: 100, roll: 90 })),
+  ]);
+  expect(looks[7].stand).toBe(0);
+  expect(looks.at(-1)!.stand).toBe(1);
 });

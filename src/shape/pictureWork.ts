@@ -3,16 +3,18 @@
 // while the person films. When it is done makes no difference to the outcome,
 // and whatever is missing in the end is done then.
 
-import { ask, PHONE_LENS, readFeatures, startReader, type RoomPairs } from './cameras';
-import type { PictureFeatures, Sightings } from './features';
+import { ask, PHONE_LENS, readFeatures, startReader, type RoomPairs, type SolvedScan } from './cameras';
+import type { LookAlike, PictureFeatures, Sightings } from './features';
 import type { Piece } from './crew';
+import { inHalf, isLong } from './half';
 import { Helpers } from './helpers';
+import type { KeptPairs, Keeper } from './kept';
 import { Matcher } from './match';
 import { FEWEST, pairToCheck, type PairToCheck } from './pairCheck';
 import { within } from './patience';
 import { nearInTime, type Compared } from './positions';
 import type { CutOut, Lens, Outline } from './shot';
-import type { SolveInput } from './fromScan';
+import type { SolvedObject, SolveInput } from './fromScan';
 import { STILL } from './vec';
 
 export interface WorkInput {
@@ -52,6 +54,16 @@ const LOT = 24;
 const MOST_CUT = 60;
 
 const keyOf = (a: number, b: number) => a * 1000 + b;
+const inOrder = (a: number, b: number): [number, number] => (a < b ? [a, b] : [b, a]);
+
+/** What a finished build of fewer pictures found. */
+export interface Before {
+  solved: SolvedScan;
+  /** The pictures it looked at. */
+  used: Set<number>;
+  /** How many there were. */
+  pictures: number;
+}
 
 export class PictureWork {
   /** By number of the picture. */
@@ -72,9 +84,121 @@ export class PictureWork {
   /** The number the matcher knows a picture by. */
   private numbers = new Map<number, number>();
   private filming = true;
+  /** Milliseconds while filming, for the log. */
+  private readonly spent = { reading: 0, comparing: 0 };
   private cutting: Promise<CutOut | undefined> | undefined;
+  /** Half of the pictures were tried and were not enough. */
+  needsAll = false;
+  /** The object was turned, as far as the guide can tell. */
+  isTurned = false;
+  /** What half of the pictures gave, when that was not enough by itself. */
+  half: (SolvedObject & { felt: boolean }) | undefined;
+  /** The others can wait. */
+  private onlyHalf = false;
+  private keeper: Keeper | undefined;
+  /** What an earlier build left there. */
+  private left: KeptPairs | undefined;
+  /** Of what was found in each picture, see KeptPicture. */
+  private ids: (number | undefined)[] = [];
+  /** Pictures as the earlier build saw them. What it found out about any two of these holds. */
+  private readonly asBefore = new Set<number>();
+  /** Pictures that were compared with those just before and after them. */
+  private readonly beside = new Set<number>();
+  private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly log: (line: string) => void) {}
+
+  /** Where earlier builds of this scan left what they found, and where this one does. Comes before the pictures. */
+  keepIn(keeper: Keeper): void {
+    this.keeper = keeper;
+    this.working = this.fromKeeper(() => keeper.pairs()).then((left) => {
+      this.left = left;
+      this.working = undefined;
+      if (this.filming && this.next() !== undefined) this.goOn();
+    });
+  }
+
+  /** Undefined when storage has nothing, or fails. */
+  private async fromKeeper<T>(ask: () => Promise<T | undefined>): Promise<T | undefined> {
+    if (!this.keeper) return undefined;
+    try {
+      return await within(ask());
+    } catch (error) {
+      this.log(`nothing is kept: ${error}`);
+      this.keeper = undefined; // It would not get better, and each wait is long.
+      return undefined;
+    }
+  }
+
+  private keep(save: (keeper: Keeper) => Promise<void>): void {
+    this.saving = this.saving.then(() => this.fromKeeper(() => save(this.keeper!)));
+  }
+
+  /** What was found in a picture is new. */
+  private keepPicture(index: number, { outline, solvePixels }: Given): void {
+    const features = this.features[index];
+    if (!features) return;
+    const id = (this.ids[index] = Date.now() + Math.random());
+    this.keep((keeper) => keeper.savePicture(index, { id, outline, solvePixels, features }));
+  }
+
+  /** Whether an earlier build left the picture, read in the same way. */
+  private async recall(index: number, { outline, solvePixels }: Given): Promise<boolean> {
+    const kept = await this.fromKeeper(() => this.keeper!.picture(index));
+    if (!kept || kept.solvePixels !== solvePixels || !sameOutline(kept.outline, outline)) return false;
+    this.features[index] = kept.features;
+    this.ids[index] = kept.id;
+    const { left } = this;
+    if (left?.ids[index] !== kept.id) return true;
+    const alike = new Map<string, LookAlike[]>();
+    for (const other of this.asBefore) {
+      const [a, b] = inOrder(index, other);
+      const key = keyOf(a, b);
+      if (left.matches.has(key)) this.matches.set(key, Array.from(left.matches.get(key)!));
+      if (left.checked.has(key)) this.checked.set(key, left.checked.get(key)!);
+      for (const name of [`object ${a} ${b}`, `room ${a} ${b}`]) if (left.compared.has(name)) alike.set(name, inPairs(left.compared.get(name)!));
+    }
+    this.compared.push(Promise.resolve(alike));
+    this.asBefore.add(index);
+    this.beside.add(index);
+    return true;
+  }
+
+  /** The finished build of the first pictures, if it was about the same object. It is read from storage. */
+  async before(input: WorkInput): Promise<Before | undefined> {
+    await this.stopFilming(input);
+    const { left } = this;
+    if (!left || left.ids.length > input.pictures.length) return undefined;
+    const used = left.ids.flatMap((id, i) => (id === undefined ? [] : [i]));
+    for (const i of used) {
+      if (this.features[i] === undefined) await this.recall(i, givenIn(input, i));
+      if (!this.asBefore.has(i)) return undefined;
+    }
+    return { solved: left.solved, used: new Set(used), pictures: left.ids.length };
+  }
+
+  /** The cameras are right, for `before` of the next build. `features` has those of the pictures that were looked at. */
+  keepCameras({ cameras, focal, width, height, lens, points, refined, features }: SolvedScan & { features: unknown[] }): void {
+    const ids = features.map((found, i) => (found ? this.ids[i] : undefined));
+    this.keep(async (keeper) => {
+      const parts = await Promise.all(this.compared);
+      await keeper.savePairs({
+        ids,
+        matches: new Map([...this.matches].map(([key, numbers]) => [key, Int32Array.from(numbers)])),
+        checked: this.checked,
+        compared: new Map(parts.flatMap((part) => [...part].flatMap(([name, alike]) => (alike ? [[name, Int32Array.from(alike.flatMap(({ a, b }) => [a, b]))] as const] : [])))),
+        solved: { cameras, focal, width, height, lens, points, refined },
+      });
+    });
+  }
+
+  /** When all of it is in storage. */
+  async kept(): Promise<void> {
+    if (!this.keeper) return;
+    const began = performance.now();
+    await this.saving;
+    this.log(`kept for filming more, after ${((performance.now() - began) / 1000).toFixed(1)}`);
+  }
 
   /** They may come in any order. */
   add(index: number, given: Given): void {
@@ -102,29 +226,64 @@ export class PictureWork {
       });
   }
 
-  /** One after the other, to leave the phone enough for the camera. */
+  /** One is read while the one before is compared. No more at once, to leave the phone enough for the camera. */
   private async takeAll(): Promise<void> {
-    for (let index: number | undefined; this.filming && (index = this.next()) !== undefined; ) {
-      const { picture, outline, solvePixels } = this.given.get(index)!;
-      this.reader ??= startReader();
-      const answer = await within(ask(this.reader, { kind: 'features', picture, outline, solvePixels, ahead: this.sightings[index] }));
-      this.features[index] = 'features' in answer ? answer.features : null;
-      if ('features' in answer && answer.whole) this.unsaved.set(index, answer.whole);
-      this.sightings[index] = undefined; // Now part of the features. `finish` is given them again.
-      if (!this.features[index]) continue;
-      const others = this.read().filter((other) => other !== index && mayBeAsked(Math.min(index, other), Math.max(index, other)));
-      const pairs = others.map((other): [number, number] => (other < index ? [other, index] : [index, other]));
-      await Promise.all([this.compare(index), within(this.match(pairs))]);
-      await this.check(pairs.flatMap(([a, b]) => {
-        const matches = this.matches.get(keyOf(a, b))!;
-        return matches.length / 2 < FEWEST ? [] : [pairToCheck(this.features[a]!, this.features[b]!, a, b, matches, PHONE_LENS)];
-      }));
+    const relating: Promise<void>[] = [];
+    try {
+      for (let index: number | undefined; this.filming && (index = this.next()) !== undefined; ) {
+        const given = this.given.get(index)!;
+        const { picture, outline, solvePixels } = given;
+        if (await this.recall(index, given)) {
+          this.sightings[index] = undefined;
+          await relating.at(-1);
+          relating.push(this.relate(index));
+          relating.at(-1)?.catch(() => {});
+          continue;
+        }
+        this.reader ??= startReader();
+        const began = performance.now();
+        const answer = await within(ask(this.reader, { kind: 'features', picture, outline, solvePixels, ahead: this.sightings[index] }));
+        this.spent.reading += performance.now() - began;
+        this.features[index] = 'features' in answer ? answer.features : null;
+        this.keepPicture(index, given);
+        if ('features' in answer && answer.whole) this.unsaved.set(index, answer.whole);
+        this.sightings[index] = undefined; // Now part of the features. `finish` is given them again.
+        await relating.at(-1);
+        if (this.features[index]) relating.push(this.relate(index));
+        relating.at(-1)?.catch(() => {}); // Heard of when it is waited for.
+      }
+    } finally {
+      await relating.at(-1);
     }
   }
 
-  /** The first picture that all is known about, or that was left out while filming. */
+  /** Compares a picture with those that were read before it. */
+  private async relate(index: number): Promise<void> {
+    const began = performance.now();
+    const read = this.read().filter((other) => other !== index);
+    if (this.asBefore.has(index) && read.every((other) => this.asBefore.has(other))) return;
+    // With known cameras Splat.js is not needed, and mend.ts asks for every pair.
+    const pairs = read.map((other) => inOrder(index, other)).filter(([a, b]) => (this.left || mayBeAsked(a, b)) && !this.matches.has(keyOf(a, b)));
+    await Promise.all([this.compare(index), within(this.match(pairs))]);
+    await this.check(pairs.flatMap(([a, b]) => {
+      const matches = this.matches.get(keyOf(a, b))!;
+      return matches.length / 2 < FEWEST ? [] : [pairToCheck(this.features[a]!, this.features[b]!, a, b, matches, PHONE_LENS)];
+    }));
+    this.spent.comparing += performance.now() - began;
+  }
+
+  /**
+   * The next picture that all is known about, or that was left out while filming. Those first that an earlier build
+   * left, then those that may be enough, see half.ts. Of the others only the ones around a turn are ever needed, and
+   * nobody knows of a turn before it comes. So the newest are read first.
+   */
   private next(): number | undefined {
-    return [...this.given.keys()].filter((i) => this.features[i] === undefined && i < this.sightings.length).sort((a, b) => a - b)[0];
+    return [...this.given.keys()].filter((i) => this.features[i] === undefined && i < this.sightings.length && (!this.onlyHalf || inHalf(i)))
+      .sort((a, b) => Number(this.isLeft(b)) - Number(this.isLeft(a)) || Number(inHalf(b)) - Number(inHalf(a)) || (inHalf(a) ? a - b : b - a))[0];
+  }
+
+  private isLeft(index: number): boolean {
+    return this.left?.ids[index] !== undefined;
   }
 
   private read(): number[] {
@@ -133,6 +292,7 @@ export class PictureWork {
 
   /** With those just before and after it that were read already. */
   private compare(index: number): Promise<unknown> {
+    this.beside.add(index);
     const pictures = this.features.map((found, i) => (found && nearInTime(i, index) ? { object: found.object, room: found.room } : null));
     const piece = { kind: 'compare', pictures: Array.from(pictures, (p) => p ?? null), only: index } as const;
     const found = this.help([piece]).then(([all]) => all);
@@ -165,49 +325,73 @@ export class PictureWork {
     pairs.forEach(([a, b], i) => this.matches.set(keyOf(a, b), found[i]));
   }
 
-  /** All that solving the pictures so far takes. Null when there is still something to find out about them. */
-  async known(hands: boolean[], turns: SolveInput['turns'], pauses?: number[]): Promise<SolveInput | null> {
-    while (this.working) await this.working; // More may have come in just as it stopped.
+  /**
+   * All that solving the pictures so far takes. Null when there is still something to find out about them,
+   * or about half of them if that may do, or once `signal` says that nobody waits for it any more.
+   */
+  async known(hands: boolean[], turns: SolveInput['turns'], pauses?: number[], signal?: AbortSignal): Promise<SolveInput | null> {
+    this.onlyHalf = this.mayDoWithHalf(hands.length, turns);
+    const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
+    while (this.working && !signal?.aborted) await Promise.race([this.working, stopped]); // More may have come in just as it stopped.
     const given = hands.map((_, i) => this.given.get(i));
-    if (!this.filming || this.given.size !== hands.length || !given.every((one, i) => one && this.features[i] !== undefined)) return null;
+    if (signal?.aborted || !this.filming || this.given.size !== hands.length || !given.every((one, i) => one && (this.features[i] !== undefined || (this.onlyHalf && !inHalf(i))))) {
+      this.onlyHalf = false;
+      if (this.filming) this.goOn();
+      return null;
+    }
     const all = given as Given[];
     return { pictures: all.map(({ picture }) => picture), sightings: [], outlines: all.map(({ outline }) => outline), solvePixels: all[0].solvePixels, hands, turns, pauses };
   }
 
   /** After `finish`, when there are more pictures after all. */
   goOnFilming(): void {
+    const isReading = this.filming && this.working;
     this.filming = true;
+    this.half = undefined;
+    this.onlyHalf = false;
+    if (isReading) return;
+    this.reader?.terminate();
     this.reader = undefined;
     this.goOn();
   }
 
-  /** Does the rest. Call `end` when the outcome is no longer needed. */
-  async finish(input: WorkInput, signal: AbortSignal, onProgress: (share: number) => void, onSightings: (picture: number, found: Sightings) => void): Promise<Work> {
+  private async stopFilming(input: WorkInput): Promise<void> {
     this.filming = false;
     await this.working;
     if (!this.isAbout(input)) this.forget();
-    const ready = new Set(this.read());
+  }
+
+  /** Does the rest, or only what is `wanted`: then it can be called again for all. Call `end` when the outcome is no longer needed. */
+  async finish(input: WorkInput, signal: AbortSignal, onProgress: (share: number) => void, onSightings: (picture: number, found: Sightings) => void, wanted: (picture: number) => boolean = () => true): Promise<Work> {
+    await this.stopFilming(input);
     const { log } = this;
-    if (ready.size) log(`${ready.size} of ${input.pictures.length} pictures were read ahead, and ${this.matches.size} pairs compared`);
+    if (this.keeper) for (let i = 0; i < input.pictures.length; i++) if (wanted(i) && this.features[i] === undefined) await this.recall(i, givenIn(input, i));
+    const known = this.features.slice();
+    const ready = new Set(this.read().filter((i) => this.beside.has(i)));
+    if (this.asBefore.size) log(`${this.asBefore.size} pictures are known from the build before`);
+    const ahead = [...ready].filter((i) => !this.asBefore.has(i)).length;
+    if (ahead) log(`${ahead} of ${input.pictures.length} pictures were read ahead, in ${(this.spent.reading / 1000).toFixed(1)}, and ${this.matches.size} pairs compared, in ${(this.spent.comparing / 1000).toFixed(1)}`);
     const { pictures, sightings, outlines, solvePixels } = input;
-    this.features = await readFeatures(pictures, sightings, outlines, solvePixels, signal, log, onProgress, onSightings, this.features);
+    const found = await readFeatures(pictures, sightings, outlines, solvePixels, signal, log, onProgress, onSightings, pictures.map((_, i) => (wanted(i) ? known[i] : null)));
+    this.features = pictures.map((_, i) => (wanted(i) ? found[i] : this.features[i]));
     this.reader?.terminate();
     this.unsaved.forEach((found, i) => onSightings(i, found));
-    const features = Array.from(this.features, (found) => found ?? null);
-    const [all, late] = [this.features, features.map((_, i) => i).filter((i) => !ready.has(i))];
+    const all = this.features;
+    const late = all.map((_, i) => i).filter((i) => !ready.has(i) && wanted(i));
+    for (const i of late) if (!known[i]) this.keepPicture(i, givenIn(input, i));
     // Each with those before it, so that every two are compared once.
     this.features = all.map((found, i) => (ready.has(i) ? found : undefined));
     for (const i of late) {
       this.features[i] = all[i];
       if (all[i]) this.compare(i);
     }
-    this.features = features;
+    this.features = all;
     // Without an answer, findPositions compares them itself.
     const compared = Promise.all(this.compared).then((parts): Compared => {
       const known = new Map(parts.flatMap((part) => [...part]));
       return (kind, a, b) => known.get(`${kind} ${a} ${b}`);
     }).catch((): Compared => () => undefined);
-    return { features, compared, pairs: this.pairs };
+    return { features: all.map((one, i) => (wanted(i) && one) || null), compared, pairs: this.pairs };
   }
 
   private readonly pairs: RoomPairs = {
@@ -238,9 +422,14 @@ export class PictureWork {
    * known for that, so it is done beside sorting them by how the object lay.
    */
   cutOut({ pictures, outlines }: WorkInput, { focal, width, lens }: { focal: number; width: number; lens: Lens }): void {
-    if (pictures.length > MOST_CUT) return;
     const shown = outlines.flatMap((outline, i) => (outline ? [{ kind: 'shot', order: { image: pictures[i], outline, pose: STILL, focal, width, lens } } as const] : []));
+    if (shown.length > MOST_CUT) return;
     this.cutting = this.help(shown).then((cut) => ({ focal, lens, shots: outlines.map((outline) => (outline ? cut.shift()! : null)) }), () => undefined);
+  }
+
+  /** Whether every second picture may do. Not without the motion sensor, which tells whether the cameras are right. After a pause it may: an object that was moved meanwhile shows in the half too. */
+  mayDoWithHalf(count: number, turns: SolveInput['turns']): boolean {
+    return !this.needsAll && isLong(count, this.isTurned) && turns.filter(Boolean).length > count / 2;
   }
 
   /** What was cut out, if it goes with these cameras. */
@@ -252,17 +441,22 @@ export class PictureWork {
   /** Another tap gives other outlines, and a rougher build smaller pictures. */
   isAbout({ pictures, outlines, solvePixels }: WorkInput): boolean {
     return this.features.every((_, i) => {
-      const { outline, solvePixels: pixels } = this.given.get(i)!;
-      return i < pictures.length && pixels === solvePixels && sameOutline(outline, outlines[i]);
+      const given = this.given.get(i);
+      // Without one, it was read for the build itself.
+      return !given || (i < pictures.length && given.solvePixels === solvePixels && sameOutline(given.outline, outlines[i]));
     });
   }
 
   private forget(): void {
     this.log('what was found ahead is about something else');
+    this.half = undefined;
     this.features = [];
     this.matches.clear();
     this.checked.clear();
     this.compared = [];
+    this.ids = [];
+    this.asBefore.clear();
+    this.beside.clear();
     this.close();
   }
 
@@ -280,6 +474,9 @@ export class PictureWork {
     this.close();
   }
 }
+
+const givenIn = ({ pictures, outlines, solvePixels }: WorkInput, index: number): Given => ({ picture: pictures[index], outline: outlines[index], solvePixels });
+const inPairs = (numbers: Int32Array): LookAlike[] => Array.from({ length: numbers.length / 2 }, (_, i) => ({ a: numbers[i * 2], b: numbers[i * 2 + 1] }));
 
 const inLots = (pairs: PairToCheck[]) =>
   Array.from({ length: Math.ceil(pairs.length / LOT) }, (_, i) => ({ kind: 'check', pairs: pairs.slice(i * LOT, (i + 1) * LOT) }) as const);

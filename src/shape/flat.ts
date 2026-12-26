@@ -4,9 +4,10 @@
 // pictures of a flat thing are stretched copies of each other, and that can be
 // worked out from the thing alone, wherever it hangs or lies.
 
+import { rollAt, uprightAxes } from '../capture/motion';
 import { lookAlikes, type ObjectFeatures } from './features';
 import { windowAround, type Outline } from './shot';
-import { add, cross, dice, dot, multiply, normalize, scale, solveSystem, turn, type Mat3, type Vec3 } from './vec';
+import { add, cross, dice, dot, length, multiply, normalize, scale, solveSystem, turn, type Mat3, type Vec3 } from './vec';
 
 export interface Flat {
   /** `H` takes a spot on the sheet, as [right, down, 1], to pixels of the picture as it was given to the solver. */
@@ -33,7 +34,8 @@ const TRIES = 400;
 /** Degrees between the outermost cameras. Seen from one side only, everything looks flat. */
 const SPREAD = 20;
 
-export function findFlat(features: (ObjectFeatures | null)[], outlines: (Outline | null)[], width: number, height: number): Flat | null {
+/** `ups` says for each picture where up is as its camera saw it. */
+export function findFlat(features: (ObjectFeatures | null)[], outlines: (Outline | null)[], width: number, height: number, ups: (Vec3 | undefined)[] = []): Flat | null {
   const usable = features.flatMap((f, i) => (f && outlines[i] && f.n >= ENOUGH ? [i] : []));
   if (usable.length < SAMPLE) return null;
   const between = (from: number, to: number): Mat3 | null => {
@@ -56,7 +58,7 @@ export function findFlat(features: (ObjectFeatures | null)[], outlines: (Outline
 
   const window = windowAround(outlines[first]!, width);
   if (!window) return null;
-  const { sheet, spread } = layFlat([...found.values()], window.box, width, height);
+  const { sheet, spread } = layFlat([...found.values()], window.box, width, height, ups[first]);
   if (spread < SPREAD) return null;
   return { width, height, others: outlines.filter(Boolean).length - found.size, views: [...found].sort(([a], [b]) => a - b).map(([picture, H]) => ({ picture, H: multiply(H, sheet) })) };
 }
@@ -145,24 +147,31 @@ const LENSES = [0.7, 0.74, 0.78, 0.82, 0.86, 0.9, 0.95];
 const [USUAL_LENS, LENS_VARIES] = [0.8, 0.08];
 /** Counts a lens that is LENS_VARIES from the usual one as much as sides that are this unequal. */
 const LENS_MATTERS = 1e-5;
+/** Seen from more or less above, a small sway of the phone changes where up is by a lot. Then it only says which edge of the picture is the upper one. It is the sine of 25 degrees. */
+const STEEP = 0.42;
+const QUARTER = Math.PI / 2;
 /** Degrees that the sheet may lean away from the first camera. */
 const MOST_LEAN = 70;
 
 /**
  * How the sheet leans in the first picture. With the right answer, a square on
  * it is a square in front of every camera. `spread` is the angle between the
- * outermost cameras, in degrees.
+ * outermost cameras, in degrees. `up` keeps it upright when the phone was not.
  */
-function layFlat(stretches: Mat3[], box: { left: number; top: number; right: number; bottom: number }, width: number, height: number): { sheet: Mat3; spread: number } {
+function layFlat(stretches: Mat3[], box: { left: number; top: number; right: number; bottom: number }, width: number, height: number, up: Vec3 = [0, -1, 0]): { sheet: Mat3; spread: number } {
   const longer = Math.max(width, height);
   const setUp = ([a, b, lens]: number[]) => {
     const f = lens * longer;
     const K = [f, 0, width / 2, 0, f, height / 2, 0, 0, 1];
     const back = [1 / f, 0, -width / 2 / f, 0, 1 / f, -height / 2 / f, 0, 0, 1];
     const facing = normalize([a, b, 1]);
-    const right = normalize(add([1, 0, 0], scale(facing, -facing[0])));
-    const down = cross(facing, right);
     const middle = turn(back, [(box.left + box.right) / 2, (box.top + box.bottom) / 2, 1]);
+    // Right in the picture, turned back by as much as the phone was rolled there.
+    const steep = length(cross(up, normalize(middle))) < STEEP;
+    const roll = steep ? Math.round(rollAt(up, middle) / QUARTER) * QUARTER : rollAt(up, middle);
+    const level: Vec3 = [...uprightAxes(roll).right, 0];
+    const right = normalize(add(level, scale(facing, -dot(level, facing))));
+    const down = cross(facing, right);
     const sheet = [right[0], down[0], middle[0], right[1], down[1], middle[1], right[2], down[2], middle[2]];
     return { K, back, sheet };
   };

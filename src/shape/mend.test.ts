@@ -61,6 +61,14 @@ describe('mendCameras', () => {
     expectRight(await mendCameras(solvedWith(all.filter(([i]) => i < 6)), PICTURES, pairsWith()), numbers);
   });
 
+  it('places many at once where most of a scan is new, and those out of reach after them', async () => {
+    const lines: string[] = [];
+    const added = await mendCameras(solvedWith(all.filter(([i]) => i < 6)), PICTURES, pairsWith([], 200), (line) => lines.push(line), true);
+    expectRight(added, numbers);
+    // Pictures share spots with those up to three apart, so 9 to 11 had to wait for 6 to 8.
+    expect(lines[0].match(/placed ([^;]*)/)![1].match(/\d+(?= \()/g)).toEqual(['6', '7', '8', '9', '10', '11']);
+  });
+
   it('places a picture with too few matches for the solver', async () => {
     expectRight(await mendCameras(solvedWith(all.filter(([i]) => i !== 11)), PICTURES, pairsWith([], 40)), numbers);
   });

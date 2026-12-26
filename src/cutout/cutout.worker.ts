@@ -9,6 +9,7 @@ import { shown } from './findObject';
 import { Follower, type Seen } from './followObject';
 import { ThinFollower } from './followThin';
 import { HAND_PIXELS, lookAround, type Surroundings } from './hands';
+import type { Axes } from '../capture/motion';
 import { PORTRAIT_PIXELS, portraitOf, type Portrait } from '../capture/portrait';
 import { boxAround, contains, thicker, type Point } from './masks';
 import { Pictures } from './pictures';
@@ -36,6 +37,8 @@ export interface Outline {
 export interface Numbered {
   index: number;
   picture: Blob;
+  /** Up in the room as the camera saw it, if known. See motion.ts. */
+  up?: Axes;
 }
 export interface Pick {
   object: Picked;
@@ -118,12 +121,12 @@ async function answer(question: Question): Promise<Answer[Question['do']]> {
   }
   if (!engine) throw new Error('The model is not open');
   const { shot } = question;
-  pictures.add(shot.index, shot.picture);
+  pictures.add(shot);
 
   if (question.do === 'pick') {
     follower?.interrupt();
     const object = await pick(engine, question);
-    const picked = object && { object, outline: await outlineOf(shot.index, await engine.start(object.picture, object.view, object.prompt), object) };
+    const picked = object && { object, outline: await outlineOf(shot, await engine.start(object.picture, object.view, object.prompt), object) };
     pictures.keepOnly(follower?.needs ?? []);
     return picked;
   }
@@ -132,14 +135,14 @@ async function answer(question: Question): Promise<Answer[Question['do']]> {
     following = object;
     follower = new (object.thin === 'all' ? ThinFollower : Follower)(engine, await pictures.size(shot.index), object);
     if (after) {
-      for (const { index, picture } of after.shots) pictures.add(index, picture);
+      after.shots.forEach((one) => pictures.add(one));
       follower.resume(after.shots.map(({ index, outline: { mask, width, confidence, thin } }) => ({ index, mask: mask!, width, confidence, thin })), after.lost);
       return null;
     }
-    return { ...(await outlineOf(shot.index, await follower.begin(), object)), thin: follower.thin };
+    return { ...(await outlineOf(shot, await follower.begin(), object)), thin: follower.thin };
   }
   if (!follower || !following) throw new Error('There is nothing to follow');
-  const outline = { ...(await outlineOf(shot.index, await follower.next(shot.index), following)), thin: follower.thin };
+  const outline = { ...(await outlineOf(shot, await follower.next(shot.index), following)), thin: follower.thin };
   pictures.keepOnly(follower.needs);
   return outline;
 }
@@ -166,7 +169,7 @@ async function pick(model: Engine, { shot: { index }, tap: place, object, only }
   return model.find(index, tap);
 }
 
-async function outlineOf(index: number, seen: Seen | null, { thin }: Picked): Promise<Outline> {
+async function outlineOf({ index, up }: Numbered, seen: Seen | null, { thin }: Picked): Promise<Outline> {
   const size = await pictures.size(index);
   const [width, height] = scaled(size, OUTLINE_PIXELS);
   if (!seen) return { mask: null, width, height, confidence: 0, around: null, portrait: null };
@@ -174,7 +177,7 @@ async function outlineOf(index: number, seen: Seen | null, { thin }: Picked): Pr
   const [w, h] = scaled(size, HAND_PIXELS);
   const around = lookAround((await pictures.small(index, w, h)).data, paste(mask, seen.view, size, w, h), w, h);
   const [pw, ph] = scaled(size, PORTRAIT_PIXELS);
-  const portrait = portraitOf((await pictures.small(index, pw, ph)).data, paste(mask, seen.view, size, pw, ph), pw, ph);
+  const portrait = portraitOf((await pictures.small(index, pw, ph)).data, paste(mask, seen.view, size, pw, ph), pw, ph, up);
   const whole = paste(mask, seen.view, size, width, height);
   return { mask: thin === 'all' ? thicker(whole, width, THICKER) : whole, width, height, confidence: seen.confidence, around, portrait };
 }

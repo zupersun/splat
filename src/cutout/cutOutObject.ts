@@ -2,10 +2,11 @@
 // Those that were made while filming, or before the page was loaded again, are
 // taken over. The rest follow here, in the same way.
 
+import type { Axes } from '../capture/motion';
 import { phoneLog } from '../phoneLog';
 import { DownloadProblem } from '../problems';
 import type { Picked } from './engine';
-import type { After } from './cutout.worker';
+import type { After, Numbered } from './cutout.worker';
 import { REMEMBERS } from './followObject';
 import { handsNear } from './hands';
 import type { LiveOutlines } from './liveOutlines';
@@ -34,6 +35,8 @@ export interface CutOut {
 export interface CutOutOptions {
   /** Outlines from before, by number of the picture. */
   known?: (Outline | undefined)[];
+  /** By number of the picture. See `Numbered`. */
+  ups?: (Axes | undefined)[];
   /** The work that began while filming, which may still be going on. */
   live?: LiveOutlines;
   signal?: AbortSignal;
@@ -46,7 +49,7 @@ export interface CutOutOptions {
 }
 
 /** Null when there is no object at the tap. The model stays open. Fails with a DownloadProblem when there is no connection to fetch it. */
-export async function cutOutObject(outliner: Outliner, pictures: Blob[], tap: Tap, { known = [], live, signal, onProgress, onPicked, onOutline }: CutOutOptions = {}): Promise<CutOut | null> {
+export async function cutOutObject(outliner: Outliner, pictures: Blob[], tap: Tap, { known = [], ups, live, signal, onProgress, onPicked, onOutline }: CutOutOptions = {}): Promise<CutOut | null> {
   const started = performance.now();
   const outlines: (Outline | undefined)[] = pictures.map((_, i) => live?.outlines[i] ?? known[i]);
   let { object } = tap;
@@ -58,7 +61,7 @@ export async function cutOutObject(outliner: Outliner, pictures: Blob[], tap: Ta
     onOutline?.(index, outline);
     report();
   };
-  const shot = (index: number) => ({ index, picture: pictures[index] });
+  const shot = (index: number): Numbered => ({ index, picture: pictures[index], up: ups?.[index] });
 
   outliner.onLoading = (share) => { if (!signal?.aborted) onProgress?.('loading', share); };
   if (live) {
@@ -85,7 +88,7 @@ export async function cutOutObject(outliner: Outliner, pictures: Blob[], tap: Ta
     for (const way of ways) {
       const from = way.findIndex((i) => !outlines[i]);
       if (from < 0 && outlines[tap.picture]) continue;
-      const after = lastLooks(way.slice(0, Math.max(0, from)), pictures, outlines);
+      const after = lastLooks(way.slice(0, Math.max(0, from)), shot, outlines);
       const first = await orAborted(outliner.begin(object, shot(tap.picture), after), signal);
       if (first && !outlines[tap.picture]) keep(tap.picture, first);
       if (from < 0) continue;
@@ -123,10 +126,10 @@ export async function cutOutObject(outliner: Outliner, pictures: Blob[], tap: Ta
 }
 
 /** What the model has to see again, to go on after these pictures as if it had never stopped. They are in the order in which it saw them. */
-export function lastLooks(before: number[], pictures: Blob[], outlines: (Outline | undefined)[]): After | undefined {
+export function lastLooks(before: number[], shot: (index: number) => Numbered, outlines: (Outline | undefined)[]): After | undefined {
   const seen = before.filter((i) => outlines[i]!.mask).slice(-REMEMBERS);
   if (!seen.length) return undefined;
-  return { shots: seen.map((index) => ({ index, picture: pictures[index], outline: outlines[index]! })), lost: before.length - 1 - before.indexOf(seen.at(-1)!) };
+  return { shots: seen.map((index) => ({ ...shot(index), outline: outlines[index]! })), lost: before.length - 1 - before.indexOf(seen.at(-1)!) };
 }
 
 export function orAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {

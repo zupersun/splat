@@ -1,6 +1,8 @@
 // Reads the phone's own sense of how it is turned. The scan uses it to leave no
 // gaps, and the build to catch camera positions that the solver got wrong.
 
+import type { Turned } from '../quarters';
+
 /** x, y, z, w. */
 export type Quaternion = [number, number, number, number];
 
@@ -20,6 +22,38 @@ export function headingOf([x, y, z, w]: Quaternion): number {
   const north = -2 * (y * z - x * w);
   return Math.atan2(east, north) / (2 * Math.PI);
 }
+
+/** Along the camera's own axes. */
+export type Axes = [right: number, down: number, forward: number];
+
+/** Where up is as the camera sees it. */
+export function upFrom([x, y, z, w]: Quaternion): Axes {
+  return [2 * (x * z - y * w), -2 * (y * z + x * w), 2 * (x * x + y * y) - 1];
+}
+
+/**
+ * How far clockwise the phone is rolled, in radians: 0 when up in the room, see
+ * `upFrom`, is up in the picture, at the place that `ray` leads to. That place matters when
+ * the camera looks down steeply, because there up is another way on each side.
+ */
+export function rollAt([right, down, forward]: Axes, [x, y, z]: Axes): number {
+  return Math.atan2((forward * x) / z - right, (forward * y) / z - down);
+}
+
+/** What is right and down on something that stands upright, in the picture of a phone that is rolled so far. */
+export const uprightAxes = (roll: number): { right: [x: number, y: number]; down: [x: number, y: number] } => ({ right: [Math.cos(roll), -Math.sin(roll)], down: [Math.sin(roll), Math.cos(roll)] });
+
+/** With less than this share of gravity along the screen, the camera looks nearly straight down, and up in the picture could be anywhere. It is the sine of 12 degrees. */
+const LEANS = 0.2;
+
+/** By how much to turn a picture clockwise so that it is upright, but for less than an eighth. */
+export function quarterOf(up?: Axes): Turned {
+  if (!up || Math.hypot(up[0], up[1]) < LEANS) return 0;
+  return ((Math.round((rollAt(up, [0, 0, 1]) * 2) / Math.PI) * 90 + 360) % 360) as Turned;
+}
+
+/** Focal length of a phone's video, as a share of the longer side. */
+export const LENS = 0.78;
 
 /** Degrees between two ways of holding the phone. */
 export function turnBetween(a: Quaternion, b: Quaternion): number {

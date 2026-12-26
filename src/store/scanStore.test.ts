@@ -1,12 +1,27 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Outline } from '../cutout/cutOutObject';
 import type { Sightings } from '../shape/features';
+import type { KeptPairs, KeptPicture } from '../shape/kept';
 import { ScanGone, ScanStore } from './scanStore';
 
 const camera = { width: 1080, height: 1920, label: 'Back Camera' };
 const picture = (...bytes: number[]) => new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' });
+
+/** No room for these, until what earlier builds left is cleared. */
+function fill(store: ScanStore, names: string[]) {
+  type Inside = { transaction(stores: string[], mode?: IDBTransactionMode): Promise<IDBTransaction> };
+  const inside = store as unknown as Inside;
+  const open = inside.transaction.bind(store);
+  let isFull = true;
+  vi.spyOn(inside, 'transaction').mockImplementation(async (stores, mode) => {
+    if (mode === 'readwrite' && stores.includes('readings') && stores.includes('pairs')) isFull = false;
+    if (isFull && mode === 'readwrite' && stores.some((name) => names.includes(name))) throw new DOMException('full', 'QuotaExceededError');
+    return open(stores, mode);
+  });
+  return { fill: () => { isFull = true; } };
+}
 
 describe('ScanStore', () => {
   beforeEach(() => {
@@ -142,6 +157,43 @@ describe('ScanStore', () => {
     expect((await store.scans()).map(({ id }) => id)).toEqual([stays]);
   });
 
+  it('gives up what earlier builds left when there is no room for anything else', async () => {
+    const store = await ScanStore.open();
+    const [last, id] = [await store.createScan(camera), await store.createScan(camera)];
+    for (const scan of [last, id]) {
+      await store.saveReading(scan, 0, { version: 1 } as never);
+      await store.savePairs(scan, { version: 1 } as never);
+    }
+    const room = fill(store, ['frames', 'progress']);
+    await store.addFrame(id, 0, { image: picture(1), time: 0, focus: 1 });
+    room.fill();
+    await store.saveProgress(id, { attempts: 1 });
+    expect([await store.countFrames(id), (await store.progress(id)).attempts]).toEqual([1, 1]);
+    expect([await store.reading(last, 0), await store.pairs(last), await store.reading(id, 0)]).toEqual([undefined, undefined, undefined]);
+    expect(await store.has(last)).toBe(true);
+  });
+
+  it('does not give up anything for more of the same', async () => {
+    const store = await ScanStore.open();
+    const id = await store.createScan(camera);
+    await store.saveReading(id, 0, { version: 1 } as never);
+    fill(store, ['readings']);
+    await expect(store.saveReading(id, 1, { version: 1 } as never)).rejects.toThrow('full');
+    expect(await store.reading(id, 0)).toBeDefined();
+  });
+
+  it('forgets what the guide knew when pictures are left out', async () => {
+    const store = await ScanStore.open();
+    const id = await store.createScan(camera);
+    for (const i of [0, 1, 3]) await store.addFrame(id, i, { image: picture(1), time: i, focus: 1 });
+    await store.saveGuide(id, 'tap', {} as never);
+    await store.reopen(id);
+    expect(await store.guide(id, 'tap')).toBeUndefined();
+    await store.saveGuide(id, 'tap', {} as never);
+    await store.reopen(id);
+    expect(await store.guide(id, 'tap')).toBeDefined();
+  });
+
   it('opens a scan to go on with it, without what comes after a picture that is missing', async () => {
     const store = await ScanStore.open();
     const id = await store.createScan(camera);
@@ -158,6 +210,28 @@ describe('ScanStore', () => {
     expect(await store.countFrames(id)).toBe(3);
     expect((await store.sightings(id)).length).toBe(2);
     expect((await store.progress(id)).solved).toBeUndefined();
+  });
+
+  it('keeps what a build and the guide found out for when more is filmed, but not beyond a picture that is missing', async () => {
+    const store = await ScanStore.open();
+    const id = await store.createScan(camera);
+    for (const i of [0, 1, 3]) {
+      await store.addFrame(id, i, { image: picture(i), time: i, focus: 1 });
+      await store.saveReading(id, i, { id: i } as KeptPicture);
+    }
+    await store.savePairs(id, { ids: [0, 1], matches: new Map([[1, new Int32Array([5, 6])]]) } as unknown as KeptPairs);
+    await store.saveGuide(id, 'tap 1', { looks: [], findings: {} });
+    await store.reopen(id);
+    expect((await store.reading(id, 1))?.id).toBe(1);
+    expect(await store.reading(id, 3)).toBeUndefined();
+    expect((await store.pairs(id))?.matches.get(1)).toEqual(new Int32Array([5, 6]));
+    // It goes by numbers that new pictures get now.
+    expect(await store.guide(id, 'tap 1')).toBeUndefined();
+    await store.saveGuide(id, 'tap 1', { looks: [], findings: {} });
+    expect(await store.guide(id, 'tap 1')).toEqual({ looks: [], findings: {} });
+    expect(await store.guide(id, 'tap 2')).toBeUndefined();
+    await store.remove([id]);
+    expect([await store.reading(id, 1), await store.pairs(id), await store.guide(id, 'tap 1')]).toEqual([undefined, undefined, undefined]);
   });
 
   it('counts the frames of one scan', async () => {

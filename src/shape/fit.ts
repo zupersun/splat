@@ -47,6 +47,14 @@ const SQUARE = 0.35;
 const MOST_TINT = 0.25;
 /** Tints this far apart are different colours, which no light explains. Glare on glazing stays below. */
 const CLASH = 0.2;
+/**
+ * Shine and light from the room make a colour paler, by up to this share of the
+ * way to grey. The green side of a real cube had tints of 0.09 0.72 0.09 when it
+ * stood upright and 0.08 0.63 0.22 when it lay on top, which counted as another
+ * green, and so the side that was filmed next to it was left out.
+ */
+const PALER = 0.3;
+const GREY = 1 / 3;
 /** Added to a colour before taking shares, so that dark spots have no wild tint. */
 const DARK = 0.06;
 /** Spots compared around a point, on a square of 4 by 4 with this spacing in reaches. */
@@ -221,6 +229,8 @@ interface Tints {
   /** Spots that both show, and those with clearly different colours. */
   count: number;
   clashing: number;
+  /** Those of them that shine does not explain. */
+  certain: number;
   /** Likewise for patterns. */
   unlike: number;
   compared: number;
@@ -286,7 +296,24 @@ function misfits(a: Side, b: Side, r: Motion, worth: Worth, out?: Float32Array, 
             misfit = worth.tint * off;
             if (tints) {
               tints.count++;
-              if (off > CLASH) tints.clashing++;
+              if (off > CLASH) {
+                let paler = off;
+                for (let step = 1; step <= 3; step++) {
+                  const less = 1 - (PALER * step) / 3;
+                  let [here, there] = [0, 0];
+                  for (let c = 0; c < 3; c++) {
+                    const above = tint[q * 3 + c] * (1 - fx) + tint[q * 3 + 3 + c] * fx;
+                    const below = tint[(q + size) * 3 + c] * (1 - fx) + tint[(q + size) * 3 + 3 + c] * fx;
+                    const seen = above * (1 - fy) + below * fy;
+                    const own = b.tint[i * 3 + c];
+                    here += Math.abs(GREY + (seen - GREY) * less - own);
+                    there += Math.abs(seen - GREY - (own - GREY) * less);
+                  }
+                  paler = Math.min(paler, here, there);
+                }
+                tints.clashing++;
+                if (paler > CLASH) tints.certain++;
+              }
             }
             if ((worth.pattern || tints) && readPattern(look, camera, b.at, b.steps, i, seen)) {
               // Weighted by how much pattern there is, so plain areas have no say.
@@ -379,6 +406,8 @@ export interface Verdict {
   shape: number;
   /** Share of the spots that both show where the colours are clearly different. */
   clash: number;
+  /** The same without those that shine explains. Only this says that something is wrong, but on pale things it cannot tell the right way from others. */
+  surelyClash: number;
   /** How unlike the surface's patterns are there: 0 when the same, 1 when unrelated. */
   pattern: number;
   /** How sure the patterns are to belong together, from 0 to 1. Low when few could be compared. */
@@ -388,11 +417,12 @@ export interface Verdict {
 }
 
 export function judge(a: Side, b: Side, r: Motion): Verdict {
-  const tints: Tints = { count: 0, clashing: 0, unlike: 0, compared: 0, few: 0 };
+  const tints: Tints = { count: 0, clashing: 0, certain: 0, unlike: 0, compared: 0, few: 0 };
   const shape = misfits(a, b, r, SHAPE_ONLY, undefined, tints) + misfits(b, a, undo(r), SHAPE_ONLY, undefined, tints);
   return {
     shape,
     clash: tints.count ? tints.clashing / tints.count : 0,
+    surelyClash: tints.count ? tints.certain / tints.count : 0,
     pattern: tints.compared ? tints.unlike / tints.compared : 1,
     alike: Math.max(0, tints.compared - tints.unlike) / (tints.compared + tints.few),
     shown: tints.count / Math.max(1, a.looks.length * b.count + b.looks.length * a.count),

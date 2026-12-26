@@ -1,23 +1,26 @@
 // From the pictures of a scan and the object's outline in each to the finished
 // object. Split in two, so that what took longest can be saved in between.
 
-import { PHONE_LENS, solveCameras, type SolvedPicture, type SolvedScan } from './cameras';
-import type { Quaternion } from '../capture/motion';
+import { PHONE_LENS, solveCameras, withRefined, type SolvedPicture, type SolvedScan } from './cameras';
+import { upFrom, type Quaternion } from '../capture/motion';
 import { prepareDepths } from './depth';
 import { ScanStore } from '../store/scanStore';
-import type { ObjectFeatures, Sightings } from './features';
+import type { ObjectFeatures, PictureFeatures, Sightings } from './features';
 import { findFlat, type Flat } from './flat';
+import { inHalf, isEnough, whichToAdd } from './half';
 import { Helpers } from './helpers';
 import { makeObject, type Made, type MakeStep } from './makeObject';
 import { mendCameras } from './mend';
-import { PictureWork, type WorkInput } from './pictureWork';
+import { newFit, withNew } from './more';
+import { PictureWork, type Work, type WorkInput } from './pictureWork';
+import { sortWithout } from './looseParts';
 import { findPositions, handsOn, straightRays, type Sight } from './positions';
 import { turnedAsFelt } from './sensor';
 import { paintSheet, viewSheet, type SheetView } from './sheet';
 import type { CutOut, Outline, Shot } from './shot';
 import type { Placed } from './tiles';
 import { sortByPrint, type Turned } from './turned';
-import { STILL, type Motion } from './vec';
+import { STILL, type Motion, type Vec3 } from './vec';
 
 /** Everything known about a scan before any shape is made. Plain data, so it can be stored. */
 export interface SolvedObject extends SolvedScan {
@@ -30,6 +33,10 @@ export interface SolvedObject extends SolvedScan {
   turned?: Turned[];
   /** Pictures of the object that are in no position, because it lay like that for too short a time. */
   strays?: { picture: number; room?: Motion }[];
+  /** For each picture, up in the room as its camera saw it, by the motion sensor. */
+  ups?: (Vec3 | undefined)[];
+  /** Pictures that were not looked at, because the others were enough. */
+  spared?: number;
   /** Set when the object is one flat sheet. Then there are no cameras, because they are not needed. */
   flat?: Flat;
 }
@@ -69,23 +76,26 @@ export async function solveObject(
   }
 }
 
-/** The same, but `work` can go on with more pictures afterwards. */
+/** The same, but `work` can go on with more pictures afterwards. It fails when it would have to find the cameras of more than `most` pictures at once. Adding some to those that are known takes little. */
 export async function solveWith(
   work: PictureWork,
   input: SolveInput,
   signal: AbortSignal,
   log: (line: string) => void,
   onProgress: (step: SolveStep, share: number) => void,
+  most = Infinity,
 ): Promise<SolvedObject | null> {
   const room = new Map<number, Motion>();
-  const solved = await sortPictures(work, input, signal, log, onProgress, room);
+  const solved = await sortPictures(work, input, signal, log, onProgress, room, most);
   if (!solved || solved.flat) return solved;
   const used = new Set(solved.positions.flat());
   // A hand hides part of the object, and makes its outline wrong.
   const hand = handsOn(input.hands);
   const strays = solved.outlines.flatMap((outline, picture) => (outline && solved.features[picture] && !used.has(picture) && !hand[picture] ? [{ picture, room: room.get(picture) }] : []));
-  return { ...solved, strays };
+  return { ...solved, refined: undefined, strays, ups: upsOf(input.turns) };
 }
+
+const upsOf = (turns: SolveInput['turns']) => turns.map((turn) => turn && upFrom(turn));
 
 /** Finds the cameras, and which pictures show the object lying in the same way. `room` gets the cameras as the room alone tells them. */
 async function sortPictures(
@@ -95,63 +105,126 @@ async function sortPictures(
   log: (line: string) => void,
   onProgress: (step: SolveStep, share: number) => void,
   room: Map<number, Motion>,
+  most: number,
 ): Promise<SolvedObject | null> {
-  const { pictures, scanId, outlines, hands, turns, pauses = [] } = input;
+  const { pictures, scanId, outlines, hands } = input;
   const store = scanId === undefined ? undefined : await ScanStore.open().catch(() => undefined);
   const onSightings = (picture: number, found: Sightings) => void store?.saveSightings(scanId!, picture, found).catch(() => {}); // Then they are found again.
-  const { features, compared, pairs } = await work.finish(input, signal, (share) => onProgress('reading', share), onSightings);
+  const read = (wanted?: (picture: number) => boolean) => work.finish(input, signal, (share) => onProgress('reading', share), onSightings, wanted);
+  const place = (found: Work, withObject: boolean, from: number, to: number, start?: SolvedScan) => placeCameras(found, input, withObject, signal, log, (share) => onProgress('placing', from + share * (to - from)), start);
+  /** Which pictures to look at, and the cameras of some of them. */
+  let part: { wanted: Set<number>; start: SolvedScan } | undefined;
+  const before = await work.before(input);
+  if (before) part = { wanted: withNew(before, pictures.length), start: before.solved };
+  else if (work.mayDoWithHalf(pictures.length, input.turns)) {
+    const found = await read(inHalf);
+    // Something flat takes a path of its own.
+    const half = work.half ?? (flatIn(found.features, input) ? null : await place(found, false, 0, 1));
+    const shown = outlines.flatMap((outline, i) => (outline && inHalf(i) ? [i] : []));
+    if (half?.felt && isEnough(shown, half.positions)) {
+      const spared = pictures.length - pictures.filter((_, i) => inHalf(i)).length;
+      log(`half of the pictures were enough, ${half.positions[0].length} of ${shown.length} used`);
+      half.cameras.forEach(({ picture, R, t }) => room.set(picture, { R, t }));
+      work.keepCameras(half);
+      work.cutOut({ ...input, outlines: half.outlines.map((outline, i) => (inHalf(i) ? outline : null)) }, half);
+      return { ...half, spared };
+    }
+    const wanted = half?.felt ? whichToAdd(pictures.length, shown, half.positions) : undefined;
+    log(`half of the pictures were not enough${wanted ? `, ${wanted.size} of ${pictures.length} may be` : ''}`);
+    if (wanted) {
+      work.half = half!;
+      part = { wanted, start: half! };
+    } else work.needsAll = true;
+  }
+  if (!part && pictures.length > most) throw new Error('That takes too many pictures for now');
+  let all = await read(part && ((picture) => part!.wanted.has(picture)));
+  let more: (SolvedObject & { felt: boolean }) | null = null;
+  if (before && !flatIn(all.features, input)) {
+    more = await place(all, false, 0, 0.5, before.solved);
+    const placed = more?.felt && newFit(before, all.features.flatMap((found, i) => (found ? [i] : [])), more.cameras);
+    log(`${pictures.length - before.pictures} new pictures ${placed ? 'fit' : 'do not fit'} the cameras of the build before`);
+    if (!placed) {
+      [part, more] = [undefined, null];
+      all = await read();
+    }
+  }
+  const { features, compared, pairs } = all;
   const onObject = features.map((f) => f && f.object);
+  const count = part?.wanted.size ?? pictures.length;
+  const spared = pictures.length - count;
   const [first] = features.filter((f) => f != null);
-  const flat = first && findFlat(onObject, outlines, first.width, first.height);
+  const flat = flatIn(features, input);
   if (flat) {
-    log(`flat, as ${flat.views.length} of ${pictures.length} pictures show`);
+    log(`flat, as ${flat.views.length} of ${count} pictures show`);
     const { width, height } = flat;
     return { cameras: [], focal: 0, width, height, lens: { k1: 0, k2: 0 }, points: [], outlines, features: onObject, positions: [flat.views.map((view) => view.picture)], flat };
   }
-  const solve = async (withObject: boolean, from: number, to: number): Promise<SolvedObject | null> => {
-    const found = await solveCameras(features, withObject ? 'both' : 'room', signal, log, (share) => onProgress('placing', from + share * (to - from)), pairs);
-    if (!found) return null;
-    const solved = { ...await mendCameras(found, features, pairs, log) };
-    const placed = solved.cameras.length;
-    const stretches = solved.cameras.map(({ picture }) => pauses.filter((from) => from <= picture).length);
-    const trusted = turnedAsFelt(solved.cameras, solved.cameras.map(({ picture }) => turns[picture]), stretches);
-    if (trusted) solved.cameras = solved.cameras.filter((_, i) => trusted[i]);
-    const sights = solved.cameras.flatMap((camera): Sight[] => {
-      const picture = features[camera.picture];
-      const outline = outlines[camera.picture];
-      return picture && outline ? [{ ...camera, object: picture.object, room: picture.room, outline, hand: hands[camera.picture] }] : [];
-    });
-    const positions = findPositions(sights, solved, await compared).map((group) => group.map((i) => sights[i].picture));
-    log(`placed ${placed} of ${pictures.length}${withObject ? ' with the object' : ''}, ${trusted ? solved.cameras.length : 'an unknown number'} as the motion sensor felt; the object lay still in ${positions.map((p) => `${p[0]}-${p.at(-1)} (${p.length})`).join(', ') || 'none'}`);
-    return { ...solved, outlines, features: onObject, positions };
-  };
-  const byRoom = await solve(false, 0, 0.5);
-  if (byRoom) work.cutOut(input, byRoom);
+  const byRoom = more ?? await place(all, false, 0, 0.5, part?.start);
+  if (byRoom?.felt && byRoom.cameras.length >= count * NEARLY_ALL) work.keepCameras(byRoom);
+  if (byRoom) work.cutOut({ ...input, outlines: byRoom.outlines.map((outline, i) => (!part || part.wanted.has(i) ? outline : null)) }, byRoom);
   byRoom?.cameras.forEach(({ picture, R, t }) => room.set(picture, { R, t }));
+  const clean = byRoom?.outlines ?? outlines;
   const longest = Math.max(first?.width ?? 0, first?.height ?? 0);
   // Without a room, as when the phone stood still, the lens has to be guessed.
   const scan = byRoom ?? { cameras: [], focal: PHONE_LENS * longest, width: first?.width ?? 0, height: first?.height ?? 0, lens: { k1: 0, k2: 0 }, points: [] };
   const byPrint = async (around?: SolvedPicture[]): Promise<SolvedObject> => {
     const started = performance.now();
-    const { inRoom, ...sorted } = await sortByPrint(scan, features, outlines, hands, log, around, await compared);
+    const { inRoom, ...sorted } = await sortByPrint(scan, withRefined(features, byRoom ?? {}), clean, hands, log, around, await compared);
     signal.throwIfAborted();
     const lay = sorted.positions.map((p, i) => `${p[0]}-${p.at(-1)} (${p.length}, ${sorted.turned[i].bunch})`);
     log(`by its print${around ? ' alone' : ''}, in ${((performance.now() - started) / 1000).toFixed(1)}: ${lay.join(', ') || 'nothing'}`);
-    return { ...scan, ...sorted, points: inRoom ? scan.points : [], outlines, features: onObject };
+    return { ...scan, ...sorted, points: inRoom ? scan.points : [], outlines: clean, features: onObject };
   };
-  let best = byRoom;
+  let best: SolvedObject | null = byRoom;
   const orBetter = (other: SolvedObject | null) => { if (worth(other) > worth(best)) best = other; };
   if (byRoom) orBetter(await byPrint());
-  if (best && Math.max(scan.cameras.length, best.positions.flat().length) >= pictures.length * NEARLY_ALL && worth(best)) return best;
+  if (best && Math.max(scan.cameras.length, best.positions.flat().length) >= count * NEARLY_ALL && worth(best)) return { ...best, spared };
   // A bare table says little about where the phone was. The object says more, unless it was turned.
-  orBetter(await solve(true, 0.5, 0.9));
-  if (best && best.positions.flat().length >= pictures.length * TOO_FEW) return best;
+  orBetter(await place(all, true, 0.5, 0.9));
+  if (best && best.positions.flat().length >= count * TOO_FEW) return { ...best, spared };
   // The object was hardly ever still for long, as when it is turned round in front of a phone that stands still.
   const around = await solveCameras(features, { focal: scan.focal }, signal, log, (share) => onProgress('placing', 0.9 + share * 0.1), pairs);
   const alone = around && (await byPrint(around.cameras));
   // Half an object from so little is more likely wrong than right.
-  if (alone && alone.positions.flat().length >= pictures.length * TOO_FEW) orBetter(alone);
-  return best;
+  if (alone && alone.positions.flat().length >= count * TOO_FEW) orBetter(alone);
+  return best && { ...best, spared };
+}
+
+function flatIn(features: (PictureFeatures | null)[], { outlines, turns }: SolveInput): Flat | null {
+  const first = features.find((f) => f != null);
+  return first ? findFlat(features.map((f) => f && f.object), outlines, first.width, first.height, upsOf(turns)) : null;
+}
+
+/** Finds the cameras from the room, with or without the object, and how the object lay. `felt` when the motion sensor could be asked. */
+async function placeCameras(
+  { features, compared, pairs }: Work,
+  { outlines, hands, turns, pauses = [] }: SolveInput,
+  withObject: boolean,
+  signal: AbortSignal,
+  log: (line: string) => void,
+  onProgress: (share: number) => void,
+  /** Cameras that are known already. The others are placed by those. */
+  start?: SolvedScan,
+): Promise<(SolvedObject & { felt: boolean }) | null> {
+  const found = start ?? await solveCameras(features, withObject ? 'both' : 'room', signal, log, onProgress, pairs);
+  if (!found) return null;
+  const seen = withRefined(features, found);
+  const solved = { ...await mendCameras(found, seen, pairs, log, !!start) };
+  const placed = solved.cameras.length;
+  const stretches = solved.cameras.map(({ picture }) => pauses.filter((from) => from <= picture).length);
+  const trusted = turnedAsFelt(solved.cameras, solved.cameras.map(({ picture }) => turns[picture]), stretches);
+  if (trusted) solved.cameras = solved.cameras.filter((_, i) => trusted[i]);
+  const sights = solved.cameras.flatMap((camera): Sight[] => {
+    const picture = seen[camera.picture];
+    const outline = outlines[camera.picture];
+    return picture && outline ? [{ ...camera, object: picture.object, room: picture.room, outline, hand: hands[camera.picture] }] : [];
+  });
+  const known = await compared;
+  const sorted = sortWithout(sights, solved, (some) => findPositions(some, solved, known), log);
+  const positions = sorted.positions.map((group) => group.map((i) => sights[i].picture));
+  const clean = outlines.map((outline, picture) => sorted.outlines.get(picture) ?? outline);
+  log(`placed ${placed} of ${features.filter(Boolean).length}${withObject ? ' with the object' : ''}, ${trusted ? solved.cameras.length : 'an unknown number'} as the motion sensor felt; the object lay still in ${positions.map((p) => `${p[0]}-${p.at(-1)} (${p.length})`).join(', ') || 'none'}`);
+  return { ...solved, outlines: clean, features: features.map((f) => f && f.object), positions, felt: !!trusted };
 }
 
 /** Many pictures count, and more so when they are together: a broken solve makes one position look like several. */
@@ -201,7 +274,7 @@ export async function buildObject(
     const shotsOf = (group: number[]) => group.flatMap((picture): Shot[] => {
       const shot = cut.shift();
       const features = solved.features[picture]!;
-      return shot ? [{ ...shot, picture, features, rays: straightRays(features, focal, width, height, lens) }] : [];
+      return shot ? [{ ...shot, picture, features, up: solved.ups?.[picture], rays: straightRays(features, focal, width, height, lens) }] : [];
     });
     const sorted = solved.positions.map((group, i) => ({ turned: solved.turned?.[i], shots: shotsOf(group) })).filter(({ shots }) => shots.length);
     return await makeObject(device, sorted.map(({ shots }) => shots), solved.points, {

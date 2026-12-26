@@ -5,7 +5,7 @@
 
 import { lookAlikes, type Features, type LookAlike, type Sightings } from '../shape/features';
 import { cross, dice, dot, multiply, solveSystem, transpose, turn, type Mat3, type Vec3 } from '../shape/vec';
-import type { Quaternion } from './motion';
+import { LENS, rollAt, upFrom, uprightAxes, type Axes, type Quaternion } from './motion';
 
 /** With fewer landmarks than this, a picture shows nothing. */
 const BLANK = 8;
@@ -77,6 +77,10 @@ interface Sight {
   /** Of the object, in shares of the picture. */
   x: number;
   y: number;
+  /** Where up is as the camera sees it. Unknown without a motion sensor. */
+  up?: Axes;
+  /** How far the phone is rolled there, in radians, see `rollAt`. */
+  roll: number;
   /** Which way the object is from the camera, in degrees, clockwise. */
   heading: number;
   down: number;
@@ -86,8 +90,6 @@ interface Sight {
 }
 
 const DEGREES = Math.PI / 180;
-/** Focal length of a phone's video, as a share of the longer side. */
-const LENS = 0.78;
 /** How a phone is usually held, for one that does not say. */
 const USUAL_HOLD: Quaternion = [Math.sin(27.5 * DEGREES), 0, 0, Math.cos(27.5 * DEGREES)];
 /** Pixels that a landmark may be off the line on which it must be. */
@@ -133,6 +135,9 @@ const JUST_NOW = 4;
 const KEEP_LANDMARKS = 30;
 const NO_LANDMARKS: Features = { n: 0, x: new Float32Array(0), y: new Float32Array(0), scale: new Float32Array(0), angle: new Float32Array(0), look: new Uint8Array(0) };
 
+/** All that a SideFinder has worked out, as plain data. */
+export type Findings = object;
+
 export class SideFinder {
   private readonly sights: Sight[] = [];
   private usual = USUAL;
@@ -155,6 +160,15 @@ export class SideFinder {
   /** For the bench. */
   trace = '';
 
+  /** Goes on where another one stopped. */
+  static from(findings: Findings): SideFinder {
+    return Object.assign(new SideFinder(), findings);
+  }
+
+  get findings(): Findings {
+    return { ...this };
+  }
+
   add(sightings: Sightings, small: Small, held: Quaternion | undefined, aim: Aim): Look {
     // Something covers the lens, or it is dark. The next picture is compared with the one before this.
     if (this.last && sightings.n < BLANK && !aim.afterPause) return { ...this.last, unsure: true, stayed: false, round: false, known: false, guessed: false };
@@ -169,7 +183,7 @@ export class SideFinder {
     this.trace = '';
     const sight: Sight = {
       picture: aim.picture ?? this.sights.length, all: sightings, rays: Array.from({ length: sightings.n }, (_, i) => rayTo(sightings.x[i], sightings.y[i], width, height)), hold, small,
-      patch: new Float32Array(0), x: 0.5, y: 0.5, heading: 0, down: 0, side: 0, stand: this.stand, unsure: false,
+      patch: new Float32Array(0), x: 0.5, y: 0.5, up: held && upFrom(held), roll: 0, heading: 0, down: 0, side: 0, stand: this.stand, unsure: false,
     };
     const exact = aim.outlined?.find((place) => place.picture === aim.picture) ?? aim.tap;
     let turned = 0;
@@ -195,12 +209,12 @@ export class SideFinder {
       const refs = here.slice(-3);
       let best = { alike: -1, x: sight.x, y: sight.y };
       for (const ref of refs) {
-        const found = find(ref.patch, small, sight.x, sight.y, exact ? 1 : 4);
+        const found = find(ref.patch, sight, exact ? 1 : 4);
         found.alike += LESS_ALIKE * apart(ref, sight);
         if (found.alike > best.alike) best = found;
       }
       const older = this.sights.slice(0, -JUST_NOW);
-      const once = here.filter((s) => older.includes(s)).slice(-3).map((s) => find(s.patch, small, sight.x, sight.y, exact ? 1 : 4).alike + LESS_ALIKE * apart(s, sight));
+      const once = here.filter((s) => older.includes(s)).slice(-3).map((s) => find(s.patch, sight, exact ? 1 : 4).alike + LESS_ALIKE * apart(s, sight));
       this.strange = once.length && Math.max(...once) < this.usual - STRANGE ? this.strange + 1 : 0;
       this.trace += `alike ${best.alike.toFixed(2)}/${refs.length} usual ${this.usual.toFixed(2)} `;
       const other = refs.length > 0 && best.alike < this.usual - STRANGE;
@@ -223,14 +237,14 @@ export class SideFinder {
         if (!calm) this.moving.disturbed = true;
         this.moving.angle += turned;
         if (!turned && !still) this.moving.followed = false;
-        const settled = before.unsure && !turned && nearby(before, sight) ? find(before.patch, small, sight.x, sight.y, exact ? 1 : 4) : undefined;
+        const settled = before.unsure && !turned && nearby(before, sight) ? find(before.patch, sight, exact ? 1 : 4) : undefined;
         this.trace += `moving ${this.moving.angle}${this.moving.followed ? '' : '+'} settled ${still} ${settled?.alike.toFixed(2)} `;
         if (before.unsure && !turned && calm && (still || (settled && settled.alike >= this.usual - OTHER))) {
           if (settled && settled.alike >= this.usual - OTHER && !exact) this.aimAt(Object.assign(sight, { x: settled.x, y: settled.y }));
           let again = { alike: -1, from: undefined as Sight | undefined };
           for (const old of this.sights) {
             if (old.unsure || Math.abs(old.down - sight.down) > NEARBY) continue;
-            const { alike } = find(old.patch, small, sight.x, sight.y, exact ? 1 : 4);
+            const { alike } = find(old.patch, sight, exact ? 1 : 4);
             if (alike > again.alike) again = { alike, from: old };
           }
           this.trace += `again ${again.alike.toFixed(2)} `;
@@ -324,13 +338,15 @@ export class SideFinder {
 
   private aimAt(sight: Sight): void {
     const { width, height } = sight.small;
-    const [east, north, up] = turn(transpose(sight.hold), rayTo(sight.x * width, sight.y * height, width, height));
+    const ray = rayTo(sight.x * width, sight.y * height, width, height);
+    const [east, north, up] = turn(transpose(sight.hold), ray);
     const heading = Math.atan2(east, north) / DEGREES;
     // Counts on past half a circle.
     const last = (this.sights.includes(sight) ? sight : this.sights.at(-1))?.heading ?? heading;
     sight.heading = last + turnTo(last, heading);
     sight.down = Math.atan2(-up, Math.hypot(east, north)) / DEGREES;
-    sight.patch = patchAt(sight.small, sight.x, sight.y);
+    sight.roll = sight.up ? rollAt(sight.up, ray) : 0;
+    sight.patch = patchAt(sight.small, sight.x, sight.y, sight.roll);
   }
 
   /** What the landmarks say: where the object went in the picture, and whether it was turned. */
@@ -371,15 +387,17 @@ export class SideFinder {
 
 const nearby = (a: Sight, b: Sight) => Math.abs(turnTo(a.heading, b.heading)) <= NEARBY && Math.abs(a.down - b.down) <= NEARBY;
 
-/** The colours around a place, evened out so that two of them multiply to 1 when they are the same, whatever the light. */
-function patchAt({ width, height, rgb }: Small, x: number, y: number, size = PATCH): Float32Array {
+/** The colours around a place, upright, and evened out so that two of them multiply to 1 when they are the same, whatever the light. */
+function patchAt({ width, height, rgb }: Small, x: number, y: number, roll: number, size = PATCH): Float32Array {
   const n = PATCH_PIXELS;
+  const { right, down } = uprightAxes(roll);
   const out = new Float32Array(n * n * 3);
   let to = 0;
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
-      const u = Math.max(0, Math.min(width - 1.001, (x + ((i + 0.5) / n - 0.5) * size) * width - 0.5));
-      const v = Math.max(0, Math.min(height - 1.001, y * height + ((j + 0.5) / n - 0.5) * size * width - 0.5));
+      const [across, along] = [((i + 0.5) / n - 0.5) * size * width, ((j + 0.5) / n - 0.5) * size * width];
+      const u = Math.max(0, Math.min(width - 1.001, x * width + across * right[0] + along * down[0] - 0.5));
+      const v = Math.max(0, Math.min(height - 1.001, y * height + across * right[1] + along * down[1] - 0.5));
       const [a, b] = [Math.floor(u), Math.floor(v)];
       const [p, q] = [u - a, v - b];
       const at = (b * width + a) * 3;
@@ -397,11 +415,11 @@ function patchAt({ width, height, rgb }: Small, x: number, y: number, size = PAT
   return out.map((v) => v / size2);
 }
 
-/** Looks for a patch around a place. */
-function find(patch: Float32Array, small: Small, x: number, y: number, far: number): { alike: number; x: number; y: number } {
+/** Looks for a patch around the place where the object should be. */
+function find(patch: Float32Array, { small, x, y, roll }: Pick<Sight, 'small' | 'x' | 'y' | 'roll'>, far: number): { alike: number; x: number; y: number } {
   let best = { alike: -1, x, y, size: PATCH };
   const look = (u: number, v: number, size: number) => {
-    const other = patchAt(small, u, v, size);
+    const other = patchAt(small, u, v, roll, size);
     let alike = 0;
     for (let i = 0; i < patch.length; i++) alike += patch[i] * other[i];
     if (alike > best.alike) best = { alike, x: u, y: v, size };

@@ -3,12 +3,12 @@ import { sideOf } from './fit';
 import { carve } from './grid';
 import { paint } from './paint';
 import { placeOf } from './place';
-import { roundAxis, trySides, tryTurns, type Skin } from './rivals';
+import { halfTurns, roundAxis, trySides, tryTurns, type Skin } from './rivals';
 import { viewOf } from './shot';
 import type { Axis } from './spin';
 import { joinDepths, pointsOn } from './surface';
 import { ring, shoot, trueDepths } from './testBox';
-import { add, chain, degreesApart, dot, length, scale, STILL, subtract, turn, turnAround, type Motion, type Vec3 } from './vec';
+import { add, chain, degreesApart, dot, length, normalize, scale, STILL, subtract, turn, turnAround, type Motion, type Vec3 } from './vec';
 
 const HALF: Vec3 = [0.5, 0.3, 0.2];
 const MIDDLE = { centre: [0, 0, 0] as Vec3, reach: 0.65, up: [0, 1, 0] as Vec3 };
@@ -137,3 +137,17 @@ it('does not doubt a plain box, which looks the same either way', () => {
   const possible = (motions: Motion[]) => off(motions[1], half) < 5;
   expect(trySides({ motions: [STILL, STILL], bunches: [0, 1], middle: MIDDLE }, sides, possible)).toEqual({ better: null, unsure: [] });
 }, 30_000);
+
+it('half turns lay an object end for end, however it lies', () => {
+  // The points of a box that itself lies askew.
+  const askew = turnAround(normalize([1, 2, 3]), 0.7);
+  const faces: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  const facing = new Float32Array(faces.flatMap((face) => Array.from({ length: 20 }, () => turn(askew, face)).flat()));
+  const turns = halfTurns({ count: facing.length / 3, facing }, STILL.R);
+  expect(turns).toHaveLength(3);
+  for (const face of faces.filter((_, i) => i % 2 === 0)) {
+    const along = turn(askew, face);
+    // Round one of its axes a side stays where it is, round the other two it goes to the opposite one.
+    expect(turns.map((R) => Math.round(dot(turn(R, along), along))).sort()).toEqual([-1, -1, 1]);
+  }
+});

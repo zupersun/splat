@@ -21,6 +21,7 @@ A set is `<object>-<motion>`. The same name always gives the same scan. `--fov 6
 - `sloppy`: like `turned`, plus a hand moving the object in 10 pictures, more blur, and gaps. 60 pictures.
 - `steps`: turned a little by hand 12 times, with 3 pictures each time. 39 pictures. Not part of `all`.
 - `spun`: the person stands still and turns the object by hand, 38 to 58 degrees at a time, all the way round. 51 pictures. Not part of `all`.
+- `late`: two full circles, then the object lies on its side for the last 24 pictures, seen from half a circle. 90 pictures. Not part of `all`.
 - `turning`: the phone stays in one place and the object is turned further before every picture. 48 pictures. Not part of `all`.
 
 ## What is in a set

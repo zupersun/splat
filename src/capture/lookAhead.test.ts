@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { LookAhead } from './lookAhead';
+import { LookAhead, type GuideSoFar } from './lookAhead';
 import { orientationToQuaternion } from './motion';
 import type { Sightings } from '../shape/features';
 import type { Look } from './sides';
@@ -60,6 +60,42 @@ it('goes on by the direction of the phone when the worker breaks, and loses no p
   expect(ahead.behind).toBe(0);
 });
 
+it('leaves what it worked out, with the picture it was busy with, and goes on from there', () => {
+  const first = new LookAhead({ saveSightings: async () => {} });
+  const { last: worker } = FakeWorker;
+  first.add(1, 0, picture('a'), {}, facing(0));
+  first.add(1, 1, picture('b'), {}, facing(20));
+  worker.answer({ sightings: 'of a', look: at(0) });
+  let soFar: GuideSoFar | undefined;
+  first.stop((found) => (soFar = found));
+  expect(worker.asked.at(-1)).toEqual({ kind: 'leave' });
+  worker.answer({ sightings: 'of b', look: at(20) });
+  expect(worker.terminate).not.toHaveBeenCalled();
+  worker.answer({ findings: 'all of it' });
+  expect(worker.terminate).toHaveBeenCalled();
+  expect(soFar).toEqual({ looks: [{ look: at(0), picture: 0 }, { look: at(20), picture: 1 }], held: facing(20), findings: 'all of it' });
+
+  const looks: number[] = [];
+  const next = new LookAhead({ saveSightings: async () => {} }, (_, index) => looks.push(index));
+  next.takeUp(soFar!);
+  expect(FakeWorker.last.asked).toEqual([{ kind: 'take up', findings: 'all of it' }]);
+  next.add(1, 2, picture('c'), {}, facing(40));
+  FakeWorker.last.answer({ sightings: 'of c', look: at(40) });
+  expect(looks).toEqual([2]);
+  next.stop((found) => (soFar = found));
+  FakeWorker.last.answer({ findings: 'more' });
+  expect(soFar!.looks.map((one) => one.picture)).toEqual([0, 1, 2]);
+});
+
+it('does not wait for a worker that no longer answers when it stops', () => {
+  const ahead = new LookAhead({ saveSightings: async () => {} });
+  ahead.add(1, 0, picture('a'));
+  FakeWorker.last.answer({ sightings: 'of a', look: at(0) });
+  ahead.stop(() => {});
+  vi.advanceTimersByTime(6000);
+  expect(FakeWorker.last.terminate).toHaveBeenCalled();
+});
+
 it('does not guess at sides without a worker and without a direction', () => {
   const looks: Look[] = [];
   const ahead = new LookAhead({ saveSightings: async () => {} }, (look) => looks.push(look));
@@ -92,6 +128,18 @@ it('leaves out pictures on a slow phone, so that the guide shows what is filmed 
   }
   expect(saved[0]).toBe(0);
   expect(saved.at(-1)).toBeGreaterThan(45);
+});
+
+it('leaves out every second picture first, because the build may do without those', () => {
+  const saved: number[] = [];
+  const ahead = new LookAhead({ saveSightings: async (_, index) => void saved.push(index) });
+  const { last: worker } = FakeWorker;
+  for (let index = 0; index < 40; index++) {
+    ahead.add(1, index, picture(String(index)));
+    if (index % 5 !== 0 && index % 5 !== 2) worker.answer({ sightings: 'x' });
+  }
+  const [half, others] = [0, 1].map((rest) => saved.filter((index) => index % 2 === rest).length);
+  expect(half).toBeGreaterThan(others * 3);
 });
 
 it('never leaves out the first picture after a pause, or the guide would not know that there was one', () => {

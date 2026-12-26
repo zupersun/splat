@@ -2,8 +2,10 @@
 // per worker: ending it gives back all memory, which iPhones otherwise keep.
 
 import { ScanProblem } from '../problems';
+import { ROOM_TO_REHEARSE } from './levels';
 import { buildObject, buildSheet, solveObject, solveWith, type BuildSettings, type SolvedObject, type SolveInput, type SolveStep } from '../shape/fromScan';
 import type { Sightings } from '../shape/features';
+import { keeperOf } from '../shape/kept';
 import type { MakeStep } from '../shape/makeObject';
 import { PictureWork, type Given } from '../shape/pictureWork';
 import { Rehearsal } from '../shape/rehearsal';
@@ -15,10 +17,12 @@ export type Job =
   | { kind: 'solve'; input: SolveInput }
   | { kind: 'build'; pictures: Blob[]; solved: SolvedObject; settings: BuildSettings; cut?: CutOut };
 
-/** About the pictures of the next job, which is to solve them. The last one says that these may have been all. */
+/** About the pictures of the next job, which is to solve them. The first one says which scan they are of, the last one that these may have been all. */
 export type Note =
+  | { kind: 'scan'; scanId: number }
   | { kind: 'picture'; index: number; given: Given }
   | { kind: 'sightings'; index: number; sightings: Sightings }
+  | { kind: 'turned' }
   | ({ kind: 'perhaps all' } & Pick<SolveInput, 'hands' | 'turns' | 'pauses'>);
 
 export interface Built {
@@ -51,9 +55,21 @@ const progress = (step: Step, share: number) => scope.postMessage({ type: 'progr
 const never = new AbortController().signal;
 
 const work = new PictureWork(log);
-const rehearsal = new Rehearsal(work, (input, signal) => solveWith(work, input, signal, log, progress));
+const rehearsal = new Rehearsal(work, (input, signal) => solveWith(work, input, signal, log, progress, ROOM_TO_REHEARSE));
+
+let isKept = false;
+/** What earlier builds of this scan found is used again, and what this one finds is kept. */
+function keepIn(scanId: number) {
+  if (!isKept) work.keepIn(keeperOf(scanId));
+  isKept = true;
+}
 
 scope.onmessage = async ({ data: job }) => {
+  if (job.kind === 'scan') return keepIn(job.scanId);
+  if (job.kind === 'turned') {
+    work.isTurned = true;
+    return;
+  }
   if (job.kind === 'perhaps all') return rehearsal.begin(job.hands, job.turns, job.pauses);
   if (job.kind === 'picture' || job.kind === 'sightings') {
     rehearsal.drop();
@@ -61,10 +77,12 @@ scope.onmessage = async ({ data: job }) => {
   }
   try {
     if (job.kind === 'solve') {
+      if (job.input.scanId !== undefined) keepIn(job.input.scanId);
       const early = await rehearsal.take(job.input);
       if (early) log('the cameras were looked for before the scan ended');
       const solved = early ? early.solved : await solveObject(job.input, never, log, progress, work);
       const cut = solved ? await work.cutFor(solved) : undefined;
+      await work.kept();
       scope.postMessage({ type: 'solved', solved, cut }, pixelsOf(cut));
       return;
     }

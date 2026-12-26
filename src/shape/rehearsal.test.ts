@@ -45,6 +45,30 @@ it('stops and lets the work with pictures go on when another one comes', async (
   expect(await rehearsal.take(inputOf(3))).toBeNull();
 });
 
+it('begins again after another picture, as soon as the one before has stopped', async () => {
+  const { rehearsal, solves, hands, turns, settle } = set();
+  rehearsal.begin(hands, turns);
+  await settle();
+  rehearsal.drop();
+  rehearsal.begin(hands, turns);
+  await settle();
+  expect(solves).toHaveLength(2);
+  const outcome = rehearsal.take(inputOf(3));
+  solves[1].done();
+  expect(await outcome).toMatchObject({ solved: { positions: [[3]] } });
+});
+
+it('does not begin again when yet another picture came meanwhile', async () => {
+  const { rehearsal, solves, hands, turns, settle } = set();
+  rehearsal.begin(hands, turns);
+  await settle();
+  rehearsal.drop();
+  rehearsal.begin(hands, turns);
+  rehearsal.drop();
+  await settle();
+  expect(solves).toHaveLength(1);
+});
+
 it('is of no use for other pictures, or when hands turned out to be elsewhere', async () => {
   for (const other of [inputOf(4), inputOf(3, 1)]) {
     const { rehearsal, solves, hands, turns, settle } = set();
@@ -79,4 +103,22 @@ it('is of no use when it did not know of a pause', async () => {
   rehearsal.begin(hands, turns, []);
   await settle();
   expect(await rehearsal.take({ ...inputOf(3), pauses: [2] })).toBeNull();
+});
+
+it('does not keep the build waiting while pictures are still being read', async () => {
+  const { hands, turns, settle } = set();
+  let asked: AbortSignal | undefined;
+  const work = {
+    known: (_: unknown, __: unknown, ___: unknown, signal: AbortSignal) => new Promise((resolve) => {
+      asked = signal;
+      signal.addEventListener('abort', () => resolve(null));
+    }),
+    isAbout: () => true,
+    goOnFilming: vi.fn(),
+  };
+  const rehearsal = new Rehearsal(work as unknown as PictureWork, async () => null);
+  rehearsal.begin(hands, turns);
+  await settle();
+  expect(await rehearsal.take(inputOf(3))).toBeNull();
+  expect(asked!.aborted).toBe(true);
 });

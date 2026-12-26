@@ -1,9 +1,12 @@
 // Keeps scans in the browser's own database, so a tab that iOS kills mid-way
 // does not lose the pictures. Which scans stay is decided in lastScans.ts.
 
+import type { GuideSoFar } from '../capture/lookAhead';
 import type { Quaternion } from '../capture/motion';
 import type { Outline, Tap } from '../cutout/cutOutObject';
+import type { Turned } from '../quarters';
 import type { Sightings } from '../shape/features';
+import type { KeptPicture, KeptPairs } from '../shape/kept';
 
 export interface CameraInfo {
   width: number;
@@ -26,6 +29,8 @@ export interface CapturedFrame {
   turn?: Quaternion;
   /** The first one after a pause. The phone or the object may have moved meanwhile. */
   afterPause?: boolean;
+  /** How far anticlockwise the picture was turned on the screen, when the page had turned with the phone. */
+  turned?: Turned;
 }
 
 /** Numbers of the pictures that came first after a pause. */
@@ -39,6 +44,12 @@ interface StoredFrame {
   focus: number;
   turn?: Quaternion;
   afterPause?: boolean;
+  turned?: Turned;
+}
+
+interface StoredGuide {
+  of: string;
+  soFar: GuideSoFar;
 }
 
 interface StoredOutline {
@@ -46,8 +57,11 @@ interface StoredOutline {
   outline: Outline;
 }
 
-const BY_PICTURE = ['frames', 'sightings', 'outlines'];
-const EVERYTHING = ['scans', 'progress', ...BY_PICTURE];
+const BY_PICTURE = ['frames', 'sightings', 'outlines', 'readings'];
+/** What builds leave to save time later. It is much, and can be found again. */
+const LEFT = ['readings', 'pairs'];
+const BY_SCAN = ['scans', 'progress', 'pairs', 'guides'];
+const EVERYTHING = [...BY_SCAN, ...BY_PICTURE];
 
 /** The scan was deleted meanwhile, by another tab most likely. */
 export class ScanGone extends Error {
@@ -92,7 +106,7 @@ export class ScanStore {
   }
 
   private static async connect(): Promise<IDBDatabase> {
-    const request = indexedDB.open('splat-scanner', 4);
+    const request = indexedDB.open('splat-scanner', 5);
     request.onupgradeneeded = (event) => {
       if (event.oldVersion < 1) {
         request.result.createObjectStore('scans', { keyPath: 'id', autoIncrement: true });
@@ -100,7 +114,10 @@ export class ScanStore {
       }
       if (event.oldVersion < 2) request.result.createObjectStore('progress');
       if (event.oldVersion < 3) request.result.createObjectStore('sightings');
-      request.result.createObjectStore('outlines');
+      if (event.oldVersion < 4) request.result.createObjectStore('outlines');
+      request.result.createObjectStore('readings');
+      request.result.createObjectStore('pairs');
+      request.result.createObjectStore('guides');
     };
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -125,7 +142,7 @@ export class ScanStore {
     if (!scanIds.length) return;
     const tx = await this.transaction(EVERYTHING, 'readwrite');
     for (const id of scanIds) {
-      for (const name of ['scans', 'progress']) tx.objectStore(name).delete(id);
+      for (const name of BY_SCAN) tx.objectStore(name).delete(id);
       for (const name of BY_PICTURE) tx.objectStore(name).delete(framesOf(id));
     }
     await finished(tx);
@@ -144,7 +161,9 @@ export class ScanStore {
    */
   async reopen(scanId: number): Promise<{ frames: CapturedFrame[]; tap?: Tap }> {
     const frames = await this.frames(scanId);
-    const tx = await this.transaction(BY_PICTURE, 'readwrite');
+    const tx = await this.transaction([...BY_PICTURE, 'guides'], 'readwrite');
+    const beyond = tx.objectStore('frames').count(framesOf(scanId, frames.length));
+    beyond.onsuccess = () => { if (beyond.result) tx.objectStore('guides').delete(scanId); };
     for (const name of BY_PICTURE) tx.objectStore(name).delete(framesOf(scanId, frames.length));
     await finished(tx);
     // What was worked out from fewer pictures no longer counts.
@@ -178,11 +197,54 @@ export class ScanStore {
     return (await this.byPicture<StoredOutline>('outlines', scanId)).map((stored) => (stored?.of === of ? stored.outline : undefined));
   }
 
+  /** All that a build found out about one picture, see kept.ts. */
+  async saveReading(scanId: number, index: number, reading: KeptPicture): Promise<void> {
+    await this.put('readings', scanId, index, reading);
+  }
+
+  /** One at a time, because each takes about 1 MB. */
+  async reading(scanId: number, index: number): Promise<KeptPicture | undefined> {
+    return result<KeptPicture | undefined>((await this.transaction(['readings'])).objectStore('readings').get([scanId, index]));
+  }
+
+  /** What a build found out about any two pictures, and the cameras. */
+  async savePairs(scanId: number, pairs: KeptPairs): Promise<void> {
+    await this.put('pairs', scanId, undefined, pairs);
+  }
+
+  async pairs(scanId: number): Promise<KeptPairs | undefined> {
+    return result<KeptPairs | undefined>((await this.transaction(['pairs'])).objectStore('pairs').get(scanId));
+  }
+
+  /** What the guide worked out while filming. `of` as for outlines. */
+  async saveGuide(scanId: number, of: string, soFar: GuideSoFar): Promise<void> {
+    await this.put('guides', scanId, undefined, { of, soFar } satisfies StoredGuide);
+  }
+
+  async guide(scanId: number, of: string): Promise<GuideSoFar | undefined> {
+    const stored = await result<StoredGuide | undefined>((await this.transaction(['guides'])).objectStore('guides').get(scanId));
+    return stored?.of === of ? stored.soFar : undefined;
+  }
+
   /** Only for a scan that is still there. Otherwise its pictures would stay behind without anything that leads to them. */
-  private async put(name: string, scanId: number, index: number, value: unknown): Promise<void> {
-    const tx = await this.transaction(['scans', name], 'readwrite');
-    ifThere(tx, scanId, () => tx.objectStore(name).put(value, [scanId, index]));
-    await finished(tx);
+  private put(name: string, scanId: number, index: number | undefined, value: unknown): Promise<void> {
+    return this.write(name, scanId, (store) => store.put(value, index === undefined ? scanId : [scanId, index]));
+  }
+
+  private async write(name: string, scanId: number, change: (store: IDBObjectStore) => void): Promise<void> {
+    const attempt = async () => {
+      const tx = await this.transaction(['scans', name], 'readwrite');
+      const store = tx.objectStore(name);
+      ifThere(tx, scanId, () => change(store));
+      await finished(tx);
+    };
+    await attempt().catch(async (error) => {
+      if (!isFull(error) || LEFT.includes(name)) throw error;
+      const tx = await this.transaction(LEFT, 'readwrite');
+      for (const left of LEFT) tx.objectStore(left).clear();
+      await finished(tx);
+      await attempt();
+    });
   }
 
   private async byPicture<T>(name: string, scanId: number): Promise<(T | undefined)[]> {
@@ -217,12 +279,11 @@ export class ScanStore {
 
   /** Changes only the given parts. */
   async saveProgress(scanId: number, change: Partial<BuildProgress>): Promise<void> {
-    const tx = await this.transaction(['scans', 'progress'], 'readwrite');
-    const store = tx.objectStore('progress');
-    const earlier = store.get(scanId);
-    // The second answer comes when the first is in. Both must stay in this one transaction, or two changes at once could undo each other.
-    ifThere(tx, scanId, () => store.put({ ...(earlier.result ?? { attempts: 0 }), ...change }, scanId));
-    await finished(tx);
+    await this.write('progress', scanId, (store) => {
+      // Both must stay in this one transaction, or two changes at once could undo each other.
+      const earlier = store.get(scanId);
+      earlier.onsuccess = () => store.put({ ...(earlier.result ?? { attempts: 0 }), ...change }, scanId);
+    });
   }
 
   /** As many as `frames` gives. */
@@ -232,6 +293,8 @@ export class ScanStore {
     return gap < 0 ? keys.length : gap;
   }
 }
+
+export const isFull = (error: unknown): boolean => (error as Error | null)?.name === 'QuotaExceededError';
 
 const framesOf = (scanId: number, from = 0) => IDBKeyRange.bound([scanId, from], [scanId, Infinity]);
 

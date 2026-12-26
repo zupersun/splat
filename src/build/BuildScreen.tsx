@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { Lack } from '../capture/guidance';
 import { hasRoom, MAX_FRAMES } from '../capture/limits';
+import { upFrom } from '../capture/motion';
 import type { Outline, Tap } from '../cutout/cutOutObject';
 import type { LiveOutlines } from '../cutout/liveOutlines';
 import type { Outliner, Pick } from '../cutout/outliner';
@@ -14,7 +15,7 @@ import { SaveAndShare } from '../share/SaveAndShare';
 import type { Viewer } from '../viewer/createViewer';
 import { SplatViewer } from '../viewer/SplatViewer';
 import { buildScan, NOTHING_THERE, type BuiltSplat } from './buildScan';
-import { ChooseObject, placeOf } from './ChooseObject';
+import { ChooseObject, placeOf, type ShownPicture } from './ChooseObject';
 import { CutPicture } from './CutPicture';
 import { clearHandover, handedOver, handOver } from './handover';
 import type { BuildStep } from './overallProgress';
@@ -25,7 +26,7 @@ import { FIX_TEXT, WorkingPage, type Fixing } from './WorkingPage';
 
 interface Chosen {
   tap: Tap;
-  picture: Blob;
+  picture: ShownPicture;
   outline?: Outline;
   /** The same as an image, from the page before this one. Drawing it anew would flicker. */
   still?: string;
@@ -90,7 +91,7 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
   /** What to build, if anything. A new plan ends the last run. */
   const [plan, setPlan] = useState<{ newTap?: NewTap; back?: boolean; failure?: State }>({ failure });
   const [choosing, setChoosing] = useState<Choosing | null>(null);
-  const [pictures, setPictures] = useState<Blob[]>([]);
+  const [pictures, setPictures] = useState<ShownPicture[]>([]);
   const [fixing, setFixing] = useState<Fixing>();
   /** How many pictures the scan has. Undefined while that is not known, or another tab may be changing it. */
   const [count, setCount] = useState<number>();
@@ -109,7 +110,7 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
   const readFrames = useCallback(
     () =>
       (reading.current ??= store.frames(scanId).then((frames) => {
-        setPictures(frames.map(({ image }) => image));
+        setPictures(frames);
         return frames;
       }).catch((error) => {
         reading.current = null; // So the next try reads them again.
@@ -207,7 +208,7 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
     const { tap } = await store.progress(scanId);
     const outline = tap && (await store.outlines(scanId, outlinesOf(tap)))[tap.picture];
     // Near the middle of a scan the object is usually in view, and no hand is.
-    setChoosing({ picture: tap?.object ? tap.picture : frames.length >> 1, problem, now: tap && { tap, outline, picture: frames[tap.picture].image } });
+    setChoosing({ picture: tap?.object ? tap.picture : frames.length >> 1, problem, now: tap && { tap, outline, picture: frames[tap.picture] } });
   };
   const choose = async ({ picture, now }: Choosing, place: { x: number; y: number }) => {
     setChoosing({ picture, now, looking: true });
@@ -316,7 +317,7 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
         {state.kept && isFull && <p className="stats">{FULL}</p>}
         {stats.gaps && <p className="stats">Very thin or see-through parts are missing.</p>}
         <p className="stats">
-          {stats.used} of {stats.pictures} pictures used · {stats.missing ? 'a side left out' : stats.positions === 1 ? 'not turned' : `lay ${stats.positions} ways`} ·{' '}
+          {stats.used} of {stats.pictures} pictures used · {stats.missing === 'side' ? 'a side left out' : stats.positions === 1 ? 'not turned' : `lay ${stats.positions} ways`} ·{' '}
           {stats.splats.toLocaleString()} splats · {Math.round(stats.seconds)} s{stats.light && ' · light'}
         </p>
         {canAdd && <button onClick={() => filmMore(stats.missing ?? undefined)}>Film more</button>}
@@ -333,10 +334,10 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
 /** What was picked, bright, in the picture that was tapped. More taps correct it. */
 function ChosenObject({ picture, outline, still, fixing, onFix }: Chosen & { fixing?: Fixing; onFix(place: { x: number; y: number }): void }) {
   const label = outline ? 'The object as it was cut out of a picture. Tap it to correct it.' : 'The picture with the object';
-  const cut = still ? <img className="cut-picture" src={still} alt={label} /> : <CutPicture picture={picture} outline={outline} label={label} />;
+  const cut = still ? <img className="cut-picture" src={still} alt={label} /> : <CutPicture picture={picture.image} turned={picture.turned} outline={outline} label={label} />;
   if (!outline) return cut;
   const fix = (event: MouseEvent) => {
-    const place = placeOf(event);
+    const place = placeOf(event, picture.turned);
     if (place) onFix(place);
   };
   return (
@@ -350,13 +351,13 @@ function ChosenObject({ picture, outline, still, fixing, onFix }: Chosen & { fix
 }
 
 /** What a tap picks. `only` a correction, or else perhaps another object. */
-async function pick(outliner: Outliner, shot: { index: number; picture: Blob }, place: { x: number; y: number }, now: Tap | undefined, only: boolean): Promise<Pick | null> {
-  const object = now?.picture === shot.index ? now.object : undefined;
+async function pick(outliner: Outliner, { index, picture }: { index: number; picture: ShownPicture }, place: { x: number; y: number }, now: Tap | undefined, only: boolean): Promise<Pick | null> {
+  const object = now?.picture === index ? now.object : undefined;
   if (only && !object) return null;
   const release = outliner.hold();
   try {
     await outliner.open();
-    const answer = await outliner.pick(shot, place, object, only);
+    const answer = await outliner.pick({ index, picture: picture.image, up: picture.turn && upFrom(picture.turn) }, place, object, only);
     // The pictures are next.
     if (answer) outliner.keepOpen = true;
     return answer;
@@ -377,7 +378,9 @@ const seconds = (ms: number) => (ms / 1000).toFixed(1);
 export type Unsaved = { splat: BuiltSplat | null };
 
 /** With more pictures of the same thing, this should not happen. Then the person decides. */
-const cameOutWorse = ({ stats }: BuiltSplat, { stats: before }: BuiltSplat): boolean => stats.used < before.used || (stats.missing !== null && !before.missing);
+const cameOutWorse = ({ stats }: BuiltSplat, { stats: before }: BuiltSplat): boolean => useful(stats, before) < useful(before, stats) || (stats.missing !== null && !before.missing);
+/** Objects from before version 31 do not say how many were spared. */
+const useful = ({ used, spared }: BuiltSplat['stats'], other: BuiltSplat['stats']) => used + (other.spared === undefined ? 0 : (spared ?? 0));
 
 /** The last finished object takes its place again. */
 export async function goBack(store: ScanStore, scanId: number): Promise<void> {
@@ -455,7 +458,7 @@ export async function build({ store, scanId, outliner, live, note, readFrames, u
 
     const mask = solved?.outlines[tap.picture];
     const outline = mask ? { ...mask, confidence: 1, around: null } : (mine?.outlines[tap.picture] ?? outlines[tap.picture]);
-    const chosen: Chosen = { tap, picture: frames[tap.picture].image, outline: outline?.mask ? outline : undefined, still: newTap ? undefined : handed?.still };
+    const chosen: Chosen = { tap, picture: frames[tap.picture], outline: outline?.mask ? outline : undefined, still: newTap ? undefined : handed?.still };
     let lastStep: BuildStep | undefined;
     const working: Extract<State, { name: 'working' }> = { name: 'working', fraction: handed?.fraction ?? 0, step: handed?.step ?? 'loading', light: attempts > 0, chosen, canGoBack };
     const update = (change: Partial<typeof working>) => show({ ...Object.assign(working, change) });

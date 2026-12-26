@@ -73,13 +73,13 @@ const TOO_FEW: Record<EndReason, string | undefined> = {
   full: undefined,
   cut: undefined,
   interrupted: 'The camera stopped, because this page was out of view. Start again.',
-  rotated: 'The phone was turned sideways. Keep it the same way up for the whole scan.',
+  changed: 'The camera changed the size of its pictures. Start again.',
   storage: 'The pictures could not be saved. Free some space on this phone, delete what is kept here, or leave private browsing.',
   gone: 'This scan was deleted in another tab, so it cannot go on. Scan in one tab at a time.',
 };
 const PAUSED: Record<PauseReason, string> = {
   interrupted: 'The camera stopped, because this page was out of view or something else used it.',
-  rotated: 'The phone was turned sideways.',
+  changed: 'The camera changed the size of its pictures.',
 };
 
 /** A tap waits this long for an answer. */
@@ -296,6 +296,7 @@ export function ScanPage() {
         onOutline: (_, outline) => highlight?.show(outline, false),
         onDoubt: (doubt) => setPhase((now) => (now.name === 'scanning' ? { ...now, doubt } : now)),
         onDrift: (moved) => highlight?.move(moved),
+        onTurned: (turned) => highlight?.turn(turned),
         onPause: (reason, frames) => {
           highlight?.clear();
           // It may pause before it has read the earlier pictures.
@@ -336,11 +337,11 @@ export function ScanPage() {
     session.current?.finish(reason);
   };
 
-  /** Where the picture was tapped, in shares of its width and height. From the keyboard there is no place, so the middle has to do. */
-  const placeOf = (event: MouseEvent) => {
-    const { videoWidth, videoHeight } = video.current!;
+  /** Where the still was tapped, in shares of its width and height. From the keyboard there is no place, so the middle has to do. */
+  /** `live` when the camera's own picture was tapped, which always fills the screen. */
+  const placeOf = (event: MouseEvent, live = false) => {
     if (event.detail === 0) return { x: 0.5, y: 0.5 };
-    return tapPlace(event.clientX, event.clientY, video.current!.getBoundingClientRect(), videoWidth, videoHeight);
+    return tapPlace(event.clientX, event.clientY, video.current!.getBoundingClientRect(), live ? { ...highlight!.shown, fills: true } : highlight!.shown);
   };
 
   const film = (tap: Tap) => {
@@ -352,21 +353,21 @@ export function ScanPage() {
 
   /** Lights up what was tapped. When that cannot be done, the person may film all the same: the build finds the object later. */
   const pick = async (event: MouseEvent) => {
-    const place = placeOf(event);
     const image = session.current?.still();
     if (!image) return;
-    highlight?.freeze(image.canvas);
+    highlight?.freeze(image.canvas, image.turned);
+    const place = placeOf(event, true);
     const tap: Tap = { picture: 0, ...place, at: Date.now() };
     if (!withModel.current) return film(tap);
     const mine = ++turn.current;
     setPhase({ name: 'picking', hint: 'loading', tap });
     const tapped = performance.now();
     try {
-      const picture = await image.picture;
+      const shot = await session.current!.stillShot();
       await outliner.open();
       if (turn.current !== mine) return;
       setPhase({ name: 'picking', hint: 'looking', tap });
-      const found = await within(outliner.pick({ index: 0, picture }, place), ANSWER_WAIT_MS);
+      const found = await within(outliner.pick(shot, place), ANSWER_WAIT_MS);
       if (turn.current !== mine) return;
       phoneLog(`tapped ${found ? 'an object' : 'nothing'}, after ${secondsSince(tapped)}`);
       if (!found) {
@@ -393,8 +394,8 @@ export function ScanPage() {
     const mine = ++turn.current;
     setPhase({ name: 'picking', hint: 'looking', tap, now });
     try {
-      const picture = (await session.current!.stillPicture)!;
-      const found = await within(outliner.pick({ index: 0, picture }, place, now.object), ANSWER_WAIT_MS);
+      const shot = await session.current!.stillShot();
+      const found = await within(outliner.pick(shot, place, now.object), ANSWER_WAIT_MS);
       if (turn.current !== mine) return;
       if (found) highlight?.show(found.outline, true);
       setPhase({ name: 'picking', hint: found ? 'found' : 'refused', tap, now: found ?? now });
@@ -414,8 +415,10 @@ export function ScanPage() {
     <main className="stage">
       {/* Faded rather than removed while idle: iOS may refuse to play a video that is not laid out. */}
       <video ref={video} className={live ? 'camera' : 'camera idle'} muted playsInline />
-      <canvas ref={still} className="camera over" />
-      <canvas ref={light} className="camera over" />
+      <div className="over">
+        <canvas ref={still} className="camera" />
+        <canvas ref={light} className="camera" />
+      </div>
 
       {phase.name === 'intro' && (
         <section className="page">
@@ -544,7 +547,7 @@ export function ScanPage() {
         <section className="page">
           <h1>The scan is paused</h1>
           <p>{PAUSED[phase.reason]} What you have filmed is kept.</p>
-          {phase.problem ? <p role="alert">{phase.problem}</p> : <p>Hold the phone the same way up as before, with the object in the middle of the picture, and continue.</p>}
+          {phase.problem ? <p role="alert">{phase.problem}</p> : <p>Point the phone at the object as before, and continue.</p>}
           <button className="button primary" onClick={() => void resume(phase)}>
             Continue
           </button>

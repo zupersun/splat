@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { Quaternion } from '../capture/motion';
 import type { Piece } from './crew';
 import type { PictureFeatures } from './features';
+import type { KeptPairs, KeptPicture, Keeper } from './kept';
 import { PATIENCE_MS } from './patience';
 import type { Outline } from './shot';
 
@@ -9,21 +11,27 @@ let read: number[] = [];
 let compared: string[] = [];
 let broken = false;
 let silent = false;
+let looked: string[] = [];
 
 /** What stands for the looks of a picture's features is its number, so that mixed up pictures show. */
 const featuresOf = (index: number) => ({ room: { n: 1, x: [], y: [], look: new Float32Array(1).fill(index) }, object: {} }) as unknown as PictureFeatures;
 
 const numberOf = (picture: Blob) => (picture as unknown as { index: number }).index;
+/** Workers that read pictures and were ended. */
+let ended = 0;
 vi.mock('./cameras', () => ({
   PHONE_LENS: 0.9,
-  startReader: () => ({ terminate() {} }),
+  startReader: () => ({ terminate() { ended++; } }),
   ask: async (_: Worker, { picture }: { picture: Blob }) => {
     if (silent) return new Promise(() => {});
     read.push(numberOf(picture));
     return { features: featuresOf(numberOf(picture)), took: '' };
   },
   readFeatures: async (pictures: Blob[], ...rest: unknown[]) =>
-    pictures.map((_, i) => (rest[7] as PictureFeatures[])[i] ?? (read.push(i), featuresOf(i))),
+    pictures.map((_, i) => {
+      const known = (rest[7] as (PictureFeatures | null | undefined)[])[i];
+      return known === undefined ? (read.push(i), featuresOf(i)) : known;
+    }),
 }));
 vi.mock('./match', () => ({
   Matcher: class {
@@ -41,7 +49,13 @@ vi.mock('./match', () => ({
 }));
 vi.mock('./helpers', () => ({
   Helpers: class {
-    all = async (pieces: Piece[]) => pieces.map(() => new Map());
+    all = async (pieces: Piece[]) => pieces.map((piece) => {
+      if (piece.kind === 'check') return piece.pairs.map(() => new Int32Array([0]));
+      if (piece.kind !== 'compare') return null;
+      const near = piece.pictures.flatMap((p, i) => (p && i !== piece.only ? [[Math.min(i, piece.only!), Math.max(i, piece.only!)].join(' ')] : []));
+      looked.push(...near);
+      return new Map(near.map((pair) => [`object ${pair}`, [{ a: Number(pair[0]), b: Number(pair[2]) }]]));
+    });
     end() {}
   },
 }));
@@ -66,7 +80,7 @@ async function solve(ahead: number[], outlines = pictures.map(() => outline())) 
 }
 
 beforeEach(() => {
-  [read, compared, broken, silent] = [[], [], false, false];
+  [read, compared, looked, broken, silent] = [[], [], [], false, false];
 });
 
 it('gives the same whether it began while filming or not', async () => {
@@ -78,7 +92,7 @@ it('gives the same whether it began while filming or not', async () => {
 
 it('does nothing twice', async () => {
   const { before } = await solve([0, 1, 2]);
-  expect(before.read).toEqual([0, 1, 2]);
+  expect(before.read.sort()).toEqual([0, 1, 2]);
   expect(before.compared.sort()).toEqual(['0-1', '0-2', '1-2']);
   expect(read.sort()).toEqual([0, 1, 2, 3, 4]);
   expect(compared.length).toBe(all.length);
@@ -86,7 +100,8 @@ it('does nothing twice', async () => {
 
 it('forgets what it found when the object turns out to be another one', async () => {
   await solve([0, 1, 2], pictures.map(() => outline(200)));
-  expect(read).toEqual([0, 1, 2, 0, 1, 2, 3, 4]);
+  expect(read.slice(0, 3).sort()).toEqual([0, 1, 2]);
+  expect(read.slice(3)).toEqual([0, 1, 2, 3, 4]);
 });
 
 it('leaves it to the end when the graphics chip fails', async () => {
@@ -132,9 +147,169 @@ it('gives the same when it was asked for the outcome too early, and more picture
   [3, 4].forEach(come);
   work.goOnFilming();
   await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(read).toEqual([0, 1, 2, 3, 4]);
+  expect([...read].sort()).toEqual([0, 1, 2, 3, 4]);
   const { features, pairs } = await work.finish({ pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 }, quit, () => {}, () => {});
   expect(features.map((found) => found!.room.look[0])).toEqual([0, 1, 2, 3, 4]);
   expect(await pairs.match(all)).toEqual(all);
   expect(compared).toHaveLength(all.length);
+});
+
+it('ends the worker that read the pictures when it goes on filming', async () => {
+  const work = new PictureWork(() => {});
+  work.add(0, { picture: pictures[0], outline: outline(), solvePixels: 960 });
+  work.saw(0, {} as never);
+  await work.known([false], []);
+  const before = ended;
+  work.goOnFilming();
+  expect(ended).toBe(before + 1);
+});
+
+it('reads only what is wanted at first, and nothing twice when all are asked for then', async () => {
+  const work = new PictureWork(() => {});
+  const finish = (wanted?: (picture: number) => boolean) => work.finish({ pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 }, quit, () => {}, () => {}, wanted);
+  const half = await finish((i) => i % 2 === 0);
+  expect(half.features.map(Boolean)).toEqual([true, false, true, false, true]);
+  await half.pairs.match([[0, 2], [0, 4], [2, 4]]);
+  const whole = await finish();
+  expect(whole.features.every(Boolean)).toBe(true);
+  expect(await whole.pairs.match(all)).toEqual(all);
+  expect(read.sort()).toEqual([0, 1, 2, 3, 4]);
+  expect(new Set(compared).size).toBe(compared.length);
+});
+
+it('reads every second picture first while filming, and then the newest, which show what was turned up last', async () => {
+  const work = new PictureWork(() => {});
+  pictures.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+  work.saw(COUNT - 1, {} as never);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(read).toEqual([0, 2, 4, 3, 1]);
+});
+
+it('knows enough of a long scan when half of it is read, also after a pause, but not without the motion sensor', async () => {
+  const many = Array.from({ length: 50 }, (_, index) => ({ index }) as unknown as Blob);
+  const hands = many.map(() => false);
+  const start = () => {
+    read = [];
+    const work = new PictureWork(() => {});
+    many.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+    work.saw(49, {} as never);
+    return work;
+  };
+  const felt = many.map((): Quaternion => [0, 0, 0, 1]);
+  expect((await start().known(hands, felt))!.pictures).toHaveLength(50);
+  expect(read).toEqual(many.map((_, i) => i).filter((i) => i % 2 === 0));
+  expect((await start().known(hands, felt, [7]))!.pauses).toEqual([7]);
+  expect(read).toHaveLength(25);
+  expect(await start().known(hands, [])).not.toBeNull();
+  expect(read).toHaveLength(50);
+});
+
+/** What is in storage, for as long as the test takes. */
+function storage() {
+  const readings = new Map<number, KeptPicture>();
+  let pairs: KeptPairs | undefined;
+  const keeper: Keeper = {
+    picture: async (index) => readings.get(index),
+    pairs: async () => pairs,
+    savePicture: async (index, kept) => { readings.set(index, { version: 1, ...kept }); },
+    savePairs: async (kept) => { pairs = { version: 1, ...kept }; },
+  };
+  return { readings, keeper };
+}
+const SOLVED = { cameras: [], focal: 700, width: 1, height: 1, lens: { k1: 0, k2: 0 }, points: [] };
+const inputOf = (count: number, of = outline()) => ({ pictures: pictures.slice(0, count), sightings: [], outlines: pictures.slice(0, count).map(() => of), solvePixels: 960 });
+
+/** A finished build of the first three pictures. */
+async function built() {
+  const stored = storage();
+  const work = new PictureWork(() => {});
+  work.keepIn(stored.keeper);
+  const { pairs, features } = await work.finish(inputOf(3), quit, () => {}, () => {});
+  await pairs.match([[0, 1], [0, 2], [1, 2]]);
+  work.keepCameras({ ...SOLVED, features });
+  await work.kept();
+  work.end();
+  [read, compared, looked] = [[], [], []];
+  return stored;
+}
+
+it('reads and compares only the new pictures when a finished scan is filmed on', async () => {
+  const { keeper } = await built();
+  const work = new PictureWork(() => {});
+  work.keepIn(keeper);
+  pictures.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+  work.saw(COUNT - 1, {} as never);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(read).toEqual([4, 3]);
+  expect(await work.before(inputOf(COUNT))).toEqual({ solved: SOLVED, used: new Set([0, 1, 2]), pictures: 3 });
+  const { features, pairs, compared: alike } = await work.finish(inputOf(COUNT), quit, () => {}, () => {});
+  expect(features.map((found) => found!.room.look[0])).toEqual([0, 1, 2, 3, 4]);
+  expect(await pairs.match(all)).toEqual(all);
+  expect(read).toEqual([4, 3]);
+  expect(compared.filter((pair) => !/[34]/.test(pair))).toEqual([]);
+  expect(looked.filter((pair) => !/[34]/.test(pair))).toEqual([]);
+  expect((await alike)('object', 0, 2)).toEqual([{ a: 0, b: 2 }]);
+  expect((await alike)('object', 2, 4)).toEqual([{ a: 2, b: 4 }]);
+});
+
+it('knows them as well when the page was loaded anew and nothing was done while filming', async () => {
+  const { keeper } = await built();
+  const work = new PictureWork(() => {});
+  work.keepIn(keeper);
+  expect(await work.before(inputOf(COUNT))).toMatchObject({ pictures: 3 });
+  const { pairs } = await work.finish(inputOf(COUNT), quit, () => {}, () => {});
+  expect(await pairs.match(all)).toEqual(all);
+  expect(read).toEqual([3, 4]);
+});
+
+it('begins anew with another object, and when a picture was read again since', async () => {
+  const { keeper, readings } = await built();
+  const start = async (of = outline()) => {
+    const work = new PictureWork(() => {});
+    work.keepIn(keeper);
+    expect(await work.before(inputOf(COUNT, of))).toBeUndefined();
+    const { pairs } = await work.finish(inputOf(COUNT, of), quit, () => {}, () => {});
+    expect(await pairs.match(all)).toEqual(all);
+    expect(compared.length).toBe(new Set(compared).size);
+    await work.kept();
+  };
+  const first = readings.get(0)!;
+  readings.set(0, { ...first, id: 5 });
+  await start();
+  expect(read).toEqual([3, 4]);
+  // Between 1 and 2 nothing has changed.
+  expect(compared).not.toContain('1-2');
+  read = [];
+  compared = [];
+  await start(outline(200));
+  expect(read).toEqual([0, 1, 2, 3, 4]);
+});
+
+it('does everything itself when storage fails', async () => {
+  const fail = async () => { throw new Error('no storage'); };
+  const work = new PictureWork(() => {});
+  work.keepIn({ picture: fail, pairs: fail, savePicture: fail, savePairs: fail });
+  work.add(0, { picture: pictures[0], outline: outline(), solvePixels: 960 });
+  work.saw(0, {} as never);
+  expect(await work.before(inputOf(COUNT))).toBeUndefined();
+  const { features } = await work.finish(inputOf(COUNT), quit, () => {}, () => {});
+  expect(features.every(Boolean)).toBe(true);
+  work.keepCameras({ ...SOLVED, features });
+  await work.kept();
+});
+
+it('stops waiting for the pictures when it is told to, and goes on reading them', async () => {
+  const work = new PictureWork(() => {});
+  pictures.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+  work.saw(COUNT - 1, {} as never);
+  const stop = new AbortController();
+  const known = work.known(pictures.map(() => false), [], undefined, stop.signal);
+  stop.abort();
+  expect(await known).toBeNull();
+  expect(read.length).toBeLessThan(COUNT);
+  const before = ended;
+  work.goOnFilming();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(ended).toBe(before);
+  expect(read).toHaveLength(COUNT);
 });

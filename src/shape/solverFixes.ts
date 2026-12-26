@@ -31,10 +31,11 @@ const WHOLE_NUMBERS: Fix[] = [
   ['g[o + w] * (1 - fx) * fy + g[o + w + 1] * fx * fy;', 'g[o + w] * (1 - fx) * fy + g[o + w + 1] * fx * fy) / 65535;'],
 ];
 
-/** When too few pictures were placed. See starts.ts. The rest of its search is then never reached. */
+/** Where it starts, and when too few pictures were placed. See starts.ts. The rest of its search is then never reached. */
 const REJECTED = "log(`  prior rejected (${final ? final.cams.length : 0}/${n} cameras) — falling back to the focal search`);";
 const AGAIN: Fix[] = [
-  ["import { bundleAdjust } from './ba.js';", `import { startAgain } from '${ours('./starts.ts')}'; import { bundleAdjust } from './ba.js';`],
+  ['for (const p of useGlobal ? [] : candPairs) {', 'for (const p of useGlobal ? [] : pairsToStart(candPairs, allPairs.filter((p) => !allowed || (allowed.has(p.i) && allowed.has(p.j))), scored)) {'],
+  ["import { bundleAdjust } from './ba.js';", `import { pairsToStart, startAgain } from '${ours('./starts.ts')}'; import { bundleAdjust } from './ba.js';`],
   [REJECTED, [
     'const again = await startAgain((lens, start, thorough) => { checkAbort(); return runGeometry(lens / 1.2, thorough, thorough, start); }, final, n, log);',
     "if (!again || again.cams.length < 3 || again.points.length < 50) throw new Error('reconstruction too sparse');",

@@ -5,7 +5,8 @@
 import { DownloadProblem } from '../problems';
 import { lastLooks, type Tap } from './cutOutObject';
 import type { SolveAhead } from '../build/solveAhead';
-import type { Outline, Outliner, Pick } from './outliner';
+import type { Axes } from '../capture/motion';
+import type { Numbered, Outline, Outliner, Pick } from './outliner';
 
 /** Until the next try after the model did not arrive. */
 const TRY_AGAIN_MS = 5000;
@@ -20,10 +21,17 @@ export interface LiveOptions {
   solving?: SolveAhead;
 }
 
+/** Pictures that are there already, and the outlines of some. `ups` is as in `Numbered`. */
+export interface Before {
+  pictures: Blob[];
+  outlines: (Outline | undefined)[];
+  ups?: (Axes | undefined)[];
+}
+
 export class LiveOutlines {
   /** By number of the picture. Those before the tapped one may be missing. */
   readonly outlines: Outline[] = [];
-  private readonly shots = new Map<number, Blob>();
+  private readonly shots = new Map<number, Numbered>();
   /** How many pictures there will be, once filming has ended. */
   private count = Infinity;
   private stopped = false;
@@ -40,9 +48,10 @@ export class LiveOutlines {
     private readonly outliner: Outliner,
     readonly tap: Tap,
     readonly options: LiveOptions,
-    before: { pictures: Blob[]; outlines: (Outline | undefined)[] } = { pictures: [], outlines: [] },
+    before: Before = { pictures: [], outlines: [] },
   ) {
-    const { pictures, outlines } = before;
+    const { pictures, outlines, ups } = before;
+    const shot = (index: number): Numbered => ({ index, picture: pictures[index], up: ups?.[index] });
     const missing = pictures.findIndex((_, i) => i >= tap.picture && !outlines[i]);
     const done = tap.object ? (missing < 0 ? pictures.length : missing) : tap.picture;
     outlines.slice(0, done).forEach((outline, i) => {
@@ -50,8 +59,8 @@ export class LiveOutlines {
       this.outlines[i] = outline;
       options.solving?.outline(i, pictures[i], outline);
     });
-    pictures.slice(done).forEach((picture, i) => this.shots.set(done + i, picture));
-    this.ended = this.run(pictures, done).catch((error) => {
+    for (let i = done; i < pictures.length; i++) this.shots.set(i, shot(i));
+    this.ended = this.run(shot, done).catch((error) => {
       if (this.stopped) return;
       console.warn('Outlining while filming failed', error);
       this.stopped = true;
@@ -67,9 +76,9 @@ export class LiveOutlines {
   }
 
   /** They may come in any order. */
-  add(index: number, picture: Blob): void {
+  add(index: number, picture: Blob, up?: Axes): void {
     if (this.stopped) return;
-    this.shots.set(index, picture);
+    this.shots.set(index, { index, picture, up });
     this.wake();
   }
 
@@ -89,13 +98,13 @@ export class LiveOutlines {
   }
 
   /** `done` is the first picture that still needs an outline, or the tapped one. */
-  private async run(pictures: Blob[], done: number): Promise<void> {
+  private async run(shot: (index: number) => Numbered, done: number): Promise<void> {
     const { outliner, tap } = this;
     const from = tap.picture;
     if (done > from) {
       if (!(await this.open())) return;
       const before = Array.from({ length: done - 1 - from }, (_, i) => from + 1 + i);
-      await outliner.begin(tap.object!, { index: from, picture: pictures[from] }, lastLooks(before, pictures, this.outlines));
+      await outliner.begin(tap.object!, shot(from), lastLooks(before, shot, this.outlines));
       return this.follow(done);
     }
     const first = await this.arrival(from);
@@ -144,19 +153,19 @@ export class LiveOutlines {
   }
 
   /** Undefined when there will be no such picture. */
-  private async arrival(index: number): Promise<{ index: number; picture: Blob } | undefined> {
+  private async arrival(index: number): Promise<Numbered | undefined> {
     while (!this.stopped && index < this.count) {
-      const picture = this.shots.get(index);
-      if (picture) {
+      const shot = this.shots.get(index);
+      if (shot) {
         this.shots.delete(index);
-        return { index, picture };
+        return shot;
       }
       await new Promise<void>((resolve) => { this.wake = resolve; });
     }
     return undefined;
   }
 
-  private keep({ index, picture }: { index: number; picture: Blob }, outline: Outline): void {
+  private keep({ index, picture }: Numbered, outline: Outline): void {
     this.outlines[index] = outline;
     this.options.solving?.outline(index, picture, outline);
     this.options.onOutline(index, outline);

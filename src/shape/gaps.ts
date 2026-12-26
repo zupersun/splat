@@ -11,6 +11,8 @@ export const UNFILMED = [0.16, 0.16, 0.17];
 const BASE = 5;
 /** And only what faces down by this cosine. The rounded rim takes the colour above it, so that the plain part ends in a clean line and shows from below only. */
 const DOWN = -0.8;
+/** With more than this share of it filmed, it is a side like the others. */
+const FILMED = 0.5;
 /** The plain colour of that side, and of others that nobody filmed: the colours around it, this much of them left, and this dark, like a shadow, but never darker than the last. */
 const [TINT, SHADE, DARKEST] = [0.4, 0.45, 0.16];
 /**
@@ -63,10 +65,16 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
   const plainness = new Float32Array(count);
   /** Cells in which something got its colour in the last round. Only next to those can anything change. */
   let fresh = new Set<number>();
+  let [below, shown] = [0, 0];
   for (let i = 0; i < count; i++) {
     if (filmed[i]) fresh.add(cellOf[i]);
-    else if (isBase(i)) base[i] = 1;
+    if (!isBase(i)) continue;
+    below++;
+    if (filmed[i]) shown++;
+    else base[i] = 1;
   }
+  // Someone turned the object over and filmed that side too, so what is missing of it is a gap like any other.
+  if (shown > below * FILMED) base.fill(0);
   const onSide = wholeSides();
   for (let round = 0; round < REACH && fresh.size; round++) {
     const found: [number, number[]][] = [];

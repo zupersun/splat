@@ -3,6 +3,7 @@
 // is carried from picture to picture, to where the object seems to have gone.
 
 import type { InteractiveSegmenter } from '@mediapipe/tasks-vision';
+import { back, turnMask, turnPoint, type Turned } from '../quarters';
 import type { Engine, EngineOptions, Picked } from './engine';
 import { openModel, SEGMENTER_FILES } from './files';
 import type { Prompt } from './findObject';
@@ -43,6 +44,8 @@ export async function openSegmenter(pictures: Pictures, { files, delegate, onLoa
 
 class SegmenterEngine implements Engine {
   private last: Last | null = null;
+  /** How far the picture that it looks at was turned. */
+  private turned: Turned = 0;
 
   constructor(
     private readonly segmenter: InteractiveSegmenter,
@@ -59,7 +62,7 @@ class SegmenterEngine implements Engine {
     const [x, y] = [tap.x * size.width, tap.y * size.height];
     const view = viewAround({ left: x, top: y, right: x, bottom: y }, side, size);
     const at = pointIn({ x, y }, view)!;
-    this.segmenter.setImage(await this.pictures.view(picture, view));
+    await this.look(picture, view);
     let best: { mask: Uint8Array; value: number } | null = null;
     for (const side of SCRIBBLES) {
       let stroke = [at, { x: at.x + side, y: at.y - side / 2 }, { x: at.x - side, y: at.y + side / 2 }];
@@ -89,7 +92,7 @@ class SegmenterEngine implements Engine {
     if (!from) return null;
     const { view, prompt } = from;
     const place = placeIn(view)!;
-    this.segmenter.setImage(await this.pictures.view(picture, view));
+    await this.look(picture, view);
     const { mask } = this.outline(prompt.points, prompt.not);
     const wasIn = contains(mask, place);
     const points = wasIn ? prompt.points : [...prompt.points, place];
@@ -101,7 +104,7 @@ class SegmenterEngine implements Engine {
   }
 
   async start(picture: number, view: View, { points, not }: Prompt): Promise<Seen> {
-    this.segmenter.setImage(await this.pictures.view(picture, view));
+    await this.look(picture, view);
     const { mask, confidence } = this.outline(points, not);
     await this.remember(picture, view, mask);
     return { mask, view, confidence, visible: this.last !== null };
@@ -123,7 +126,7 @@ class SegmenterEngine implements Engine {
       if (!best || change(answer.mask) < change(best.mask)) best = answer;
       return answer.mask;
     };
-    this.segmenter.setImage(await this.pictures.view(picture, view));
+    await this.look(picture, view);
     search: for (const place of locate(last, await this.small(picture))) {
       for (const length of STROKES) {
         const stroke = last.stroke
@@ -167,10 +170,15 @@ class SegmenterEngine implements Engine {
     };
   }
 
+  private async look(picture: number, view: View): Promise<void> {
+    this.segmenter.setImage(await this.pictures.view(picture, view));
+    this.turned = this.pictures.turned(picture);
+  }
+
   private outline(stroke: Point[], not: Point[] = []): { mask: Uint8Array; confidence: number } {
     const answer = this.segmenter.segment([
-      { brushMode: ON_THE_OBJECT, point: stroke, isCompleted: true },
-      ...not.map((point) => ({ brushMode: NOT_ON_IT, point: [point], isCompleted: true })),
+      { brushMode: ON_THE_OBJECT, point: stroke.map((point) => turnPoint(point, this.turned)), isCompleted: true },
+      ...not.map((point) => ({ brushMode: NOT_ON_IT, point: [turnPoint(point, this.turned)], isCompleted: true })),
     ]);
     const values = answer.getAsFloat32Array();
     const mask = new Uint8Array(GRID * GRID);
@@ -184,6 +192,6 @@ class SegmenterEngine implements Engine {
     }
     answer.close();
     // It gives no opinion of its own. A sharp outline is a sure one.
-    return { mask, confidence: maybe ? sure / maybe : 0 };
+    return { mask: turnMask(mask, back(this.turned)), confidence: maybe ? sure / maybe : 0 };
   }
 }

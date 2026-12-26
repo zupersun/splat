@@ -116,7 +116,7 @@ export const HINT_TEXT: Record<Exclude<Hint, 'good'>, string> = {
 };
 
 export function cameraErrorMessage(error: unknown): string {
-  if (error instanceof OtherShape) return 'Hold the phone the same way up as when you began, then try again.';
+  if (error instanceof OtherShape) return 'This camera takes pictures of another size than the ones you have. Scan again to use it.';
   const name = error instanceof Error || error instanceof DOMException ? error.name : '';
   switch (name) {
     case 'NotAllowedError':

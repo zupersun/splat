@@ -22,6 +22,8 @@ const PAIR_AGREES = 0.4;
 const POINT_OFF = 4;
 /** Matches with known points that must agree with a new place, and which share of them. Places with 12 to 16 were wrong, those with 24 or more right. */
 const [FEWEST_POINTS, SHARE] = [20, 0.3];
+/** From so many on, and with this share, a place is taken without waiting for a better one. In a real scan that was filmed on, the 32 new ones had 387 or more and a share of 0.74 or more. */
+const [PLENTY_OF_POINTS, CLEAR_SHARE] = [100, 0.6];
 /** Cameras put right by which the solver was led astray altogether. For fewer, adjusting all again made computer-made scans worse. */
 const LED_ASTRAY = 5;
 /** The cameras stay as the solver had them only when more matches agree by this. In 24 scans it was 1.005 where the solver was right after all, and 1.0001 at most by luck. */
@@ -52,8 +54,8 @@ interface Match {
   ray: Vec3;
 }
 
-/** Cameras that contradict the others are placed again or left out. Pictures without a camera get one if that is possible. */
-export async function mendCameras(solved: SolvedScan, features: (PictureFeatures | null)[], pairs: RoomPairs, log: (line: string) => void = () => {}): Promise<SolvedScan> {
+/** Cameras that contradict the others are placed again or left out. Pictures without a camera get one if that is possible. `areFew`: many never had a chance to get one, and are adjusted together with the others. Without that, the edges of a real cube came out wavy. */
+export async function mendCameras(solved: SolvedScan, features: (PictureFeatures | null)[], pairs: RoomPairs, log: (line: string) => void = () => {}, areFew = false): Promise<SolvedScan> {
   const started = performance.now();
   const { focal, width, height, lens } = solved;
   const cameras = new Map(solved.cameras.map((camera) => [camera.picture, camera]));
@@ -72,7 +74,7 @@ export async function mendCameras(solved: SolvedScan, features: (PictureFeatures
     }
     if (!left.size || cameras.size < 2 || (round && !wrong.length)) break;
     const matchesWith = (picture: number, known: Map<number, Point>[]) => every.flatMap(([a, b], k) => (a === picture && cameras.has(b) ? toKnown(matches[k], 1, rays[a], known[b]) : b === picture && cameras.has(a) ? toKnown(matches[k], 0, rays[b], known[a]) : []));
-    placeLeft(left, cameras, sure, rays, focal, matchesWith, mended.placed);
+    placeLeft(left, cameras, sure, rays, focal, matchesWith, mended.placed, areFew);
     for (const camera of mended.wrong.values()) {
       if (cameras.has(camera.picture)) continue;
       const own = sharesOf(sure.filter(({ a, b }) => a === camera.picture || b === camera.picture), new Map([...cameras, [camera.picture, camera]]), rays, focal);
@@ -93,7 +95,7 @@ export async function mendCameras(solved: SolvedScan, features: (PictureFeatures
     const shares = sharesOf(sure, new Map(scan.cameras.map((camera) => [camera.picture, camera])), seen, scan.focal);
     return shares.reduce((sum, { fit }) => sum + fit, 0);
   };
-  const candidates = [solved, whole, ...(again < LED_ASTRAY ? [] : [adjustTogether(whole, sure, features, rays)])];
+  const candidates = [solved, whole, ...(again < LED_ASTRAY && !areFew ? [] : [adjustTogether(whole, sure, features, rays)])];
   const counts = candidates.map(agreeing);
   log(`matches that agree: ${counts.join(', ')}`);
   // What is taken out always costs a few that agreed by chance.
@@ -160,8 +162,8 @@ function tracksOf(sure: Pair[]): [number, number][][] {
   return [...tracks.values()].filter((track) => new Set(track.map(([picture]) => picture)).size === track.length);
 }
 
-/** Gives pictures a camera, always the one next that most known points agree on, because each brings new points. */
-function placeLeft(left: Set<number>, cameras: Map<number, SolvedPicture>, sure: Pair[], rays: Vec3[][], focal: number, matchesWith: (picture: number, known: Map<number, Point>[]) => Match[], placed: Map<number, string>): void {
+/** Gives pictures a camera, always the one next that most known points agree on, because each brings new points. With `areFew` all at once that clearly have one: trying each again after every other took 8 s for 32 pictures. */
+function placeLeft(left: Set<number>, cameras: Map<number, SolvedPicture>, sure: Pair[], rays: Vec3[][], focal: number, matchesWith: (picture: number, known: Map<number, Point>[]) => Match[], placed: Map<number, string>, areFew: boolean): void {
   const known: Map<number, Point>[] = rays.map(() => new Map());
   for (const pair of sure) learnPoints(pair, cameras, rays, focal, known);
   const tried = new Map<number, { count: number; found: ReturnType<typeof placeBy> }>();
@@ -172,12 +174,16 @@ function placeLeft(left: Set<number>, cameras: Map<number, SolvedPicture>, sure:
     }
     const agreeing = (picture: number) => tried.get(picture)?.found?.agreeing ?? 0;
     const best = [...left].reduce((most, picture) => (agreeing(picture) > agreeing(most) ? picture : most), -1);
-    const found = tried.get(best)?.found;
-    if (!found) return;
-    cameras.set(best, { picture: best, ...found.motion });
-    left.delete(best);
-    placed.set(best, `${best} (${found.agreeing} of ${found.of})`);
-    for (const pair of sure) if (pair.a === best || pair.b === best) learnPoints(pair, cameras, rays, focal, known);
+    if (best < 0) return;
+    const isClear = (picture: number) => areFew && agreeing(picture) >= Math.max(PLENTY_OF_POINTS, (tried.get(picture)?.found?.of ?? Infinity) * CLEAR_SHARE);
+    const now = new Set([...left].filter((picture) => picture === best || isClear(picture)));
+    for (const picture of now) {
+      const { motion, agreeing, of } = tried.get(picture)!.found!;
+      cameras.set(picture, { picture, ...motion });
+      left.delete(picture);
+      placed.set(picture, `${picture} (${agreeing} of ${of})`);
+    }
+    for (const pair of sure) if (now.has(pair.a) || now.has(pair.b)) learnPoints(pair, cameras, rays, focal, known);
   }
 }
 

@@ -7,8 +7,8 @@ const OBJECTS = ['cube', 'figure', 'mug', 'teapot', 'sneaker', 'basket', 'box', 
 const MOTIONS = ['around', 'turned', 'flipped', 'sloppy'];
 /** Made on request, for the same reason as below. */
 const EXTRA = ['glasses'];
-/** Motions in which the object is turned all the time. Not in `all`, which older results are compared over. */
-const TURNING = ['steps', 'spun', 'turning'];
+/** Motions in which the object is turned all the time, or only at the end. Not in `all`, which older results are compared over. */
+const TURNING = ['steps', 'spun', 'turning', 'late'];
 const PARALLEL = 4;
 
 const { options, rest } = readArguments(['preview']);

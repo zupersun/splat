@@ -289,7 +289,8 @@ The second and third row also contain other speed work.
 **Limits.**
 
 - On the iPhone the wait is still about a minute: 65.5 s for 108 pictures. In that scan the guide left out 37 pictures to keep up, so the build had to find their landmarks [P].
-- The rehearsal only runs for scans of up to 40 pictures [R11].
+- The rehearsal looks at no more than 64 pictures. It begins with every second one of a long scan (entry 23), and since version 33 it goes on with those around a turn. One more picture no longer ends it for good: it begins again. The cube that is flipped while filming, played as a live camera in Safari's engine on the Mac, was then finished 10.3 to 10.8 s after filming in three of four runs, against 14.7 s in one run before. In the fourth it needed all 82 pictures, which is over the limit, and took 21.9 s. Since version 34 the cameras of the half are kept then, and only the rest is added: 14.2 and 15.4 s in two runs that were forced into that case, against 20.4 and 21.9 s [D].
+- It only helps whoever holds still at the end. After a tap on Finish the build does all of it.
 - "The same" holds for an uninterrupted scan. After a pause, outlines go on from the last 16 pictures only and differ by 1 to 3% of their area [D].
 
 **How new.** *Known idea, new setting.* Working during capture is common. We found no other project that asks for the same result as afterwards, but we only searched for on-the-fly structure from motion and on-the-fly splatting.
@@ -741,3 +742,233 @@ It takes about 0.1 seconds on a Mac.
 **Limits.** It corrects where colours go, not the shape: a rim that was measured too soft stays soft. It cannot make anything sharper than the pictures.
 
 **How new.** *Known idea, new setting.* Bending pictures until they agree is known from [colour maps for scanned rooms](https://dl.acm.org/doi/10.1145/2601097.2601134) (Zhou and Koltun, 2014). We bend by a coarse grid across each picture, as they do.
+
+---
+
+## 23. Half the pictures, but only while nothing is moved
+
+**The problem.** While it films, a phone takes about three pictures a second and reads fewer than two. Of a real scan with 66 pictures, 31 had been read when filming ended. Reading and matching the others was the largest part of the 33 seconds that followed. Leaving pictures out had been tried before, and it cost a teapot its second side (entry 15).
+
+**What we found.** That harm came from objects that were turned. One that nobody moved shows as much in every second picture as in all of them.
+
+**What we do instead** ([`half.ts`](../src/shape/half.ts)).
+
+1. Scans of 48 pictures or more are tried with every second picture first. A phone that falls behind while filming leaves out the others, never the newest.
+2. That result only counts if the motion sensor agrees with the cameras, the object lay in one single way, at most one picture in twenty is of no use, and no two of those follow each other. Two in a row may be another side that was held up for a moment.
+3. If the object lay still for a long stretch and was turned after it, every picture around the turn is added (`whichToAdd`). They are placed by the points that the found cameras know, and then all cameras are adjusted together. No second solve is needed.
+4. Otherwise all pictures are used, as before. Half is not even tried when there is no motion sensor, or the guide saw a turn in a scan of fewer than 64 pictures.
+5. With half as many cameras to find, they can be looked for before the scan ends for up to 80 pictures instead of 40, in the same memory.
+
+**Evidence.**
+
+| Scans | Before | After |
+|---|---|---|
+| Real earbud, 66 pictures, played in as a live camera on a Mac: wait after filming | 17.6 s | 9.1 s |
+| The same in Safari's engine, with nothing done ahead | 28 s | 18.5 s |
+| 8 computer-made objects that were not moved, 60 pictures, four at a time | 36 s | 18.5 s |
+| Real cube, 91 pictures, not moved but wrongly taken for turned (see below), played in as a live camera on a Mac: wait after filming | 21.0 s | 11.2 s |
+| 7 computer-made objects that were turned at the end, 90 pictures, four at a time | 60 s, 20.9 dB | 37 s, 21.0 dB |
+| 20 computer-made objects that were turned or filmed badly | 18.98 dB | 19.02 dB |
+
+In none of the 14 scans that were turned and tried with half was half accepted. The seven that were turned at the end kept every side, each within 0.2 degrees of the truth. (An eighth, a wire basket, fails either way.)
+
+**Correction, 2026-12-25.** This page first said that the real cube had been turned at the end. Its pictures show that nobody touched it. A strip of a laptop's keyboard had been cut out together with the cube, so the end of the scan looked like another resting position, and the pictures around it were added. The times are right, but they say nothing about real objects that are turned. Only the computer-made ones do.
+
+The adjustment at the end of step 3 is needed. Without it all added pictures seemed well placed, and yet the edges of the real cube came out wavy.
+
+**After a pause (version 34).** Half was at first not tried once the filming had been interrupted, because the object may have been moved meanwhile. On the iPhone that made a scan of an earbud case take 63.5 s: the camera had stopped after 7 of 92 pictures, so all of them were worked through. But an object that was moved shows in the half too, as one that lies in two ways. Now half is tried there as well. On the Mac, two scans at a time, that case went from 65 to 49 s, and a cube that was flipped during a made-up pause from 70 to 53 s, with both halves joined as before.
+
+**Which pictures first (version 35).** An iPhone read 64 of 88 pictures of a cube while filming. 44 were the half, and 20 more were the earliest of the others, which nobody ever needed. The needed ones, around the turns at the end, were read afterwards, in about 5 of 28 seconds. Now the newest of the others come first.
+
+**Never start again (version 35).** A first stretch with fewer than 24 pictures of the half used to give up the half, with all cameras already right. In 3 of 4 live runs of that cube this made 14 to 15 seconds out of 6. Now all pictures are added to those cameras instead. Over 15 bench runs with other random numbers the mean stayed the same (18.34 and 18.32 dB). Of the five objects, a carelessly filmed mug lost 0.5 dB in all three of its runs, and a box gained 0.2.
+
+**Waiting for one reader (version 35).** Cameras are looked for early when the scan seems to be over. That first waited until every picture was read, by one worker, and nothing ended the wait when filming went on or stopped. With reading slowed on the Mac to 0.77 seconds a picture, where the iPhone needed 0.42, the cube then took 33.5 and 34.0 seconds after filming. With all three changes it took 12.4, 16.2 and 21.7. On an iPhone the gain should be smaller, and is not measured yet.
+
+**Limits.** It is not free. The 8 objects that were not moved lost 0.1 dB on average, and one or two more hundredths of their surface were slightly dented. Of those turned at the end, 5% of the surface was dented instead of 3%, most of it on the teapot, and the lower edge of the real cube is a little more ragged. On the real earbud no difference was visible. An object that is turned often, or early, gains nothing, and loses a few seconds when neither the guide nor a hand gave the turn away. The time on an iPhone is not measured yet.
+
+**How new.** *Known idea, new safeguard.* Using fewer frames is common. Trying half first, and deciding by the result whether that was safe, is our own answer to entry 15.
+
+---
+
+## 24. Holding the phone still could ruin a good scan
+
+**The problem.** A film of a glass jar sometimes gave "the pictures did not fit together", and sometimes an object, from the same film.
+
+**What we found.** The failed scans ended with about nine pictures of one and the same view. The solver starts from two pictures. It lists the 40 pairs that share the most, and only then drops those between which the phone did not move. Pictures of one view share nearly everything, so nine of them fill the whole list. All 40 are dropped, and it gives up without a look at the good pairs.
+
+**What we do instead** ([`starts.ts`](../src/shape/starts.ts)). When nothing on the list is of use, the other pairs get their turn, 40 at a time. When something is, nothing changes.
+
+**Evidence.** Two saved scans that failed every time now give an object. A third, without the repeated view, comes out the same as before.
+
+**Limits.** Only seen in a test that repeats the last picture of a film. A hand that holds a phone still should come close to that, but this was not tried. The two rescued scans use 13 of 40 and 15 of 41 pictures, against 21 of 30 for the one without the repeated view, so such pictures still do harm.
+
+**How new.** *A fix for a weakness in the library we use.*
+
+---
+
+## 25. A shiny colour is not another colour
+
+**The problem.** The underside of a real cube was filmed, measured and lined up correctly, and then left out. The owner was told that a side was missing, and to film it again.
+
+**What we found.** Two sides may only be joined when the colours they both show agree. The green side lay on top in one half of the scan, right under a lamp, and on the side in the other. Under the lamp it was paler, and 44% of the compared places counted as another colour. The join scored 21.9, where 10 is the limit, although the shapes fitted to 1.1.
+
+**What we do instead** ([`fit.ts`](../src/shape/fit.ts), [`join.ts`](../src/shape/join.ts)). Shine adds white. It makes a colour paler and leaves its hue. So there are two counts. The strict one, as before, *chooses* between ways of joining. The other leaves out differences that shine explains, and *decides whether the chosen way is good enough*.
+
+**Evidence.** In five builds with different random numbers the same join now scores between -3.5 and 0.6, and all six sides of the cube are there. The first attempt used the tolerant count for both jobs. It turned a pale computer-made box by 179 degrees and moved a can from 0.8 to 1.7 degrees off. With the two jobs apart, both were as before.
+
+**Limits.** Seen on one real object. White and grey things have no hue, so for them only the strict count exists.
+
+**How new.** *Known physics, our own use of it.* That highlights shift colours towards the lamp's white is textbook knowledge. Choosing strictly and accepting leniently is our answer to what happened here.
+
+---
+
+## 26. What the outline model adds is told by where it is
+
+**The problem.** A cube that nobody touched was reported as turned, with a side missing.
+
+**What we found.** In 7 of 46 pictures a strip of a laptop's keyboard had been cut out together with the cube. The object's shape then changed from one picture to the next, which is how a turn looks.
+
+**What we do instead** ([`looseParts.ts`](../src/shape/looseParts.ts)). For every loose part of an outline we ask in how many other pictures the object is seen where that part could be. The keyboard got at most 0.28 of what the cube itself got, two shaded spots next to the cube 0.62 and 0.64, and loose parts of real eyeglasses 0.68 or more. The limit is 0.5.
+
+**The trap.** That reasoning holds only while the object lies still. A reviewer who had not written it showed that an object of two parts, turned to lie in three ways, lost a real part in 40 of 60 pictures. So trimmed outlines are only used when they prove the assumption: the object has to come out as never having been turned, and at most a quarter of the pictures may be trimmed. Otherwise every outline stays as it was.
+
+**One spot is one witness (version 33).** A part that is loose in more than a quarter of the pictures is taken for a part of the object. Whoever holds the phone still at the end takes nearly the same picture up to eight times, and a mistake in it is then there eight times. On a cube that nobody touched, a strip of the keyboard was in 10 of 39 outlines. It had been found and taken out correctly, all 39 pictures then showed one position, and the count still threw that away: the end of the scan was taken for another side and left out, with a warning that a side was missing. Now the share of the *sides* counts, where all pictures from within 10 degrees are one together. The same pictures and outlines give one whole cube, with two sets of random numbers. None of 20 computer-made scans and 15 replays of real ones changed. In live runs on the Mac it had happened in 3 of 7 with the version that was being tested and in 0 of 5 with the one before, but on the same pictures both failed alike [D].
+
+**Limits.** The shaded spots stay in. An object that is turned *and* has such a strip gets no help.
+
+**How new.** *Our own, from standard geometry.* Checking an outline against the other views is as old as carving shapes from outlines. Accepting the result only if it proves its own assumption is the part worth copying.
+
+---
+
+## 27. A hand is only a hand if something changed
+
+**The problem.** The same kind of false alarm, from a wooden desk. In 12 of 67 pictures the glow of an orange cube on the wood passed for skin. Pictures with a hand are left out, so the scan fell into two pieces.
+
+**What we do instead** (`realHands` in [`positions.ts`](../src/shape/positions.ts)). A suspected hand is ignored when the details on the object say that it lies as before *and* its outline is whole. The second half matters. With the first alone, a finger that covered the tip of a car key was let through, and the finished key had a dent there.
+
+**Evidence.** The untouched cube is one piece again, and half of its pictures are enough. The finger on the key is still noticed in 2 of its 3 pictures. In the third its outline is whole.
+
+**Which outlines to compare with** (version 32). "Whole" means: like the outlines of the clear pictures taken shortly before and after. Next to a turn, some of those show the object lying another way. Just before a cube was flipped, up to 8 good pictures of it were therefore thrown out, and after filming more one of its edges came out wavy. Now only pictures count that show the object lying the same way, linked from one to the next by the details they share. In two runs of filming that cube once and then its underside, the first part kept 25 of 25 and 24 of 24 pictures, where it had kept 20 of 24.
+
+What counts as a normal difference is still measured over the whole scan. Measured only nearby, the finger passed: the outlines around it were ragged too, and the finished key lost its tip. No score showed that, only looking at it did.
+
+Six computer-made scans with hands in the picture score the same as before, 18.4 dB on average.
+
+**How new.** *Our own.*
+
+---
+
+## 28. The phone may be held any way
+
+**The problem.** A scan with the phone upside down gave an object that the floor had cut through. A half turn midway tilted it. A poster came out on its side.
+
+**What we found.** "Up" was taken from the top edge of the picture. And the outline model does worse on rolled pictures: with an earbud upside down it chose the table.
+
+**What we do instead** ([`quarters.ts`](../src/quarters.ts), [`videoTurn.ts`](../src/capture/videoTurn.ts)). Every picture is stored as the upright phone would see it, whichever way the screen shows it, so a scan has one picture size and the motion sensor fits without conversion. Gravity says where up is. The outline model is always shown the nearest upright quarter turn, and its outlines are turned back.
+
+**Evidence.** The real cube, with its pictures turned on their side, upside down, by 90 and by 180 degrees midway, gradually, and swaying: six of six finished objects stand upright and have all six sides.
+
+**Limits.** The turned films were made from upright ones on a Mac. No phone has been turned while filming yet. iPhones and Android phones give the angle of the page with opposite signs ([WebKit bug 254863](https://bugs.webkit.org/show_bug.cgi?id=254863)), so gravity is asked first.
+
+**How new.** *Good engineering, not a discovery.*
+
+---
+
+## 29. Filming more costs what is new, not everything again
+
+**The problem.** Adding the underside to a finished object took 65 seconds on an iPhone, where the first build had taken 25. The second build began from nothing.
+
+**What we do instead** ([`kept.ts`](../src/shape/kept.ts), [`more.ts`](../src/shape/more.ts)). A build leaves in the phone's storage what it found in each picture, which pictures match, and where the cameras were. When the person films on, only the new pictures are read, and their cameras are found among the known ones. That counts only if the motion sensor agrees and at least nine in ten of the old and of the new pictures hold. If not, everything is solved again. All of this is the first thing to go when storage runs out.
+
+**Evidence.** Mac, the same real cube, 48 or so pictures and then 33 of its underside.
+
+| Two runs each, played in as a live camera | Before | After |
+|---|---|---|
+| First object | 8.1 s and 7.8 s | 4.6 s and 4.5 s |
+| After filming the underside | 16.4 s and 16.7 s, underside missing | 10.9 s and 10.9 s, all six sides |
+
+Against building the same pictures in one go, the cameras differ by 0.08 degrees in the middle and 0.27 at most. With the second part filmed in another room, the new pictures were refused after about a second and everything was solved anew.
+
+**Limits.** The iPhone has not been timed. The shape is still measured again from the start, which is now most of the wait. It takes 1 to 2 MB of storage per picture until the scan is deleted.
+
+**How new.** *Known idea.* Adding cameras to a finished solve is common. Doing it across a pause, in a web page, with a check that notices a changed room, is our own arrangement.
+
+---
+
+## 30. A trial has to leave nothing behind
+
+**The problem.** Entry 23 tries a long scan with half of its pictures first. When that is not enough, everything is solved again, "as before". It was not as before. A computer-made can that is turned three times came out worse with each of four sets of random numbers, and once its label was up to 163 degrees off.
+
+**What we found.** The solver looks at each detail a second time, more closely, and corrects its position by a fraction of a pixel. It writes the correction into the arrays it was given. After a trial that was turned down, half of the pictures therefore carried positions that suited the cameras just rejected, and the real solve began from those.
+
+**What we do instead** ([`cameras.ts`](../src/shape/cameras.ts)). The solver gets copies. Its corrected positions are handed on together with the cameras that they belong to, and with nothing else.
+
+**Evidence.** The can, turned three times, with a hand in the picture:
+
+| Random numbers | Without a trial | Rejected trial, before | Rejected trial, now |
+|---|---|---|---|
+| 0 | 17.0 dB, 0.9 degrees off | 16.3 dB, 1.7 | 17.0 dB, 0.9 |
+| 1 | 16.5 dB, 1.3 | 15.6 dB, 3.3 | 16.5 dB, 1.3 |
+| 2 | 17.0 dB, 1.3 | 15.5 dB, 163 | 17.0 dB, 1.3 |
+| 3 | 17.1 dB, 0.7 | 16.6 dB, 1.7 | 17.1 dB, 0.7 |
+
+**The other side of it.** The leftovers did not always do harm. On two other objects, also with four sets of random numbers each, they happened to help: a mug that was turned over once loses 0.2 dB without them, and another scan of the can 0.3. Over all 20 test scans version 31 scores 19.00 dB and version 30 scored 19.02, so this buys no better average. It buys that a trial cannot turn a label round any more.
+
+**What it teaches.** A single run showed a loss of 0.7 dB, which is close to what chance does. Only the repetition showed that it was always a loss. Switching off one suspect at a time then took a few minutes.
+
+**How new.** *An ordinary mistake, worth telling because it hid behind chance.*
+
+---
+
+## 31. Two halves that never saw the same thing
+
+**The problem.** An open case for earbuds, white all over, was filmed leaning back and then laid on its face. On the iPhone that object came out rough. Built again from the same pictures on the Mac, it lost the half with the earbuds in 3 of 4 runs that differed only in their random numbers.
+
+**What we found.** The two halves share 1 to 2% of their surface. The first shows the front and the inside, the second the back.
+
+- Joining looks for what matches in both. A way in which little can be compared counts as unproven, and rightly so (entry 6).
+- Wrong ways, with one half folded over the other, share 14%. They fit badly, but they were ranked first. The best of them scored 10 to 13, above the limit of 10, and so the half was left out.
+- The right way scored about 1 once it was lined up exactly. Nobody looked, because the limit came before the lining up.
+- With one set of random numbers the search had not found the right way at all, only the same one back to front.
+
+A higher limit would have been the obvious cure, and the wrong one. It would have let a folded case through.
+
+**What we do instead** (`provenByOutlines` in [`makeObject.ts`](../src/shape/makeObject.ts), `clearest` in [`join.ts`](../src/shape/join.ts)). When a join is in doubt, because it scores badly, contradicts itself or shares next to nothing, every way that was found is lined up exactly. Then only the outlines are asked: how far apart are the planes that touch the object, as seen from one half and from the other? Outlines need no shared surface, because both halves have a silhouette from every side.
+
+A way is proven when four things hold. Its outlines fit about as closely as those within one half. Every clearly different way is at least 1.4 times as far off. Nothing else contradicts it. And it beats itself turned half round.
+
+| Way of joining the case | Planes apart, in thousandths of the object's reach |
+|---|---|
+| Within one half | 8.8 |
+| The right way, 3 runs | 7.4 to 7.6 |
+| The same back to front | 14.4 to 16.4 |
+| All others | 16.9 to 84.5 |
+
+**Limits.** One real object has shown this so far. A cube fits its own outline on any side, so there it proves nothing, and colours decide as before. It is only done for two halves, not for three or more. In doubtful cases it takes about 2 seconds on the Mac.
+
+**How we fooled ourselves on the way.** To know the right answer, we worked out from the pictures how the case had been turned, and took it to have stood upright at first. It leaned back by about 45 degrees, so every candidate looked wrong, the right one too. Drawing the measured halves over each other showed it at once.
+
+**How new.** *Known parts.* Comparing silhouettes to line up cameras is old. Using it as the judge between ways of joining two halves that share no surface, only when the usual evidence runs out, is our own arrangement. We have not searched for an earlier example.
+
+---
+
+## 32. Pictures of one moment belong together
+
+**The problem.** A real cube was turned over several times, and between the turns it lay still for only 3 to 5 pictures. All six sides were there in the end, but one corner was torn off, with crumbs of the next side's colour along the edge. The pictures show that corner sharply.
+
+**What we found.** Such pictures are too few for a shape of their own. So each one was laid on the known object by itself (entry 11 tells how), and then lined up by its outline. One outline does not hold a picture firmly. The room knows how the cameras of one moment go together, so the error can be read off without knowing the truth:
+
+| Pictures of the same moment | Apart from the first of them |
+|---|---|
+| Turned | 1.2 to 2.5 degrees |
+| Moved | 0.6 to 3.7% of the object's reach |
+
+Each of them passed the check of its outline. Together they contradicted each other, and an outline that lies a little wrong cuts off what it does not cover.
+
+**What we do instead** ([`moment.ts`](../src/shape/moment.ts)). Every picture says how the object must have lain in the room. The answer that is closest to all others is taken for the whole moment, the cameras are set as the room says, and all of them are lined up with the object as one. Every outline then has to agree. If one does not, somebody moved the object in between, and each picture is laid by itself as before.
+
+**Evidence.** The corner is whole in 4 of 4 builds that differed only in their random numbers. In the unit test, pictures laid 2.5 degrees wrong, one of them 25, end up within 0.6 degrees of the truth.
+
+**Limits.** One real scan has shown the damage and the cure so far. It needs a room in which the cameras were found.
+
+**How new.** *Known principle.* Moving several cameras as one rigid group is common in photogrammetry. Reading the error of single placements off the room, without knowing the truth, is what made us see it.

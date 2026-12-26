@@ -4,6 +4,7 @@
 // 3. measure the object's surface, join its sides, and lay painted splats on it.
 // Each step can be saved, so a page that the phone kills can carry on.
 
+import { upFrom } from '../capture/motion';
 import { cutOutObject, type Outline, type Tap } from '../cutout/cutOutObject';
 import type { LiveOutlines } from '../cutout/liveOutlines';
 import type { Outliner, Pick } from '../cutout/outliner';
@@ -13,11 +14,10 @@ import type { Sightings } from '../shape/features';
 import type { SolvedObject } from '../shape/fromScan';
 import type { CutOut } from '../shape/shot';
 import { pausesIn, type CapturedFrame } from '../store/scanStore';
-import { LEVELS } from './levels';
+import { LEVELS, ROOM_FOR_MODEL } from './levels';
 import { whatIsMissing, type Missing } from './missing';
 import { OverallProgress, type BuildStep } from './overallProgress';
 import { runJob } from './runJob';
-import { ROOM_FOR_MODEL } from './solveAhead';
 
 /** Fewer pictures than this leave big holes in the object. */
 const MIN_USED = 8;
@@ -35,6 +35,8 @@ export interface BuiltSplat {
 export interface BuildStats {
   pictures: number;
   used: number;
+  /** Pictures that were not needed, because the others showed enough. */
+  spared?: number;
   /** Ways the object lay during the scan. */
   positions: number;
   splats: number;
@@ -80,7 +82,7 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
   let ready: CutOut | undefined;
   if (!solved) {
     outliner.keepOpen = true;
-    const cut = await cutOutObject(outliner, pictures, tap, { known: saved.outlines, live, signal, onProgress: report, onPicked, onOutline });
+    const cut = await cutOutObject(outliner, pictures, tap, { known: saved.outlines, ups: frames.map(({ turn }) => turn && upFrom(turn)), live, signal, onProgress: report, onPicked, onOutline });
     if (!cut) throw new ScanProblem(NOTHING_THERE, true);
     const seen = cut.outlines.filter((o) => o.mask).length;
     if (seen < MIN_USED) throw new ScanProblem(`That was only found in ${seen} of your ${pictures.length} pictures. Tap the middle of the object, or try another picture.`, true);
@@ -127,11 +129,12 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
     stats: {
       pictures: frames.length,
       used: built.pictures,
+      spared: solved.spared ?? 0,
       positions: built.positions,
       splats: built.splats,
       seconds: saved.seconds + (performance.now() - started) / 1000,
       gaps: thin,
-      missing: whatIsMissing({ ...built, thin, unused: frames.length - built.pictures }),
+      missing: whatIsMissing({ ...built, thin, unused: frames.length - (solved.spared ?? 0) - built.pictures }),
       light: level > 0,
     },
   };

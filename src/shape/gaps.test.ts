@@ -74,3 +74,16 @@ it('gives only the flat underside a plain colour, a shadow of the colours around
     expect(g).toBeCloseTo(b);
   }
 });
+
+it('gives a gap along the edge of a filmed underside the colour beside it', () => {
+  const { points, paint } = drum();
+  for (let i = 0; i < points.count; i++) {
+    // The underside but for a strip along half of its edge, and the rim on the other half.
+    const inside = points.facing[i * 3 + 1] < -0.99 && Math.hypot(points.at[i * 3], points.at[i * 3 + 2]) < 24;
+    if (!inside && points.at[i * 3 + 2] > 0) continue;
+    paint.filmed[i] = 1;
+    paint.colour.set([0.8, 0.4, 0.4], i * 3);
+  }
+  fillGaps(points, paint, { up: [0, 1, 0] }, 1);
+  for (let i = 0; i < points.count; i++) expect(paint.colour[i * 3]).toBeCloseTo(0.8);
+});

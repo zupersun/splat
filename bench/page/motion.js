@@ -4,7 +4,7 @@ import { randomFrom } from './random.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Y = V(0, 1, 0), RAD = Math.PI / 180;
-export const MOTION_NAMES = ['around', 'turned', 'flipped', 'sloppy', 'steps', 'spun', 'turning', 'front'];
+export const MOTION_NAMES = ['around', 'turned', 'flipped', 'sloppy', 'steps', 'spun', 'turning', 'late', 'front'];
 const ease = (t) => THREE.MathUtils.smoothstep(t, 0, 1);
 
 /**
@@ -30,6 +30,10 @@ export function planScan(object, motion, made, lens) {
   } else if (motion === 'flipped') {
     turn(0, 40, 31, 10, 370, (p) => 36 + 9 * Math.sin(p * 9), resting(yaw0));
     turn(1, 40, 31, 0, 360, (p) => 38 + 9 * Math.sin(p * 7 + 2), resting(yaw0 + 0.5, made.flip), { gap: 6 });
+  } else if (motion === 'late') {
+    // A long scan of an object that lies still, and its underside at the very end.
+    turn(0, 66, 50, -20, 700, (p) => 24 + 31 * ease((p - 0.44) / 0.12), resting(yaw0));
+    turn(1, 24, 18, 0, 200, (p) => 38 + 9 * Math.sin(p * 5 + 2), resting(yaw0 + 0.5, made.flip), { gap: 6 });
   } else if (motion === 'spun') {
     // The person stands still and turns the object a bit at a time, all the way round.
     let yaw = yaw0;

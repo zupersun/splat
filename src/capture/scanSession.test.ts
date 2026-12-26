@@ -44,8 +44,11 @@ class FakeWorker {
   static asked: { aim: { afterPause?: boolean; tap?: unknown } }[] = [];
   static side = 0;
   static step = 10;
+  /** Whether it can say what it worked out. */
+  static leaves = false;
   terminate() {}
-  postMessage(job: { aim: object }) {
+  postMessage(job: { aim: object; kind?: string }) {
+    if (job.kind === 'leave' && FakeWorker.leaves) return queueMicrotask(() => this.onmessage?.({ data: { findings: {} } }));
     FakeWorker.asked.push(job);
     const side = (FakeWorker.side += FakeWorker.step);
     const look: Look = { side, heading: side, zero: 0, stayed: true, down: 30, stand: 0, unsure: false, round: false, known: false, guessed: false, flat: false, place: { x: 0.5, y: 0.5 } };
@@ -60,6 +63,9 @@ let listeners: Map<string, (event: object) => void>;
 let store: ScanStore;
 let said: string[];
 let doubts: (string | null)[];
+let turns: number[];
+/** How far the pictures were turned on their way into a canvas, by its longer side. */
+let drawn: { across: boolean; by: number }[];
 let session: ScanSession;
 let heading = 0;
 let says: string;
@@ -72,10 +78,13 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory();
   heading = FakeWorker.side = 0;
   FakeWorker.step = 10;
+  [turns, drawn] = [[], []];
+  FakeWorker.leaves = false;
   [streams, said, doubts, listeners, FakeWorker.asked] = [[], [], [], new Map(), []];
   page = new FakeDocument();
-  const context = (canvas: object) => ({
-    canvas, drawImage: () => {},
+  const context = (canvas: { width: number; height: number }) => ({
+    canvas, by: 0, save() {}, restore() { this.by = 0; }, translate() {}, rotate(by: number) { this.by = Math.round((by * 180) / Math.PI); },
+    drawImage(_: unknown, _x: number, _y: number, width: number, height: number) { drawn.push({ across: width > height, by: this.by }); },
     getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: (seen = isHeld && seen ? seen : Uint8ClampedArray.from({ length: width * height * 4 }, () => Math.random() * 255)) }),
   });
   const createElement = () => {
@@ -99,7 +108,7 @@ afterEach(() => {
 
 const start = (earlier?: typeof camera) =>
   ScanSession.start(video as unknown as HTMLVideoElement, store, {
-    onProgress: (_, progress) => (says = progress.say), onHint: () => {}, onOutline: () => {}, onDrift: () => {}, onDoubt: (doubt) => doubts.push(doubt),
+    onProgress: (_, progress) => (says = progress.say), onHint: () => {}, onOutline: () => {}, onDrift: () => {}, onTurned: (by) => turns.push(by), onDoubt: (doubt) => doubts.push(doubt),
     onPause: (reason, frames) => said.push(`paused ${reason} ${frames}`),
     onEnd: (reason, id, frames) => said.push(`ended ${reason} ${id} ${frames}`),
   }, earlier);
@@ -182,12 +191,64 @@ it('does not end by itself right after a pause, however long that was', async ()
   expect(said.at(-1)).toMatch(/^ended full/);
 });
 
-it('stays paused until the phone is held the same way up again', async () => {
+/** Turns the phone, and the page and its picture with it. */
+const turnPhone = (angle: number) => {
+  vi.stubGlobal('orientation', angle);
+  [['innerWidth', 390], ['innerHeight', 844]].forEach(([name, size]) => vi.stubGlobal(name as string, angle % 180 ? 1234 - Number(size) : size));
+  [video.videoWidth, video.videoHeight] = angle % 180 ? [192, 108] : [108, 192];
+};
+
+it('films on when the phone is turned sideways, with pictures as they were before', async () => {
   await begin();
   await film(3);
-  [video.videoWidth, video.videoHeight] = [192, 108];
+  const [{ id }] = await store.scans();
+  const before = await store.countFrames(id);
+  turnPhone(90);
+  drawn = [];
   await film(1);
-  expect(said).toEqual([expect.stringMatching(/^paused rotated/)]);
+  // Nobody knows yet which way up this one was.
+  expect(drawn).toEqual([]);
+  await film(6);
+  expect(drawn.length).toBeGreaterThan(3);
+  expect(drawn.every(({ across, by }) => across && by === 90)).toBe(true);
+  turnPhone(-90);
+  await film(5);
+  turnPhone(0);
+  await film(5);
+  expect([said, turns, streams.length]).toEqual([[], [0, 90, 270, 0], 1]);
+  const frames = await store.frames(id);
+  expect(frames.length).toBeGreaterThan(before + 6);
+  expect(new Set(frames.map(({ turned }) => turned ?? 0))).toEqual(new Set([0, 90, 270]));
+  expect(frames.some(({ afterPause }) => afterPause)).toBe(false);
+});
+
+it('begins with a phone that is held sideways, and goes on with one held upright', async () => {
+  session.finish();
+  await settle();
+  turnPhone(90);
+  said = [];
+  session = await start();
+  expect(session.still()!.turned).toBe(90);
+  await begin();
+  await film(4);
+  const [{ id, camera: kept }] = await store.scans();
+  expect(kept).toMatchObject({ width: 108, height: 192 });
+  expect((await store.frames(id))[0].turned).toBe(90);
+  leave();
+  turnPhone(0);
+  page.show(true);
+  expect(await session.resume()).toBe(true);
+  await film(4);
+  expect(turns).toEqual([90, 0]);
+  expect(said).toEqual([expect.stringMatching(/^paused interrupted/)]);
+});
+
+it('pauses when the pictures have another size, and stays paused until they are as before', async () => {
+  await begin();
+  await film(3);
+  [video.videoWidth, video.videoHeight] = [64, 48];
+  await film(3);
+  expect(said).toEqual([expect.stringMatching(/^paused changed/)]);
   const refused = session.resume().catch((error) => error);
   await settle();
   await vi.advanceTimersByTimeAsync(1100);
@@ -307,6 +368,26 @@ it('shows the guide the earlier pictures with the landmarks and outlines that we
   expect(asked.map(({ aim }) => aim.outlined.map(({ picture }) => picture))).toEqual(asked.map((_, i) => [i]));
   await film(4);
   expect(outliner.calls.findIndex((call) => call === `next ${before}`)).toBeGreaterThan(outliner.calls.findIndex((call) => /^go on after/.test(call)));
+});
+
+it('spares the guide the earlier pictures when it had finished with them, and counts their sides all the same', async () => {
+  FakeWorker.leaves = true;
+  const add = vi.spyOn((await import('./coverage')).Coverage.prototype, 'add');
+  const { before } = await filmAllAndMore();
+  const looks = add.mock.calls.map(([look, , picture]) => ({ side: look.side, picture }));
+  add.mockRestore();
+  const again = looks.slice(looks.findLastIndex(({ picture }) => picture === 0));
+  const pictures = looks.slice(0, looks.length - again.length);
+  // The last one may only have been looked at after the end.
+  expect(again.slice(0, pictures.length)).toEqual(pictures);
+  expect(again.at(-1)!.picture).toBe(before - 1);
+  const jobs = FakeWorker.asked as { kind?: string }[];
+  expect(jobs.filter(({ kind }) => kind === 'sightings').length).toBeLessThan(2);
+  expect(jobs.filter(({ kind }) => kind === 'take up')).toHaveLength(1);
+  await film(1);
+  expect(says).toBe('more');
+  await hold(60);
+  expect(said).toEqual([]);
 });
 
 it('tells the guide when the earlier pictures were taken, though they come all at once', async () => {
@@ -434,4 +515,18 @@ it('tells the guide where the outlines found the object', async () => {
   // The other workers are not told about an aim.
   const told = FakeWorker.asked.flatMap(({ aim }) => (aim as { outlined: { picture: number }[] } | undefined)?.outlined ?? []).map(({ picture }) => picture);
   expect(told.slice(0, 3)).toEqual([0, 1, 2]);
+});
+
+it('says how the phone is turned when that changed since the tap, however slow storage is', async () => {
+  session.still();
+  turnPhone(90);
+  const create = store.createScan.bind(store);
+  store.createScan = async (...given: Parameters<typeof create>) => {
+    const id = await create(...given);
+    vi.advanceTimersByTime(450);
+    return id;
+  };
+  await session.begin({ picture: 0, x: 0.5, y: 0.5, at: 1 });
+  await film(8);
+  expect(turns.at(-1)).toBe(90);
 });

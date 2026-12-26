@@ -4,27 +4,28 @@ import { ScanProblem } from '../problems';
 import { endBehind } from './back';
 import { betOnNone } from './betting';
 import { lineUpPaint, raggedness } from './byPaint';
-import { oddOneOut, outlinesAgree, outlinesAllAgree, outlinesRoughlyAgree } from './check';
+import { oddOneOut, outlinesAgree, outlinesAllAgree, outlinesApart, outlinesRoughlyAgree } from './check';
 import type { Crew } from './crew';
 import { lineUpDetails } from './details';
 import { measureDepths } from './depth';
 import { evenLight } from './evenLight';
-import { sideOf, spread, type Middle, type Side } from './fit';
+import { judge, sideOf, spread, type Middle, type Side } from './fit';
 import { fillGaps } from './gaps';
 import { carve } from './grid';
-import { fallBack, joinParts, layTheSame, toldByPrint, weightOf, type Part } from './join';
+import { clearest, fallBack, joinParts, layTheSame, toldByPrint, SHARED, weightOf, type Part, type Joined } from './join';
 import { paint, type Paint } from './paint';
 import { placeOf, type Place } from './place';
 import { viewOf, type Shot } from './shot';
-import { roundAxis, tryTurns, trySides } from './rivals';
+import { about, halfTurns, roundAxis, tryTurns, trySides } from './rivals';
 import { openAxis, spinByPrint } from './spin';
 import { grow, joinDepths, pointsOn, type Solid } from './surface';
 import { lineUpOutlines } from './touching';
+import { layTogether, type LaidShot } from './moment';
 import { gist, moments, newlyShown, type Laid } from './strays';
 import { layTiles, type Placed } from './tiles';
 import type { Turned } from './turned';
 import { largestUnseen } from './unseen';
-import { chain, degreesApart, dot, normalize, percentile, positionOf, STILL, subtract, undo, type Motion, type Vec3 } from './vec';
+import { chain, degreesApart, dot, normalize, percentile, positionOf, STILL, subtract, turnAround, undo, type Motion, type Vec3 } from './vec';
 
 export interface MakeOptions {
   /** Cubes a side of the space the final surface is worked out in. */
@@ -70,6 +71,8 @@ const [PART_NEIGHBOURS, NEIGHBOURS] = [4, 5];
  * two sides smeared over each other. See Joined for what is usual.
  */
 const UNFIT = 10;
+/** Ways closer together than this many degrees end up the same once lined up. */
+const SAME_WAY = 9;
 /** Likewise for the best way, once lined up. With more, the others are lined up as well. The right one for a real carton had 10.8, and the wrong ones 21 and more. */
 const FALLEN_BACK = 15;
 /** Filmed points on a surface, of the thousands that are usual. With fewer there is nothing to join or to show. */
@@ -97,7 +100,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
   [positions, turned] = [positions.filter((_, i) => !without[i]), turned?.filter((_, i) => !without[i])];
   if (positions.length > 1) {
     const parts = await shapeParts(device, positions, turned, points, (share) => onProgress('shaping', share));
-    ({ positions, table } = await putTogether(parts, crew, onProgress));
+    ({ positions, table } = await putTogether(parts, crew, onProgress, options.log));
   } else table = placeOf(positions[0], points);
   const leftOut = all - positions.flat().length;
   const strayed = options.strays?.length ? await layStrays(device, positions.flat(), table, options.strays, options) : { laid: [] };
@@ -129,7 +132,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
   evenLight(surface, colours, step);
   const open = fillGaps(surface, colours, place, step) > OPEN;
   const placed = layTiles(surface, colours, solid, step, place.up, place.reach);
-  return { ...placed, leftOut, open, unseen, positions: positions.length + moments(extra.map(([shot]) => shot)).length, cameras: shots.map(({ picture, camera: { R, t } }) => ({ picture, R, t })), filled: shareFilled(solid, views) };
+  return { ...placed, leftOut, open, unseen, positions: positions.length + moments(extra.flat()).length, cameras: shots.map(({ picture, camera: { R, t } }) => ({ picture, R, t })), filled: shareFilled(solid, views) };
 }
 
 const filmedOf = ({ filmed }: Paint) => filmed.reduce((sum, v) => sum + v, 0);
@@ -158,32 +161,46 @@ async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays:
   const chosen = spread(whole.length, MOST_STRAYS).map((i) => whole[i]);
   const strayed = chosen.map(({ shot, room }) => ({ picture: shot.picture, view: viewOf(shot, STRAY_PIXELS), room }));
   const laying = crew.all(moments(strayed).map((some) => ({ kind: 'lay', known: gist(known), strays: some }) as const));
-  const use = (laid: (Laid | null)[]) => chosen.flatMap(({ shot }, i): Shot[][] => {
-    const way = laid[i];
-    const fresh = way ? newlyShown(known, way.pose) : 0;
-    let lined: Shot | undefined;
-    if (way && fresh > NEW) {
-      const there = { ...shot, camera: { ...shot.camera, ...way.pose } };
-      const { motions } = lineUpOutlines([some, [there]], middle);
-      lined = { ...there, camera: { ...there.camera, ...chain(there.camera, motions[1]) } };
-    }
-    const used = lined && outlinesAgree(some, [lined], middle);
-    log?.(`picture ${shot.picture} ${way ? `fits the object, off by ${way.misfit.toFixed(2)} and ahead by ${way.lead.toFixed(2)}, with ${(fresh * 100).toFixed(1)}% new` : 'fits nowhere for sure'}${used ? ': used' : ''}`);
-    return lined && used ? [[lined]] : [];
+  /** One by itself, if it goes with what is known. */
+  const alone = ({ shot }: LaidShot): Shot[][] => {
+    const { motions } = lineUpOutlines([some, [shot]], middle);
+    const lined = { ...shot, camera: { ...shot.camera, ...chain(shot.camera, motions[1]) } };
+    return outlinesAgree(some, [lined], middle) ? [[lined]] : [];
+  };
+  const use = (laid: (Laid | null)[]) => moments(chosen.map(({ shot, room }, i) => ({ picture: shot.picture, shot, room, way: laid[i] }))).flatMap((moment): Shot[][] => {
+    const there = moment.flatMap(({ shot, room, way }) => {
+      const fresh = way ? newlyShown(known, way.pose) : 0;
+      log?.(`picture ${shot.picture} ${way ? `fits the object, off by ${way.misfit.toFixed(2)} and ahead by ${way.lead.toFixed(2)}, with ${(fresh * 100).toFixed(1)}% new` : 'fits nowhere for sure'}`);
+      return way ? [{ shot: { ...shot, camera: { ...shot.camera, ...way.pose } }, room, fresh }] : [];
+    });
+    if (!there.some(({ fresh }) => fresh > NEW)) return [];
+    const together = layTogether(some, there, middle);
+    const used = together ? [together] : there.filter(({ fresh }) => fresh > NEW).flatMap(alone);
+    log?.(`used ${used.flat().map(({ picture }) => picture).join(', ') || 'none'} of them, ${together ? 'as one' : 'each by itself'}`);
+    return used;
   });
   return { laid: laying.then((laid) => use(laid.flat())) };
 }
 
 /** The pictures of all positions that go together, as if the object had never moved from where it lay in the first. */
-export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOptions['onProgress']): Promise<{ positions: Shot[][]; table: Table }> {
+export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOptions['onProgress'], log: (line: string) => void = () => {}): Promise<{ positions: Shot[][]; table: Table }> {
+  const named = (shots: Shot[]) => `${shots[0].picture}-${shots.at(-1)!.picture}`;
   let joined = await joinParts(parts, (share) => onProgress('joining', share), crew);
+  log(`joined ${parts.map(({ shots }) => named(shots)).join(', ')}: off by ${joined.misfit.toFixed(1)}${joined.rival ? ', with a rival' : ''}, ${joined.others.length} others`);
+  const proven = provenByOutlines(parts, joined);
+  if (proven) {
+    log(`its outlines prove ${proven === joined.motions ? 'it' : 'another way, once lined up'}`);
+    joined = { ...joined, motions: proven, rival: undefined, others: [], misfit: 0 };
+  }
   // The print is a better proof than the shape.
   while (parts.length > 1 && !(joined.misfit <= UNFIT) && !parts.every((part) => toldByPrint(parts[0], part))) {
+    log(`left out ${named(parts[joined.worst].shots)}: it fits nowhere`);
     parts = parts.filter((_, i) => i !== joined.worst);
     joined = await joinParts(parts, () => onProgress('joining', 1), crew);
   }
   const sure = joined.rival ? withoutLoosePieces(parts) : parts;
   if (sure.length < parts.length) {
+    log(`left out ${parts.length - sure.length}: they fit in two ways`);
     parts = sure;
     joined = await joinParts(parts, () => onProgress('joining', 1), crew);
   }
@@ -218,6 +235,7 @@ export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOpt
   for (let changes = 0; positions.length > 1; ) {
     const odd = oddOneOut(inPlace(positions, best.motions), sides, best.motions, best.middle, bunches, borrowed);
     if (odd >= 0) {
+      log(`left out ${named(positions[odd])}: once lined up, it contradicts the others`);
       leaveOut([odd], best.motions);
       continue;
     }
@@ -226,6 +244,7 @@ export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOpt
     const open = openAxis(best.sure, positions.length, best.middle);
     const axis = open && roundAxis(given, open, possible, (motions) => pulledIntoPlace(positions, motions, best.middle).motions);
     const { better, unsure } = axis ? tryTurns(given, skins, axis, best.middle.reach) : trySides(given, rough, possible);
+    if (better || unsure.length) log(`${axis ? 'round an axis' : 'on another side'} it fits ${better ? 'better' : `as well: ${unsure.join(', ')}`}`);
     if (better && changes++ < MOST_CHANGES) best = lineUp(positions, sides, better, tables[0], borrowed.some(Boolean));
     else if (better || unsure.length) leaveOut(fewest(positions, bunches, better ? bunches : unsure), best.motions);
     else break;
@@ -240,8 +259,39 @@ export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOpt
     await onProgress('finishing', 0.2);
     const odd = oddOneOut(together, sides, motions, best.middle, bunches, borrowed);
     if (odd < 0) return { positions: together, table: tables[0] };
+    log(`left out ${named(positions[odd])}: with the details lined up, it contradicts the others`);
     leaveOut([odd], motions);
   }
+}
+
+/**
+ * The way that two positions surely go together by their outlines, when what
+ * shows in both is too little or fits too badly to tell. Every way that was
+ * found is lined up for that, because before it the right one may look bad.
+ */
+function provenByOutlines(parts: Part[], { motions: likely, misfit, others, spare }: Joined): Motion[] | undefined {
+  if (!spare || parts.some(({ borrowed }) => borrowed)) return undefined;
+  const positions = parts.map(({ shots }) => shots);
+  const { up, floor } = parts[0].place;
+  const sides = parts.map((p) => sideOf(p.points, p.paint, p.maps, p.place, 900, 15));
+  const line = (motions: Motion[]) => {
+    const lined = lineUp(positions, sides, motions, { up, floor }, false);
+    const placed = inPlace(positions, lined.motions);
+    const { apart, within } = outlinesApart(placed[0], placed[1], lined.middle);
+    const good = weightOf(sides, lined.motions).misfit <= UNFIT && oddOneOut(placed, sides, lined.motions, lined.middle) < 0;
+    return { motions: lined.motions, apart: apart ?? Infinity, within, good };
+  };
+  const first = line(likely);
+  if (misfit <= UNFIT && first.good && judge(sides[0], sides[1], first.motions[1]).shown >= SHARED) return undefined;
+  const ways = [likely];
+  for (const way of [...others, ...spare]) if (!ways.some((known) => degreesApart(known[1].R, way[1].R) < SAME_WAY)) ways.push(way);
+  const lined = [first, ...ways.slice(1).map(line)];
+  // The closest may be the right one back to front, when that was not among those found.
+  const closest = lined.reduce((least, way) => (way.apart < least.apart ? way : least));
+  const { centre } = placeOf(inPlace(positions, closest.motions).flat(), []);
+  // Half an object need not show how its box lies, but what lay on the table was often turned round on it.
+  const turned = [turnAround(up, Math.PI), ...halfTurns(sides[1], closest.motions[1].R)].map((R) => line([STILL, chain(about(centre, R), closest.motions[1])]));
+  return clearest([...lined, ...turned])?.motions;
 }
 
 /** The positions of the bunch with the fewest pictures, of those that are unsure. When all others are, that says as much about the first. */

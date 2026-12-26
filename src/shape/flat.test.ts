@@ -70,6 +70,22 @@ describe('findFlat', () => {
     expect(Math.abs(square)).toBeLessThan(0.02);
   });
 
+  it('hangs a poster the right way up, however the phone was held', () => {
+    // Rolled clockwise by 90 degrees, a phone sees everything turned the other way.
+    const all = Array.from({ length: 21 }, (_, i) => {
+      const upright = camera((i / 10 - 1) * 45, 10, 0.8);
+      return picture((p) => { const [x, y] = upright(p); return [WIDTH / 2 + (y - HEIGHT / 2), HEIGHT / 2 - (x - WIDTH / 2)]; }, () => 0, i + 1);
+    });
+    const tilt = (degrees: number) => Math.sin((degrees * Math.PI) / 180);
+    const flat = findFlat(all.map((p) => p.features), all.map((p) => p.outline), WIDTH, HEIGHT, all.map(() => [-Math.cos((10 * Math.PI) / 180), 0, -tilt(10)] as Vec3))!;
+    const { H } = flat.views.find(({ picture: i }) => i === 10)!;
+    const at = ([x, y]: number[]) => { const p = turn(H, [x, y, 1]); return [p[0] / p[2], p[1] / p[2]]; };
+    const [middle, below] = [at([0, 0]), at([0, 0.05])];
+    // What is further down on the sheet is further right in the picture.
+    expect(below[0] - middle[0]).toBeGreaterThan(5);
+    expect(Math.abs(below[1] - middle[1])).toBeLessThan(1);
+  });
+
   it('tells how many pictures show something else, such as the back', () => {
     const all = Array.from({ length: 27 }, (_, i) => picture(camera((i / 10 - 1) * 30, 10 + 15 * Math.sin(i), 0.8), () => 0, i + 1));
     all.slice(21).forEach(({ features }) => features.look.reverse());

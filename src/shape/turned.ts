@@ -7,7 +7,7 @@ import { gatherByPrint, type Gathered, type Pictures, type PlacedGroup } from '.
 import type { SolvedPicture, SolvedScan } from './cameras';
 import type { PictureFeatures } from './features';
 import { matchAll } from './matches';
-import { handsOn, lineBetween, offLine, SMALLEST, stillGroups, straightRays, type Compared, type Sight } from './positions';
+import { handsOn, lineBetween, offLine, realHands, SMALLEST, stillGroups, straightRays, type Compared, type Sight } from './positions';
 import type { Outline } from './shot';
 import { chain, dot, move, percentile, STILL, undo, type Motion, type Vec3 } from './vec';
 
@@ -81,7 +81,9 @@ export async function sortByPrint(
   // The rest one by one. Even those that a hand is on, or that the room could not place, may show how others go together.
   usable.forEach((_, view) => { if (!grouped.has(view)) groups.push([view]); });
   const found = gatherByPrint(pictures, groups.sort((a, b) => a[0] - b[0]), new Map(around.flatMap((camera) => (viewOf.has(camera.picture) ? [[viewOf.get(camera.picture)!, camera]] : []))));
-  const hand = handsOn(usable.map(({ picture }) => hands[picture]));
+  const suspected = handsOn(usable.map(({ picture }) => hands[picture]));
+  const real = new Map(realHands(sights, scan, alike).map((isReal, i) => [sights[i].picture, isReal]));
+  const hand = usable.map(({ picture }, view) => real.get(picture) ?? suspected[view]);
   return positionsOf(found, usable.map(({ picture }, view) => ({ picture, camera: cameras.get(picture) ?? STILL, hand: hand[view] })));
 }
 

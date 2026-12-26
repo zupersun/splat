@@ -235,7 +235,22 @@ On 84 test taps over seven computer-made objects, the first tap gave an outline 
 
 - **The same print on two sides of a carton.** In one live scan of the real juice box, looks alone folded the back onto the front, 40 degrees off. The outlines noticed, and half the pictures were dropped. The true way was among the other candidates: misfit 10.8, against 21.2 for the fold. So when the best way contradicts itself, the others are lined up too, and one is taken if it is the only one that fits (`fallBack` in `join.ts`). That scan went from 15 to 27 of 32 pictures.
 - **The axis of a round thing has to be exact.** It came from tiny movements, so after half a turn one can stood 2.65 times the limit beside itself and was not treated as round. Nobody then checked its label, which was 56 to 155 degrees off. The other can stayed at 0.1 of the limit. Now the thing is turned by 20 and then 60 degrees, the outlines pull it into place, and the axis is read from how it went (`roundAxis` in `rivals.ts`). That can came to within 1 degree, and 17 other test scans did not change.
-- **The cameras can be found while the person holds still at the end** (`rehearsal.ts`), for scans of up to 40 pictures. On the Mac the juice box then took 7 to 9 seconds after filming when the Mac was not too busy. Not measured on the iPhone.
+- **The cameras can be found while the person holds still at the end** (`rehearsal.ts`), for scans of up to 40 pictures, since version 29 up to 80 when half of them may do (`half.ts`; `docs/discoveries.md`, 23), and since version 33 whenever 64 pictures are enough, also after a flip. Memory while filming, in Safari's engine on the Mac with a scan played as a live camera: 996 to 1065 MB at most in five runs of version 32, 1010 to 1181 MB in ten of version 33. The two highest had already begun before the cameras were looked for, in code that both share. On the Mac the juice box then took 7 to 9 seconds after filming when the Mac was not too busy. Not measured on the iPhone.
+
+**Where the time goes on the iPhone (2026-12-25, version 33, iOS 27.2, from `phone.log`).** Both pages ran at normal speed. Seconds after filming:
+
+| Step | Cube, turned several times (88 pictures, 40 used) | Open earbud case, filming interrupted (92 pictures, 88 used) |
+|---|---|---|
+| Last outlines | 2.8 | 1.7 |
+| Reading the pictures that were not ready | 0.9 | 15.2 |
+| Cameras, and going by the print | 14.0 | 27.9 |
+| Shape and joining | 3.8 | 5.6 |
+| Final surface and colours | 7.1 | 13.8 |
+| In all | 28.0 | 63.5 |
+
+64 of 88 and 47 of 92 pictures had been read while filming. The case was read and solved in full, because the interruption switched off trying every second picture. Version 34 no longer does that. Not measured on the iPhone yet.
+
+**Evening out light between two halves (2026-12-26, not used).** The six rounds in `paint.ts` hardly pass a difference in tint on between halves that overlap little: of 11% in a unit test, 9% were left. Solving one tint per picture at once fixes that test. On a real earbud case the seam stayed, one real cube got a cleaner white, and another a duller yellow. Solving the light by side of the object as well removed the seam, but turned that cube's white salmon and its orange brown, because two sides of a cube only share the pixels at their edge. Counting pictures less near their outline changed little.
 
 **Fuzzy edges came from the join, and the paint can mend part of it (2026-12-25).** On the real cube the second position sat about 7 to 12 pixels (of 480) off, because the outlines of the app's own model are ragged. It painted the top a little way down the side. `src/shape/byPaint.ts` now lays the paint of each position over the pictures of the others.
 

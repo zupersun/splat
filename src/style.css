@@ -49,7 +49,17 @@ a { color: inherit; }
 .stage { position: relative; min-height: 100dvh; }
 .camera { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .camera.idle { opacity: 0; pointer-events: none; }
-.camera.over { pointer-events: none; }
+/* A picture as it is kept, turned to how the phone is held. For one on its side, the box is as wide as the screen is high. */
+.over { position: fixed; inset: 0; container-type: size; pointer-events: none; }
+.over .camera { position: absolute; }
+.over .camera[data-turned="180"] { rotate: 180deg; }
+.over .camera:is([data-turned="90"], [data-turned="270"]) { inset: 50% auto auto 50%; width: 100cqh; height: 100cqw; margin: -50cqw 0 0 -50cqh; }
+.over .camera[data-turned="90"] { rotate: -90deg; }
+.over .camera[data-turned="270"] { rotate: 90deg; }
+/* When the phone is turned while a still is on the screen, all of that stays in view. */
+@container (orientation: landscape) { .camera[data-still]:not([data-turned="90"], [data-turned="270"]) { object-fit: contain; } }
+@container (orientation: portrait) { .camera[data-still]:is([data-turned="90"], [data-turned="270"]) { object-fit: contain; } }
+.over .camera[data-still]:first-child { background: #000; }
 .aim { position: fixed; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: crosshair; }
 .ring { position: fixed; top: 50%; left: 50%; translate: -50% -50%; width: min(86vw, 60dvh); pointer-events: none; }
 .ring path { fill: none; stroke: rgb(255 255 255 / 0.4); stroke-width: 2; stroke-linecap: round; transition: stroke 0.3s, stroke-width 0.3s; }
@@ -78,6 +88,18 @@ a { color: inherit; }
   gap: 1rem;
   padding: 1.5rem 1.5rem max(1.5rem, env(safe-area-inset-bottom));
   background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
+}
+/* A phone held sideways: the buttons go where the thumb is, and leave the object in view. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .scan-controls {
+    inset: 0 0 0 auto;
+    align-content: end;
+    width: calc(11rem + env(safe-area-inset-right));
+    padding: 1rem max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) 1rem;
+    background: linear-gradient(to left, rgb(0 0 0 / 0.7), transparent);
+  }
+  .buttons { flex-direction: column; }
+  .hint { max-width: calc(100% - 25rem); }
 }
 .picture-button { align-self: center; padding: 0; border: 0; border-radius: 1rem; background: none; cursor: crosshair; }
 .cut-picture { display: block; max-width: 100%; max-height: 45dvh; margin: 0 auto; border-radius: 1rem; }

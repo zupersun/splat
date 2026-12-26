@@ -1,13 +1,14 @@
 import { SolveAhead } from '../build/solveAhead';
 import { BUILD_VERSION, outlinesOf } from '../build/version';
 import type { Tap } from '../cutout/cutOutObject';
-import { LiveOutlines } from '../cutout/liveOutlines';
-import type { Outline, Outliner } from '../cutout/outliner';
+import { LiveOutlines, type Before } from '../cutout/liveOutlines';
+import type { Numbered, Outline, Outliner } from '../cutout/outliner';
 import { inView } from '../inView';
 import { keepAwake } from '../keepAwake';
 import { phoneLog } from '../phoneLog';
-import { pausesIn, ScanGone, type CameraInfo, type CapturedFrame, type ScanStore } from '../store/scanStore';
-import { closeCamera, hasShape, openCamera } from './camera';
+import { drawTurned, type Turned } from '../quarters';
+import { isFull, pausesIn, ScanGone, type CameraInfo, type CapturedFrame, type ScanStore } from '../store/scanStore';
+import { closeCamera, openCamera } from './camera';
 import { Doubts, type Doubt } from './doubt';
 import { noteFilming } from './filmingDied';
 import { FrameAnalyzer, type FrameStats } from './frameAnalysis';
@@ -16,9 +17,10 @@ import { chooseHint, type Hint } from './guidance';
 import { MAX_FRAMES, MIN_FRAMES } from './limits';
 import { LookAhead } from './lookAhead';
 import { Coverage, type Progress } from './coverage';
-import { MotionSensor, type Quaternion } from './motion';
+import { MotionSensor, upFrom, type Quaternion } from './motion';
 import { middleOf, type Look } from './sides';
 import { Spot } from './spot';
+import { pageAngle, VideoTurn } from './videoTurn';
 import type { Sightings } from '../shape/features';
 
 const ANALYSIS_LONG_EDGE = 512;
@@ -32,13 +34,12 @@ const MUTED_MS = 1000;
 /** Without another picture for this long, though enough was filmed. While filming one comes about every half second. */
 const PERHAPS_DONE_MS = 1000;
 
-/** Why the camera stopped before the person was done. */
-export type PauseReason = 'interrupted' | 'rotated';
+/** Why the camera stopped before the person was done. 'changed': its pictures suddenly have another size. */
+export type PauseReason = 'interrupted' | 'changed';
 /** 'dropped' is stopped to be deleted, 'full' is every side filmed, 'cut' is out of pictures before that. What pauses a scan is an end when filming has not begun. */
 export type EndReason = 'done' | 'dropped' | 'full' | 'cut' | 'storage' | 'gone' | PauseReason;
 
 /** The phone has no space left for this page. */
-export const isFull = (error: unknown): boolean => (error as Error | null)?.name === 'QuotaExceededError';
 
 export interface ScanHandlers {
   /** `knowsDirection` is false when the phone does not say which way it faces. */
@@ -50,6 +51,8 @@ export interface ScanHandlers {
   onDoubt(doubt: Doubt | null): void;
   /** How far the object has moved since the picture of the last outline, in shares of the picture's width. Null while that is not clear. */
   onDrift(moved: { dx: number; dy: number } | null): void;
+  /** How far anticlockwise the screen shows the kept pictures, and with them the outlines and drifts. Told when filming begins or goes on, and when the phone was turned. */
+  onTurned(turned: Turned): void;
   /** The camera is off, and nothing happens until `resume` or `finish`. */
   onPause(reason: PauseReason, frames: number): void;
   /** Called once, after every kept frame has been saved. `live` may still be making outlines. */
@@ -64,6 +67,8 @@ export interface ScanHandlers {
 export class ScanSession {
   private picker = new FramePicker();
   private analyzer: FrameAnalyzer;
+  private readonly videoTurn: VideoTurn;
+  private isTurning = false;
   private readonly small: CanvasRenderingContext2D;
   private readonly held: CanvasRenderingContext2D;
   /** By the clock that stands still during a pause, like all times here. See `clock`. */
@@ -92,7 +97,7 @@ export class ScanSession {
   private lastProgress = -Infinity;
   private readonly ahead: LookAhead;
   /** The picture that the person chooses the object in. It becomes the first one. */
-  private first: { image: Promise<Blob>; turn: Quaternion | undefined } | undefined;
+  private first: { image: Promise<Blob>; turn: Quaternion | undefined; turned?: Turned } | undefined;
   private outliner: Outliner | undefined;
   private live: LiveOutlines | undefined;
   private seenLast: ImageData | undefined;
@@ -115,6 +120,8 @@ export class ScanSession {
   /** By number, small copies of the last pictures that have no outline yet. */
   private readonly waiting = new Map<number, ImageData>();
   private noLongerFilming = () => {};
+  /** Under which the store keeps what goes with the tapped object. */
+  private of: string | undefined;
   /** Undefined until filming has begun. */
   private scanId: number | undefined;
   private beginning = false;
@@ -125,6 +132,7 @@ export class ScanSession {
   private heldFocus = 0;
   private heldTime = 0;
   private heldTurn: Quaternion | undefined;
+  private heldTurned: Turned = 0;
   private heldSmall: ImageData | undefined;
   private lastAnalysis = -Infinity;
   private speed = 0;
@@ -156,6 +164,7 @@ export class ScanSession {
     const width = Math.round(camera.width * scale);
     const height = Math.round(camera.height * scale);
     this.analyzer = new FrameAnalyzer(width, height);
+    this.videoTurn = new VideoTurn(camera);
     this.small = canvasContext(width, height, true);
     this.held = canvasContext(camera.width, camera.height, false);
     // Last, because nothing stops these when making a canvas fails.
@@ -168,6 +177,7 @@ export class ScanSession {
       const earlier = this.again.shift();
       if (earlier !== undefined) return this.addAgain(look, picture, earlier);
       this.place = look.place;
+      if (look.stand > 0) this.live?.options.solving?.turned();
       this.coverage.add(look, this.clock(), picture, this.focuses[picture]);
     });
     this.watch(stream);
@@ -202,22 +212,31 @@ export class ScanSession {
     return (this.pausedAt ?? now) - this.paused;
   }
 
-  /** Takes what is on screen now, to choose the object in. Null when the phone has been turned sideways. */
-  still(): { picture: Promise<Blob>; canvas: HTMLCanvasElement } | null {
+  /** Takes what is on screen now, to choose the object in. The screen showed it turned anticlockwise by `turned`. */
+  still(): { canvas: HTMLCanvasElement; turned: Turned } | null {
     if (this.ended || this.beginning) return null;
-    if (this.hasRotated()) {
-      void this.end('rotated');
+    // Nobody has looked since the last tap, so it may have turned long ago.
+    this.videoTurn.forget();
+    if (this.readTurn() === 'other') {
+      void this.end('changed');
       return null;
     }
-    this.held.drawImage(this.video, 0, 0, this.camera.width, this.camera.height);
-    this.first = { image: encode(this.held.canvas), turn: this.motion.latest };
+    const { turned } = this.videoTurn;
+    drawTurned(this.held, this.video, turned);
+    this.first = { image: encode(this.held.canvas), turn: this.motion.latest, turned: turned || undefined };
     this.waiting.set(0, this.smallNow());
-    return { picture: this.first.image, canvas: this.held.canvas };
+    return { canvas: this.held.canvas, turned };
+  }
+
+  private readTurn(now = this.clock()): ReturnType<VideoTurn['read']> {
+    const { latest } = this.motion;
+    return this.videoTurn.read(this.video, pageAngle(), now, latest && upFrom(latest));
   }
 
   /** The last still, as it will be kept. */
-  get stillPicture(): Promise<Blob> | undefined {
-    return this.first?.image;
+  async stillShot(): Promise<Numbered> {
+    const { image, turn } = this.first!;
+    return { index: 0, picture: await image, up: turn && upFrom(turn) };
   }
 
   /**
@@ -227,19 +246,19 @@ export class ScanSession {
   begin(tap: Tap, outliner?: Outliner): Promise<void> {
     const { first } = this;
     if (this.beginning || this.ended || !first) return this.begun;
-    if (this.hasRotated()) return this.end('rotated');
     return this.film(outliner, async () => {
       const image = await first.image;
       if (this.ended) return; // Stopped in the meantime.
       const id = (this.scanId = await this.store.createScan(this.camera));
+      this.of = outlinesOf(tap);
       await this.store.saveProgress(id, { version: BUILD_VERSION, tap });
-      await this.store.addFrame(id, 0, { image, time: 0, focus: 0, turn: first.turn });
+      await this.store.addFrame(id, 0, { image, time: 0, focus: 0, turn: first.turn, turned: first.turned });
       this.frameCount = this.earlier = 1;
       this.turns = [first.turn];
       this.startedAt = this.clock();
       if (this.ended) return;
       this.ahead.add(id, 0, image, { tap }, first.turn);
-      this.outline(tap, { pictures: [image], outlines: [] });
+      this.outline(tap, { pictures: [image], outlines: [], ups: [first.turn && upFrom(first.turn)] });
     });
   }
 
@@ -255,13 +274,24 @@ export class ScanSession {
       const { frames, tap, outlines, sightings } = await this.takeUp();
       this.startedAt = this.clock() - (frames.at(-1)?.time ?? 0);
       if (this.ended) return;
-      // The guide has to see all of them again. Meanwhile filming goes on.
       this.coverage.expectMore();
-      this.again.push(...frames.map(({ time }) => time));
+      const guide = this.of === undefined ? undefined : await this.store.guide(scanId, this.of).catch(() => undefined);
+      if (this.ended) return;
+      const known = guide ? Math.max(...guide.looks.map(({ picture }) => picture)) + 1 : 0;
+      const isWhole = guide !== undefined && known <= frames.length;
+      const from = isWhole ? known : 0;
+      // The guide has to see all others again. Meanwhile filming goes on.
+      this.again.push(...frames.slice(from).map(({ time }) => time));
+      if (isWhole) {
+        this.ahead.takeUp(guide);
+        this.understood = from;
+        for (const { look, picture } of guide.looks) this.coverage.add(look, this.startedAt + frames[picture].time, picture, this.focuses[picture]);
+        if (!this.again.length) this.coverage.cameBack(this.clock());
+      }
       frames.forEach(({ image, turn, afterPause }, i) => {
         const middle = outlines[i] && middleOf(outlines[i]);
         if (middle) this.ahead.outlined({ picture: i, ...middle });
-        this.ahead.add(scanId, i, image, { afterPause, tap: i === tap?.picture ? tap : undefined }, turn, { sightings: sightings[i] });
+        if (i >= from) this.ahead.add(scanId, i, image, { afterPause, tap: i === tap?.picture ? tap : undefined }, turn, { sightings: sightings[i] });
       });
     });
   }
@@ -274,6 +304,9 @@ export class ScanSession {
 
   private film(outliner: Outliner | undefined, prepare: () => Promise<void>): Promise<void> {
     this.beginning = true;
+    this.videoTurn.forget(); // The phone may have been turned since the tap.
+    this.readTurn();
+    this.handlers.onTurned(this.videoTurn.turned);
     this.outliner = outliner;
     this.noLongerFilming = noteFilming(outliner !== undefined);
     this.begun = prepare().then(
@@ -286,6 +319,7 @@ export class ScanSession {
   /** The scan as it is in storage, and its outlines from where they stopped. */
   private async takeUp(): Promise<{ frames: CapturedFrame[]; tap?: Tap; outlines: (Outline | undefined)[]; sightings: (Sightings | undefined)[] }> {
     const { frames, tap } = await this.store.reopen(this.scanId!);
+    this.of = tap && outlinesOf(tap);
     this.frameCount = this.earlier = this.litFrom = frames.length;
     this.turns = frames.map(({ turn }) => turn);
     this.pauses = pausesIn(frames);
@@ -296,7 +330,7 @@ export class ScanSession {
     const outlines = tap ? await this.store.outlines(this.scanId!, outlinesOf(tap)) : [];
     outlines.forEach((outline, i) => outline && this.coverage.outlined(i, outline));
     if (tap) {
-      this.outline(tap, { pictures: frames.map(({ image }) => image), outlines });
+      this.outline(tap, { pictures: frames.map(({ image }) => image), outlines, ups: this.turns.map((turn) => turn && upFrom(turn)) });
       sightings.forEach((found, i) => found && this.live?.options.solving?.sightings(i, found));
     }
     return { frames, tap, outlines, sightings };
@@ -348,27 +382,33 @@ export class ScanSession {
     }
     if (this.ended) return false;
     this.noLongerFilming = noteFilming(this.outliner !== undefined);
-    // These compare with the pictures just before.
-    const { width, height } = this.small.canvas;
-    this.picker = new FramePicker();
-    this.analyzer = new FrameAnalyzer(width, height);
-    this.lastAnalysis = -Infinity;
-    this.speed = 0;
+    this.lookAfresh();
     this.place = undefined;
     this.paused += performance.now() - this.pausedAt;
     this.pausedAt = undefined;
     this.coverage.goOn(this.clock());
+    this.videoTurn.forget();
+    if (this.readTurn() === 'steady') this.handlers.onTurned(this.videoTurn.turned);
     this.waitForFrame();
     this.checkCamera(); // The person may have left again while it started.
     return this.stream !== undefined;
   }
 
-  private outline(tap: Tap, before: { pictures: Blob[]; outlines: (Outline | undefined)[] }): void {
+  /** What compares with the pictures just before begins anew. */
+  private lookAfresh(): void {
+    const { width, height } = this.small.canvas;
+    this.picker = new FramePicker();
+    this.analyzer = new FrameAnalyzer(width, height);
+    this.lastAnalysis = -Infinity;
+    this.speed = 0;
+  }
+
+  private outline(tap: Tap, before: Before): void {
     if (this.ended || !this.outliner || !this.stream) return;
     this.live = this.outlineWith(this.outliner, this.scanId!, tap, before);
   }
 
-  private outlineWith(outliner: Outliner, scanId: number, tap: Tap, before: { pictures: Blob[]; outlines: (Outline | undefined)[] }): LiveOutlines {
+  private outlineWith(outliner: Outliner, scanId: number, tap: Tap, before: Before): LiveOutlines {
     const live: LiveOutlines = new LiveOutlines(outliner, tap, {
       onPicked: () => void this.store.saveProgress(scanId, { tap: live.tap }).catch(() => {}), // The build finds it again.
       onOutline: (picture, outline) => {
@@ -396,7 +436,7 @@ export class ScanSession {
         this.handlers.onDrift(null);
         this.tellDoubt(null);
       },
-      solving: new SolveAhead(),
+      solving: new SolveAhead(this.scanId!),
     }, before);
     return live;
   }
@@ -425,7 +465,7 @@ export class ScanSession {
 
   private smallNow(): ImageData {
     const { width, height } = this.small.canvas;
-    this.small.drawImage(this.video, 0, 0, width, height);
+    drawTurned(this.small, this.video, this.videoTurn.turned);
     return this.small.getImageData(0, 0, width, height);
   }
 
@@ -448,8 +488,20 @@ export class ScanSession {
   }
 
   private look(now: number): void {
-    const { video, held, camera } = this;
-    if (this.hasRotated()) return this.pause('rotated');
+    const state = this.readTurn(now);
+    if (state === 'other') return this.pause('changed');
+    if (state === 'turning') {
+      if (!this.isTurning) this.handlers.onDrift(null);
+      this.isTurning = true;
+      this.seenLast = undefined;
+      return;
+    }
+    if (this.isTurning) {
+      this.isTurning = false;
+      this.lookAfresh();
+      phoneLog('the phone was turned, the picture by', this.videoTurn.turned);
+      this.handlers.onTurned(this.videoTurn.turned);
+    }
     const pixels = this.smallNow();
     const stats = this.analyzer.analyze(pixels.data);
     this.seenLast = pixels;
@@ -457,10 +509,11 @@ export class ScanSession {
     const turn = this.motion.latest;
     const { isBestSoFar, keep } = this.picker.add(stats, now, turn, this.coverage.pace(MAX_FRAMES - this.frameCount, this.frameCount - this.understood), this.place);
     if (isBestSoFar) {
-      held.drawImage(video, 0, 0, camera.width, camera.height);
+      drawTurned(this.held, this.video, this.videoTurn.turned);
       this.heldFocus = stats.focus;
       this.heldTime = this.clock() - this.startedAt;
       this.heldTurn = turn;
+      this.heldTurned = this.videoTurn.turned;
       this.heldSmall = pixels;
     }
     this.updateHint(stats, now);
@@ -483,11 +536,6 @@ export class ScanSession {
     this.live?.options.solving?.perhapsAll(this.turns, this.pauses);
   }
 
-  /** The canvases have the shape that the video had at the start. */
-  private hasRotated(): boolean {
-    return !hasShape(this.video, this.camera);
-  }
-
   private keepHeldFrame(): void {
     const index = this.frameCount++;
     this.turns[index] = this.heldTurn;
@@ -497,7 +545,7 @@ export class ScanSession {
     if (this.live && this.heldSmall) this.waiting.set(index, this.heldSmall);
     this.waiting.delete(index - MOST_WAITING);
     if (this.isLate) this.tellDoubt(null);
-    const save = this.save(index, { time: this.heldTime, focus: this.heldFocus, turn: this.heldTurn, ...(this.afterPause && { afterPause: true }) });
+    const save = this.save(index, { time: this.heldTime, focus: this.heldFocus, turn: this.heldTurn, ...(this.heldTurned && { turned: this.heldTurned }), ...(this.afterPause && { afterPause: true }) });
     this.afterPause = false;
     save.catch((error) => void this.end(reasonOf(error)));
     this.saves.push(save);
@@ -509,7 +557,7 @@ export class ScanSession {
     const frame = { image, ...details };
     await this.store.addFrame(this.scanId!, index, frame).catch((error) => this.saveAgain(index, frame, error));
     if (!this.ended) this.ahead.add(this.scanId!, index, image, { afterPause: details.afterPause }, details.turn);
-    this.live?.add(index, image);
+    this.live?.add(index, image, details.turn && upFrom(details.turn));
   }
 
   private async saveAgain(index: number, frame: CapturedFrame, error: unknown): Promise<void> {
@@ -542,7 +590,8 @@ export class ScanSession {
     this.ended = true;
     document.removeEventListener('visibilitychange', this.checkCamera);
     this.stopWatching();
-    this.ahead.stop();
+    const { scanId, of } = this;
+    this.ahead.stop(scanId === undefined || of === undefined ? undefined : (soFar) => void this.store.saveGuide(scanId, of, soFar).catch(() => {})); // Then it looks at them again.
     const saved = await Promise.allSettled(this.saves);
     releaseCanvas(this.small);
     releaseCanvas(this.held);

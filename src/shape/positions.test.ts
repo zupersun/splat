@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Features } from './features';
-import { comparePictures, findPositions, type Sight } from './positions';
+import { comparePictures, findPositions, realHands, type Sight } from './positions';
 import type { Outline } from './shot';
 import { add, dice, move, multiply, scale, turn, turnAround, type Mat3, type Motion, type Vec3 } from './vec';
 
@@ -144,6 +144,49 @@ describe('findPositions', () => {
     const other = turned(OBJECT, turnAround([0, 1, 0], 1.4));
     const scan = numbers(0, 16).map((i) => ({ ...sight(i, i < 8 ? OBJECT : other), outline: outlineOf(cameraAt(i * 6)) }));
     expect(findPositions(scan, LENS)).toEqual([numbers(0, 8), numbers(8, 16)]);
+  });
+
+  it('does not believe in a hand where the object lies as before', () => {
+    const scan = numbers(0, 20).map((i) => ({ ...sight(i), hand: i > 8 && i < 13 }));
+    expect(realHands(scan, LENS)).toEqual(scan.map(() => false));
+    expect(findPositions(scan, LENS)).toEqual([numbers(0, 20)]);
+    // One that hides the object, or turns it.
+    const other = turned(OBJECT, turnAround([0, 1, 0], 1.4));
+    const real = numbers(0, 20).map((i) => ({ ...sight(i, i === 9 ? [] : i === 10 ? turned(OBJECT, turnAround([0, 1, 0], 0.7)) : i > 10 ? other : OBJECT), hand: i === 9 || i === 10 }));
+    expect(realHands(real, LENS)).toEqual(real.map(({ hand }) => hand));
+  });
+
+  it('believes in a hand that covers part of an object that lies still', () => {
+    const scan = numbers(0, 20).map((i) => ({ ...sight(i), hand: i === 9 || i === 10 }));
+    const { outline } = scan[9];
+    const mask = outline.mask.slice();
+    const top = Math.floor(mask.findIndex((v) => v > 128) / outline.width);
+    mask.fill(0, 0, (top + 8) * outline.width);
+    scan[9].outline = { ...outline, mask };
+    expect(realHands(scan, LENS)).toEqual(scan.map((_, i) => i === 9));
+  });
+
+  it('does not take an outline for cut off because the object is turned over soon after', () => {
+    const over = turned(OBJECT, turnAround([1, 0, 0], 2));
+    const scan = numbers(0, 40).map((i) => ({ ...sight(i, i < 20 ? OBJECT : over), hand: [2, 15, 17, 22].includes(i) }));
+    expect(realHands(scan, LENS)).toEqual(scan.map(() => false));
+  });
+
+  describe('when only pictures close together share spots', () => {
+    const all = spots(400, 0.3);
+    /** `from` is the first picture whose spots none before it share. */
+    const passing = (i: number, from: number, object = OBJECT): Sight => ({ ...sight(i, all.slice(i * 8 + (i < from ? 0 : 100), i * 8 + 32 + (i < from ? 0 : 100))), outline: outlineOf(cameraAt(i * 6), object) });
+
+    it('knows an outline by way of the others, also of those with a hand', () => {
+      const over = turned(OBJECT, turnAround([1, 0, 0], 2));
+      const scan = numbers(0, 24).map((i) => ({ ...passing(i, 13, i < 13 ? OBJECT : over), hand: i > 5 && i < 13 }));
+      expect(realHands(scan, LENS)).toEqual(scan.map(() => false));
+    });
+
+    it('does not take a picture for cut off because no clear one looks like it', () => {
+      const scan = numbers(0, 20).map((i) => ({ ...passing(i, 4), hand: i < 4 }));
+      expect(realHands(scan, LENS)).toEqual(scan.map(() => false));
+    });
   });
 
   it('does not take a few matches for a still object when a hand came in between', () => {

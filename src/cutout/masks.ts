@@ -192,7 +192,7 @@ interface Patch {
  * memory: this runs for every picture, and Safari lets hundreds of megabytes of
  * small leftovers pile up before it cleans up.
  */
-function patches(mask: Uint8Array, width: number, inside: boolean): Patch[] {
+export function patches(mask: Uint8Array, width: number, inside: boolean): Patch[] {
   const height = mask.length / width;
   const seen = new Uint8Array(mask.length);
   const pixels = new Int32Array(mask.length);

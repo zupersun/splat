@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { sideOf } from './fit';
+import { judge, sideOf } from './fit';
 import { carve } from './grid';
-import { fallBack, hintedByPrint, joinParts, looksTheSame, weightOf, type Part } from './join';
+import { clearest, fallBack, hintedByPrint, joinParts, looksTheSame, weigh, weightOf, type Part } from './join';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
@@ -37,6 +37,21 @@ test('when the best way contradicts itself, the one that fits best once lined up
 test('no other way is lined up while the best one is good', () => {
   const best = { price: 9 };
   expect(fallBack(best, [() => { throw new Error('not needed'); }], () => true, ({ price }) => price)).toBe(best);
+});
+
+test('the outlines tell how two sides go together that share next to nothing', () => {
+  const way = (degrees: number, apart: number, good = true) => ({ motions: [STILL, { R: turnAround([0, 0, 1], (degrees * Math.PI) / 180), t: [0, 0, 0] as Vec3 }], apart, within: 0.0088, good });
+  // An open case for earbuds, white all over, that was laid on its face. Both of its ends fit onto the other, one of them better.
+  const [right, again, reversed, over] = [way(0, 0.0075), way(3, 0.0076), way(180, 0.0144), way(90, 0.0178, false)];
+  expect(clearest([over, reversed, again, right])).toBe(right);
+  // Without the right one, the best of the others is no proof.
+  expect(clearest([over, reversed])).toBeUndefined();
+  // A cube fits as well on any side.
+  expect(clearest([way(0, 0.005), way(90, 0.0055)])).toBeUndefined();
+  // Nor may anything else speak against it.
+  expect(clearest([way(0, 0.0075, false), reversed])).toBeUndefined();
+  // One that contradicts itself but fits as closely leaves it open too.
+  expect(clearest([right, way(90, 0.0078, false)])).toBeUndefined();
 });
 
 const HALF: Vec3 = [0.5, 0.3, 0.2];
@@ -107,6 +122,22 @@ test('a wrong hint from the print does not keep the right way from being tried',
   const parts = [{ ...a, turned: { bunch: 0, toFirst: STILL, pieced: false } }, { ...b, turned: { bunch: 1, toFirst: STILL, pieced: false, likely: [{ bunch: 0, motion: halfTurn, matching: 60 }] } }];
   expect(degreesApart((await joinParts(parts, () => {})).motions[1].R, upsideDown.R)).toBeLessThan(3);
 }, 60_000);
+
+test('a side that shine makes paler is not surely another colour, though a red one beside it is', () => {
+  const [a, b] = [part(0), part(12)].map(side);
+  /** As if all of it had this tint. */
+  const all = (one: typeof a, tint: Vec3) => {
+    for (const list of [one.tint, ...one.looks.map((look) => look.tint)]) for (let i = 0; i < list.length; i++) list[i] = tint[i % 3];
+    return one;
+  };
+  // The green side of a real cube, standing upright and lying on top.
+  const green = judge(all(a, [0.09, 0.72, 0.09]), all(b, [0.08, 0.63, 0.22]), STILL);
+  expect(green.clash).toBeGreaterThan(0.95);
+  expect(green.surelyClash).toBe(0);
+  // Its red and its orange side.
+  expect(judge(all(a, [0.81, 0.03, 0.05]), all(b, [0.69, 0.25, 0.02]), STILL).surelyClash).toBeGreaterThan(0.95);
+  expect(weigh(green, STILL, []).misfit).toBeLessThan(weigh(green, STILL, []).price - 80);
+});
 
 test('the same hint is tried once, though both bunches know it', () => {
   const likely = (bunch: number, degrees: number) => ({ bunch, motion: { R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] as Vec3 }, matching: 50 + degrees });

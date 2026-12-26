@@ -4,6 +4,7 @@ import { objectBounds } from './bounds';
 import { AIM_BELOW, DISTANCE, fitOf, FITS, halfHeight, startingPose } from './framing';
 import { listenForGestures } from './gestures';
 import { ObjectMotion } from './objectMotion';
+import { pageAngle } from '../capture/videoTurn';
 import { Parallax } from './parallax';
 import { shadowOf, spreadOf } from './shadow';
 import { Studio } from './studio';
@@ -159,7 +160,7 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
       ({ alpha, beta, gamma }) => {
         if (alpha === null || beta === null || gamma === null) return;
         const [a, b, c] = [alpha, beta, gamma].map(THREE.MathUtils.degToRad);
-        parallax.read(new THREE.Quaternion().setFromEuler(new THREE.Euler(b, c, a, 'ZXY')), screen.orientation?.angle ?? 0);
+        parallax.read(new THREE.Quaternion().setFromEuler(new THREE.Euler(b, c, a, 'ZXY')), pageAngle());
       },
       { signal },
     );

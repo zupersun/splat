@@ -1,5 +1,5 @@
 import { findFeatures, findSightings, type PictureFeatures, type Sightings } from './features';
-import { SideFinder, type Aim, type Look } from '../capture/sides';
+import { SideFinder, type Aim, type Findings, type Look } from '../capture/sides';
 import type { Quaternion } from '../capture/motion';
 import type { Outline } from './shot';
 
@@ -8,11 +8,20 @@ export type FeatureJob = { picture: Blob; solvePixels: number; ahead?: Sightings
 /** `took` says how long each part of the work took. */
 export type FeatureAnswer = ({ features: PictureFeatures; /** What stands out in the whole picture, when that was not known yet. */ whole?: Sightings } | { sightings: Sightings; look: Look } | { problem: string }) & { took: string };
 
+/** For a scan that is filmed on later: asks for what was worked out about its sides, or gives that back. */
+export type GuideNote = { kind: 'leave' } | { kind: 'take up'; findings: Findings };
+export type GuideAnswer = { findings: Findings };
+
 /** Of the scan that is being filmed. A new scan starts a new worker. */
-const sides = new SideFinder();
+let sides = new SideFinder();
 const SMALL = 135;
 
-self.onmessage = async ({ data: job }: MessageEvent<FeatureJob>) => {
+self.onmessage = async ({ data: job }: MessageEvent<FeatureJob | GuideNote>) => {
+  if (job.kind === 'take up') {
+    sides = SideFinder.from(job.findings);
+    return;
+  }
+  if (job.kind === 'leave') return self.postMessage({ findings: sides.findings } satisfies GuideAnswer);
   let answer: FeatureAnswer;
   let before = performance.now();
   const parts: string[] = [];

@@ -43,3 +43,23 @@ it('goes by the outline when the object has one colour', () => {
 it('says nothing without an object', () => {
   expect(picture({ size: 2 })).toBeNull();
 });
+
+it('knows the same view again when the phone was rolled in between', () => {
+  /** Two stripes, a dark one above. Rolled by a quarter, the phone sees it to the left. */
+  const flag = (isDark: (x: number, y: number) => boolean, up?: [number, number, number]) => {
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    const mask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const [u, v] = [x - 67, y - 120];
+      if (Math.max(Math.abs(u), Math.abs(v)) > 20) continue;
+      mask[y * width + x] = 255;
+      rgba.set(isDark(u, v) ? [40, 40, 60, 255] : [230, 200, 90, 255], (y * width + x) * 4);
+    }
+    return portraitOf(rgba, mask, width, height, up)!;
+  };
+  const upright = flag((_, v) => v < 0, [0, -1, 0]);
+  expect(alike(upright, flag((_, v) => v < 0))).toBeCloseTo(1, 2);
+  const rolled = flag((u) => u < 0, [-1, 0, 0]);
+  expect(alike(upright, rolled)).toBeGreaterThan(0.93);
+  expect(alike(upright, flag((u) => u < 0))).toBeLessThan(0.6);
+});

@@ -24,7 +24,13 @@ export interface SolvedScan {
   lens: Lens;
   /** Places in the room that the cameras were found from. */
   points: Vec3[];
+  /** By number of the picture: where the solver found the features of the room when it looked at them more closely. They go with these cameras only. */
+  refined?: Map<number, Pick<Features, 'x' | 'y'>>;
 }
+
+/** The pictures' features where the solver found them. */
+export const withRefined = (features: (PictureFeatures | null)[], { refined }: Pick<SolvedScan, 'refined'>): (PictureFeatures | null)[] =>
+  features.map((found, i) => found && (refined?.has(i) ? { ...found, room: { ...found.room, ...refined.get(i)! } } : found));
 
 /** More would run a phone out of memory rather than finish sooner. */
 const WORKERS = 2;
@@ -136,6 +142,11 @@ export async function solveCameras(
   if (used.length < 3) return null;
   const { width, height } = used[0];
   const images = used.map(({ width: fw, height: fh, gray, picture }) => ({ fw, fh, gray, name: String(picture) }));
+  // Splat.js writes into the features that it is given. A second solve would begin with what the first one made of them.
+  const given = used.map(({ room, object }) => {
+    const all = onlyObject ? object : by === 'both' ? together(room, object) : room;
+    return { ...all, x: all.x.slice(), y: all.y.slice() };
+  });
   let recon;
   try {
     recon = await runSfM(images, log, () => [0, 0, 0], {
@@ -171,10 +182,7 @@ export async function solveCameras(
         if (stage === 'matching') onProgress(0.3 * (done / total));
         if (stage === 'register') onProgress(0.3 + 0.7 * (done / total));
       },
-      _feats: used.map(({ room, object }) => {
-        const { look, ...all } = onlyObject ? { ...object, x: object.x.slice(), y: object.y.slice() } : by === 'both' ? together(room, object) : room;
-        return { ...all, desc: look, sift: true, xn: new Float32Array(all.n), yn: new Float32Array(all.n) };
-      }),
+      _feats: given.map(({ look, ...all }) => ({ ...all, desc: look, sift: true, xn: new Float32Array(all.n), yn: new Float32Array(all.n) })),
     });
   } catch (error) {
     signal.throwIfAborted();
@@ -189,6 +197,7 @@ export async function solveCameras(
     height,
     lens: { k1: recon.k1, k2: recon.k2 },
     points: recon.points.map(({ X }) => Array.from(X) as Vec3),
+    ...(by === 'room' && { refined: new Map(used.map(({ picture }, i) => [picture, { x: given[i].x, y: given[i].y }])) }),
   };
 }
 

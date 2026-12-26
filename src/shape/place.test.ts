@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { placeOf } from './place';
 import { ring, shoot } from './testBox';
-import { dice, type Vec3 } from './vec';
+import { chain, dice, turn, turnAround, type Motion, type Vec3 } from './vec';
 
 it('takes the table for the floor, not a side of the object, however few points the table has', () => {
   const random = dice(5);
@@ -18,4 +18,22 @@ it('takes the table for the floor, not a side of the object, however few points 
   const { up, floor } = placeOf(shots, [...onObject, ...onTable]);
   expect(up[1]).toBeGreaterThan(0.995);
   expect(floor).toBeCloseTo(-0.4, 1);
+});
+
+/** The same camera, with the phone rolled clockwise by so many degrees. */
+const rolled = (camera: Motion, degrees: number) => chain({ R: turnAround([0, 0, 1], (-degrees * Math.PI) / 180), t: [0, 0, 0] }, camera);
+
+it.each([['upside down', () => 180], ['sideways', () => 90], ['turned halfway through', (i: number) => (i < 15 ? 0 : 180)], ['turned slowly', (i: number) => i * 12]])('knows what is up from the motion sensor when the phone is held %s', (_, roll) => {
+  const half: Vec3 = [0.4, 0.4, 0.4];
+  const shots = ring(30, 1.6).map((level, i) => {
+    const camera = rolled(level, roll(i));
+    return { ...shoot(half, camera, camera, i, { size: 80 }), up: turn(camera.R, [0, 1, 0]) };
+  });
+  const { up } = placeOf(shots, []);
+  expect(up[1]).toBeGreaterThan(0.999);
+});
+
+it('goes by the pictures when the motion sensor speaks of something else', () => {
+  const shots = ring(30, 1.6).map((camera, i) => ({ ...shoot([0.4, 0.4, 0.4], camera, camera, i, { size: 80 }), up: [1, 0, 0] as Vec3 }));
+  expect(placeOf(shots, []).up[1]).toBeGreaterThan(0.99);
 });

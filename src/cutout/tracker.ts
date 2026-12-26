@@ -2,6 +2,7 @@
 // on MediaPipe's MaskTracker. The scan's pictures are its video.
 
 import type { MaskTracker } from '@mediapipe/tasks-vision';
+import { back, turnBox, turnMask, turnPoint } from '../quarters';
 import type { Engine, EngineOptions, Picked } from './engine';
 import { openModel, TRACKER_FILES } from './files';
 import { correct, findAgain, findRest, shown, thinIn, type Found, type Prompt } from './findObject';
@@ -109,7 +110,9 @@ class TrackerEngine implements Engine {
 
   async start(picture: number, view: View, { points, box, not }: Prompt): Promise<Seen> {
     this.tracker.reset();
-    this.tracker.addObject(OBJECT, { positivePoints: points, negativePoints: not, box });
+    const turned = this.pictures.turned(picture);
+    const inTurned = (places: Point[]) => places.map((place) => turnPoint(place, turned));
+    this.tracker.addObject(OBJECT, { positivePoints: inTurned(points), negativePoints: not && inTurned(not), box: turnBox(box, turned) });
     return this.follow(picture, view);
   }
 
@@ -118,7 +121,7 @@ class TrackerEngine implements Engine {
     const { objects } = await this.orFailure(this.tracker.trackForVideo(pixels, ++this.time));
     this.onLook();
     const { mask, score, iouPrediction } = objects[0];
-    return { mask: fromRgba(mask!.data, VIEW_PIXELS), view, confidence: iouPrediction, visible: score > 0 };
+    return { mask: turnMask(fromRgba(mask!.data, VIEW_PIXELS), back(this.pictures.turned(picture))), view, confidence: iouPrediction, visible: score > 0 };
   }
 
   async close(): Promise<void> {

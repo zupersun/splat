@@ -29,6 +29,8 @@ export interface Shot {
   /** Distinctive points on the object, and their directions from the camera with z = 1. */
   features: ObjectFeatures;
   rays: Vec3[];
+  /** Up in the room as this camera sees it, by the motion sensor. */
+  up?: Vec3;
   /** Where the picture itself ends. Beyond it there may be more object. */
   edge: { left: number; top: number; right: number; bottom: number };
 }

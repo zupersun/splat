@@ -2,6 +2,8 @@
 // still of it. Plain on purpose: how it should look is a later step.
 
 import type { Outline } from '../cutout/outliner';
+import type { Turned } from '../quarters';
+import type { Shown } from './tapPlace';
 
 const BORDER = '#ffd35c';
 const BORDER_PIXELS = 3;
@@ -17,8 +19,21 @@ export class Highlight {
     private readonly light: HTMLCanvasElement,
   ) {}
 
+  /** How the screen shows the kept pictures: turned anticlockwise by so much. */
+  turn(turned: Turned): void {
+    for (const canvas of [this.still, this.light]) canvas.dataset.turned = String(turned);
+  }
+
+  /** How the still is on the screen. */
+  get shown(): Shown {
+    const { width, height, dataset } = this.still;
+    return { width, height, turned: Number(dataset.turned ?? 0) as Turned, fills: getComputedStyle(this.still).objectFit !== 'contain' };
+  }
+
   /** Holds this picture in front of the camera, until `clear`. */
-  freeze(picture: HTMLCanvasElement): void {
+  freeze(picture: HTMLCanvasElement, turned: Turned): void {
+    this.turn(turned);
+    for (const canvas of [this.still, this.light]) canvas.dataset.still = 'true';
     this.still.width = picture.width;
     this.still.height = picture.height;
     this.still.getContext('2d')!.drawImage(picture, 0, 0);
@@ -63,12 +78,14 @@ export class Highlight {
     if (!moved) return;
     const { width, height, clientWidth, clientHeight } = this.light;
     const pixels = width && Math.max(clientWidth / width, clientHeight / height) * width;
+    // Along the picture's own sides: the style sheet turns it by `rotate`, which comes after this.
     this.light.style.transform = `translate(${(moved.dx * pixels).toFixed(1)}px, ${(moved.dy * pixels).toFixed(1)}px)`;
   }
 
   /** Back to the plain camera picture. */
   clear(): void {
     this.still.width = this.still.height = 0;
+    for (const canvas of [this.still, this.light]) delete canvas.dataset.still;
     this.off();
   }
 
