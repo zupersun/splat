@@ -243,8 +243,9 @@ export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOpt
     const possible = (motions: Motion[]) => outlinesAllAgree(inPlace(positions, motions), best.middle);
     const open = openAxis(best.sure, positions.length, best.middle);
     const axis = open && roundAxis(given, open, possible, (motions) => pulledIntoPlace(positions, motions, best.middle).motions);
-    const { better, unsure } = axis ? tryTurns(given, skins, axis, best.middle.reach) : trySides(given, rough, possible);
-    if (better || unsure.length) log(`${axis ? 'round an axis' : 'on another side'} it fits ${better ? 'better' : `as well: ${unsure.join(', ')}`}`);
+    const turned = axis && tryTurns(given, skins, axis, best.middle.reach, (motions) => weightOf(sides, motions).misfit);
+    const { better, unsure } = turned ?? trySides(given, rough, possible);
+    if (better || unsure.length) log(`${turned ? 'round an axis' : 'on another side'} it fits ${better ? 'better' : `as well: ${unsure.join(', ')}`}`);
     if (better && changes++ < MOST_CHANGES) best = lineUp(positions, sides, better, tables[0], borrowed.some(Boolean));
     else if (better || unsure.length) leaveOut(fewest(positions, bunches, better ? bunches : unsure), best.motions);
     else break;

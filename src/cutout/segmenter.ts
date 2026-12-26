@@ -34,7 +34,7 @@ type Last = NonNullable<ReturnType<typeof patternOf>> & { /** In shares of the p
 
 export async function openSegmenter(pictures: Pictures, { files, delegate, onLoading }: EngineOptions): Promise<Engine> {
   const { InteractiveSegmenter: Segmenter } = await import('@mediapipe/tasks-vision');
-  const model = await openModel(files + SEGMENTER_FILES.model, onLoading);
+  const model = await openModel(files, SEGMENTER_FILES, onLoading);
   const segmenter = await Segmenter.createFromOptions(
     { wasmLoaderPath: files + SEGMENTER_FILES.loader, wasmBinaryPath: files + SEGMENTER_FILES.program },
     { canvas: new OffscreenCanvas(1, 1), baseOptions: { modelAssetBuffer: model, delegate } },

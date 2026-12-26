@@ -3,7 +3,7 @@ import { sideOf } from './fit';
 import { carve } from './grid';
 import { paint } from './paint';
 import { placeOf } from './place';
-import { halfTurns, roundAxis, trySides, tryTurns, type Skin } from './rivals';
+import { halfTurns, isDoubt, roundAxis, trySides, tryTurns, type Skin } from './rivals';
 import { viewOf } from './shot';
 import type { Axis } from './spin';
 import { joinDepths, pointsOn } from './surface';
@@ -46,26 +46,28 @@ function can(from: number, print: (angle: number, height: number) => number): Sk
 }
 /** Blocks of dark and light that never repeat, with a line all around. */
 const label = (angle: number, height: number) => (height > 0.3 ? 0.2 : 0.3 + 0.7 * (((Math.sin(Math.floor(angle / 12) * 12.9898 + Math.floor(height / 0.1) * 78.233) * 43758.5453) % 1) + 1) % 1);
+/** Anything fits better than what there is. */
+const always = () => { let next = 0; return () => next++; };
 const cans = (print: typeof label) => [can(0, print), can(100, print), can(200, print)];
 
 it('turns a can to where its print fits, however far that is', () => {
-  const { better, unsure } = tryTurns({ motions: [STILL, turned(AXIS.way, 130), turned(AXIS.way, 130)], bunches: [0, 1, 2] }, cans(label), AXIS, 0.65);
+  const { better, unsure } = tryTurns({ motions: [STILL, turned(AXIS.way, 130), turned(AXIS.way, 130)], bunches: [0, 1, 2] }, cans(label), AXIS, 0.65, always())!;
   expect(unsure).toEqual([]);
   for (const motion of better!) expect(off(motion)).toBeLessThan(6);
 });
 
 it('also turns a can that is only a few degrees off', () => {
-  const { better } = tryTurns({ motions: [STILL, turned(AXIS.way, 9), turned(AXIS.way, 9)], bunches: [0, 1, 2] }, cans(label), AXIS, 0.65);
+  const { better } = tryTurns({ motions: [STILL, turned(AXIS.way, 9), turned(AXIS.way, 9)], bunches: [0, 1, 2] }, cans(label), AXIS, 0.65, always())!;
   for (const motion of better!) expect(off(motion)).toBeLessThan(4);
 });
 
 it('leaves a can alone that is right', () => {
-  expect(tryTurns({ motions: [STILL, STILL, STILL], bunches: [0, 1, 2] }, cans(label), AXIS, 0.65)).toEqual({ better: null, unsure: [] });
+  expect(tryTurns({ motions: [STILL, STILL, STILL], bunches: [0, 1, 2] }, cans(label), AXIS, 0.65, always())).toEqual({ better: null, unsure: [] });
 });
 
 it('is unsure of a can of which the same print returns', () => {
   const twice = (angle: number, height: number) => label(angle % 180, height);
-  expect(tryTurns({ motions: [STILL, STILL], bunches: [0, 1] }, [can(0, twice), can(90, twice)], AXIS, 0.65).unsure).toEqual([1]);
+  expect(tryTurns({ motions: [STILL, STILL], bunches: [0, 1] }, [can(0, twice), can(90, twice)], AXIS, 0.65, always())!.unsure).toEqual([1]);
 });
 
 it('calls something round when its outlines allow a turn that no corner or handle repeats after', () => {
@@ -150,4 +152,23 @@ it('half turns lay an object end for end, however it lies', () => {
     // Round one of its axes a side stays where it is, round the other two it goes to the opposite one.
     expect(turns.map((R) => Math.round(dot(turn(R, along), along))).sort()).toEqual([-1, -1, 1]);
   }
+});
+
+it('does not doubt the best way because of one that is behind and surely shows other colours', () => {
+  // A cube filmed from high up: the wrong way was 11 behind, and too close by that alone.
+  expect(isDoubt({ cost: 14.5, sure: 0.094 }, { cost: 25.9, sure: 0.373 })).toBe(false);
+  // A wire basket looks the same from its other side.
+  expect(isDoubt({ cost: -20.5, sure: 0.005 }, { cost: -19.9, sure: 0.001 })).toBe(true);
+  // The colours never speak against a way that fits better.
+  expect(isDoubt({ cost: 14.5, sure: 0.094 }, { cost: 14, sure: 0.373 })).toBe(true);
+  expect(isDoubt({ cost: 14.5, sure: 0.094 }, { cost: 40, sure: 0.1 })).toBe(false);
+});
+
+it('does not trust a print whose best turn makes the whole thing fit worse', () => {
+  // An apple filmed from high up: joined right, and then turned by 27 degrees, because hardly any print was compared there.
+  const given = { motions: [STILL, turned(AXIS.way, 130), turned(AXIS.way, 130)], bunches: [0, 1, 2] };
+  const fitsOnlyAsItIs = (motions: Motion[]) => (motions === given.motions ? -23.8 : 0);
+  expect(tryTurns(given, cans(label), AXIS, 0.65, fitsOnlyAsItIs)).toBeNull();
+  const fitsBetterTurned = (motions: Motion[]) => (motions === given.motions ? -15.4 : -18.6);
+  for (const motion of tryTurns(given, cans(label), AXIS, 0.65, fitsBetterTurned)!.better!) expect(off(motion)).toBeLessThan(6);
 });

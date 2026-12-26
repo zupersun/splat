@@ -11,7 +11,7 @@ Jasper chose the recommended option for all five on 2026-12-22, then changed D3 
 | # | Decision | Chosen |
 |---|---|---|
 | D1 | Rough version of the whole path first, or finish each chunk in turn | Rough path first, then optimize chunk by chunk |
-| D2 | What Save gives people (open again since 2026-12-25) | A short video for texting, plus the 3D file. It should be a package that people can download and send on |
+| D2 | What Save gives people (decided by Jasper, 2026-12-26) | A `.usdz` for Apple devices. Everyone can see their own splat on the website, and downloading is blocked on Android |
 | D3 | Where a scan becomes a splat (changed 2026-12-23) | On the user's phone, with no fallback. If it is too slow or crashes, lighten the work: fewer frames, smaller images, fewer splats, fewer iterations |
 | D4 | How the object is selected | Centre and tap, with the cutout made after scanning |
 | D5 | Where shared objects are kept (dropped 2026-12-25) | Nowhere. There are no share links |

@@ -4,6 +4,7 @@ import type { DepthMap } from './depth';
 import { distanceToOutline, ENOUGH_OTHERS, type Grid } from './grid';
 import { lidsOn } from './hollows';
 import { iron } from './iron';
+import { keepPieces } from './pieces';
 import type { Place } from './place';
 import type { View } from './shot';
 import { normalize, positionOf, type Vec3 } from './vec';
@@ -157,7 +158,7 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
     const even = smooth(ironed, side, box);
     for (let j = 0; j < even.length; j++) if (!strands[j]) distance[j] = even[j];
   }
-  keepLargest(distance, side);
+  keepPieces(distance, views, grid);
   return { grid, distance };
 }
 
@@ -586,31 +587,6 @@ function smooth(values: Float32Array, side: number, { low, high }: Box): Float32
     now = done;
   }
   return now;
-}
-
-/** Turns every piece but the largest into empty space. */
-function keepLargest(distance: Float32Array, side: number): void {
-  const piece = new Int32Array(distance.length);
-  let [best, most, pieces] = [0, 0, 0];
-  for (let start = 0; start < distance.length; start++) {
-    if (distance[start] >= 0 || piece[start]) continue;
-    const id = ++pieces;
-    const todo = [start];
-    piece[start] = id;
-    let count = 0;
-    while (todo.length) {
-      const i = todo.pop()!;
-      count++;
-      for (const step of [1, -1, side, -side, side * side, -side * side]) {
-        const j = i + step;
-        if (j < 0 || j >= distance.length || distance[j] >= 0 || piece[j]) continue;
-        piece[j] = id;
-        todo.push(j);
-      }
-    }
-    if (count > most) [best, most] = [id, count];
-  }
-  for (let i = 0; i < distance.length; i++) if (distance[i] < 0 && piece[i] !== best) distance[i] = 0.5;
 }
 
 /** One point for every small cube the surface passes through, `finer` of them along each side of a cube of the grid. */

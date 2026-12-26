@@ -10,13 +10,15 @@ These decide what is in scope. Changing one is Jasper's call.
 - **Everything from scan to finished splat runs on the user's phone.** There is no fallback: no laptop hand-off, no server, no home GPU. If the phone struggles, make the work lighter.
 - **A web page, not an app.** React, under the personal site (e.g. `/scan`).
 - **No accounts.** Stateless is fine: a fresh instance on every load is acceptable.
-- **No share links** (dropped by Jasper, 2026-12-25). The object is packaged as something to download and send on. It has to work flawlessly and stay simple. Which kinds of file is being decided.
+- **No share links** (dropped by Jasper, 2026-12-25). The object is packaged as something to download and send on. It has to work flawlessly and stay simple.
+- **The download is a USDZ, for Apple devices only** (Jasper, 2026-12-26). Everyone, on Android too, can scan and see their own splat on the website, but downloading is blocked on Android. How that looks is designed later.
 - **The camera is asked for once.** A second question looks suspicious to people (Jasper, 2026-12-25). iPhones ask again after every reload, so nothing may make the page reload or break once filming has begun.
 - **Backend and capture come first; frontend polish is later.** The open problem is how splatting and capture work, including how the system knows which object to scan.
 - **At most 10 seconds from the end of filming to the finished object, without losing quality** (set 2026-12-24, when it took 64). So work moves into the filming itself. Several different objects are used to judge quality, not only the cube.
 - **Capture should feel like Face ID enrollment.** The user opens the page, grants the camera, and the screen itself becomes a guided scan that asks only for what it has not captured yet. They move the phone continuously, as if filming. They never take individual photos, open the camera app, or import a video.
 - **The user decides what counts as an object.** It may be freestanding, or fixed in place like a poster on a wall. Capture adapts to the angles that can actually be reached, so a full circle is never required.
 - **People will not film well, and it has to work anyway** (set 2026-12-25). They may film only from above, go round once in ten seconds, blur, let the object slide out of the picture, or get a hand in the way. Never assume a careful scan. The seven real films of 2026-12-25 (earbud case, glass jar, chrome case, eyeglasses, tissue box, car key, chain) are the test for this.
+- **The splatting has to work for every object a person could bring** (set 2026-12-26). The objects Jasper shows are cases of error, not targets. Find the general cause and fix it on the broad scope, never with a solution for one object.
 - **Claims from papers and the web are leads, not facts.** Use one only after proving it here, or when its evidence is solid and named.
 - **Ship the whole thing end to end by 2026-12-29,** one week from 2026-12-22.
 
@@ -33,7 +35,7 @@ The user's own device does all the compute, in the browser, on WebGPU. There is 
 1. **Capture:** tap the object, see it lit with a border, correct that with more taps or accept it, then move the phone around it while the on-screen guide fills in, and turn the object to show its other sides. The page grabs sharp frames from the live camera by itself.
 2. **Reconstruct:** cut the object out of every picture (MediaPipe), find the cameras from the room (Splat.js), measure the object's surface, lay flat splats on it and paint them from the pictures. Nothing is optimised or "trained". Say "building the splat" to Jasper and to users.
 3. **View:** Spark (three.js) renders it.
-4. **Save or share:** the 3D file, or a short video of one turn.
+4. **Save or share:** the object as a `.usdz` for Apple devices, or a short video of one turn. Other devices only show it.
 
 The rebuilt pipeline (2026-12-24) works on the Mac, in Chrome and in Safari's engine. It finished on the iPhone at 13:36, with a shape Jasper called great, but only after 15 minutes. See the outline model below. If a phone struggles, use fewer or smaller pictures.
 
@@ -62,9 +64,12 @@ The rebuilt pipeline (2026-12-24) works on the Mac, in Chrome and in Safari's en
 - **Only one tab works at a time** (`src/oneTab.ts`). Whatever films, builds or deletes has to take the turn first.
 - **WebXR does not exist on iOS Safari.** Use the gyroscope for ring position. `DeviceOrientationEvent.requestPermission()` must be called from a tap.
 - **Flat things such as posters take their own path** (`src/shape/flat.ts`, `sheet.ts`), because a wall gives no depth to find cameras from.
-- **iPhones do not run JavaScript in an `.html` file opened from Messages or Files,** and nothing opens a `.spz`. A texted 3D file needs `/view`.
+- **iPhones do not run JavaScript in an `.html` file opened from Messages or Files,** and nothing opens a `.spz`. That is why the download is a `.usdz`.
+- **`src/usdz/readTiles.ts` reads the surface back out of our own `.spz`.** It knows it by how `src/shape/tiles.ts` writes it: a change there needs one here.
 - **Splat.js is not on npm.** It is installed from a GitHub tarball pinned to a commit. Its `index.js` can also load Mediabunny (MPL-2.0) for video files; we do not use that, and the build leaves it out.
 - **Nothing here can bill.** Use nothing on Cloudflare that needs a payment card.
+- **On a weak signal a download gets stuck, and a new try works** (`fetchPatiently` in `src/cutout/files.ts`). The page tries for three minutes, and goes on with the model where it stopped.
+- **The outline model travels packed** (`src/cutout/browser/pack.mjs`, `packed.ts`): 25.2 MB in two parts instead of 36.7, and the same file to the last bit once unpacked. The phone keeps it unpacked.
 - **Nobody films before all of the page is here** (`src/tools.ts`). It fetches every part and the outline model when it opens. Otherwise somebody without a connection films, and only then learns that the build screen never arrived (Jasper's iPhone, 2026-12-25). `public/_headers` lets the browser keep the parts, so that the connection may go away while filming. The phone server reads those rules only when it starts.
 - **Use only MIT, Apache or BSD code and weights.** Several well-known splat projects, including the original Inria 3DGS code, are non-commercial.
 - **Two halves of a white object may share almost no surface,** and the right way of joining them then ranks last and scores badly until it is lined up exactly. Raising the limit (`UNFIT`) is no cure. In doubt, the outlines decide between all ways that were found (`provenByOutlines` in `src/shape/makeObject.ts`, `docs/discoveries.md`, 31).
@@ -74,11 +79,11 @@ The rebuilt pipeline (2026-12-24) works on the Mac, in Chrome and in Safari's en
 
 Built: guided scan with a tap on the object, which can be filmed on after it has ended (`src/capture`), storage (`src/store`), outlines (`src/cutout`), shape and paint (`src/shape`), the steps around them (`src/build`), and the viewer (`src/viewer`, `/view`). Jasper's second real scan was unusable with the old, optimising build, so building was replaced. The same pictures now give a clean cube on the Mac. **On the iPhone the old cube pictures gave a good object (13:36), in the lighter version.** Timings per picture are in `phone.log`.
 
-Saving is built (`src/share`): the 3D file and a video. The code of the dropped share links is in commit `b452427`, in `share/`. The last object stays until a newer one is finished (`src/store/lastScans.ts`). On the iPhone the cube with 91 pictures took 68 s on 2026-12-25, with nothing done ahead, because the page had lost its connection.
+Saving is built (`src/share`): a USDZ, made on the phone from the finished splat (`src/usdz`), and a video. Only Apple devices get them. The code of the dropped share links is in commit `b452427`, in `share/`. The last object stays until a newer one is finished (`src/store/lastScans.ts`). On the iPhone the cube with 91 pictures took 68 s on 2026-12-25, with nothing done ahead, because the page had lost its connection.
 
 Keep page plus GPU memory under about 1 GB, and measure before raising anything. If a build dies, the page reloads itself and carries on with lighter settings, twice at most. Raise `BUILD_VERSION` (`src/build/version.ts`) when the build steps change; saved outlines are thrown away with it.
 
-Before launch: remove the "Send pictures to my Mac" button, settle where the outline models are served from (`cutout-files/`, too large for Cloudflare's free static hosting), and settle the page's addresses. Addresses such as `/`, `/scan` and `/view` assume it owns the whole site.
+Before launch: remove the "Send pictures to my Mac" button, publish `cutout-files/` with the site (only the programs and the `.packed` parts, never the `.task` files: free static hosting takes no file over 25 MiB), and settle the page's addresses. Addresses such as `/`, `/scan` and `/view` assume it owns the whole site.
 
 ## Commands
 

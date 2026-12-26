@@ -149,7 +149,9 @@ As soon as a picture's outline is there, a worker (`src/build/solveAhead.ts`, `s
 
 ## 5. Save and share
 
-**Save** (`src/share`): "Save or share" on the finished object and on `/view`. It offers the 3D file (`.spz`) and a video of one full turn: six seconds, 720 by 720, filmed from the viewer itself. Phones open the share sheet only straight from a tap, so the video is made first and then offered in a second button. Safari and Chrome make an mp4 that plays everywhere. A browser that can only make webm says that not every phone plays it, and one that can make neither says so.
+**Save** (`src/share`, `src/usdz`): "Save or share" on the finished object and on `/view`. On iPhones, iPads and Macs it offers the object as a `.usdz`, which opens there with a tap and can be put into the room with AR, and a video of one full turn: six seconds, 720 by 720, filmed from the viewer itself. Other devices get a message instead of both (Jasper, 2026-12-26); how that looks is designed later. Phones open the share sheet only straight from a tap, so both are made first and then offered in a button.
+
+**How the `.usdz` is made.** Quick Look shows painted surfaces, not splats. The finished splat holds the surface as tiles, so they are read back, joined to a closed mesh of about 25,000 faces, unfolded into one picture of 2048 by 2048, and painted. This starts when the sheet is opened, in a worker. It takes about a second on the Mac and gives about 2 MB. The time on an iPhone is not measured yet. How large the object really is does not follow from a scan, so the longest side is always 15 cm.
 
 **No links** (Jasper, 2026-12-25). Links that opened the object in a page of ours for a week were built and tested on the Mac, and then dropped, never online. They are in commit `b452427`, in `share/`. What to give people instead is open, see section 7.
 
@@ -159,13 +161,13 @@ All compute between the scan and the finished splat happens on the user's phone 
 
 ## 7. Open decisions
 
-- [ ] What kind of file a finished object is packaged as, so that whoever gets it can open and turn it with a tap. A `.usdz` with a painted surface, a video, or both?
+- [x] What kind of file a finished object is packaged as: a `.usdz` with a painted surface, for Apple devices only. Android phones scan and show the splat on the website, and downloading is blocked there (Jasper, 2026-12-26). Being built.
 - [ ] What does "good enough" quality from an iPhone 17 look like?
 
 From Jasper, 2026-12-22: the site is on Cloudflare today and may move to Vercel or elsewhere.
 
 - [ ] MediaPipe contains a maths library (Eigen) under MPL-2.0, which the "only MIT, Apache or BSD" rule does not allow. Accept it with its notice, or drop MediaPipe?
-- [ ] Where the outline models are served from. One file is 35 MB, over the 25 MB that Cloudflare's free static hosting allows per file.
+- [ ] Where the outline models are served from. Recommended: the site itself, for free. Packed and in two parts of about 13 MB (since 2026-12-26), every file is under the 25 MiB that Cloudflare's free static hosting allows. An outside service that outlines pictures was looked at and is not recommended: it costs money per scan, needs a server to hide its key, and receives people's pictures.
 
 ## 8. Build order
 

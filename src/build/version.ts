@@ -3,7 +3,7 @@ import type { BuildProgress } from '../store/scanStore';
 import type { BuiltSplat } from './buildScan';
 
 /** Change this when the steps change, so that scans saved by an older version are built again from their pictures. */
-export const BUILD_VERSION = 35;
+export const BUILD_VERSION = 37;
 
 /** Under which outlines are saved, so that those of an earlier tap or version are not taken for new ones. */
 export const outlinesOf = ({ picture, at }: Tap) => `${BUILD_VERSION}/${picture}/${at ?? ''}`;

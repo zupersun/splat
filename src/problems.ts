@@ -10,4 +10,9 @@ export class ScanProblem extends Error {
 }
 
 /** A file of ours did not arrive. */
-export class DownloadProblem extends Error {}
+export class DownloadProblem extends Error {
+  /** `lasting` when another try cannot help, because the file is not there. */
+  constructor(message: string, readonly lasting = false) {
+    super(message);
+  }
+}

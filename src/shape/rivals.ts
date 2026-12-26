@@ -19,6 +19,13 @@ const costOf = ({ shape, clash, alike }: Verdict) => shape * 1000 + clash * CLAS
  * its wrong side was 10 ahead.
  */
 const AHEAD = 13;
+/**
+ * A way that is behind is no doubt either when this much more of it surely
+ * shows another colour. On a cube filmed from high up, the wrong way was only 11
+ * behind, but 37% of it clashed against 9%. A basket's clashed no more than the
+ * right one. This never chooses a way: shine alone would turn a pale box round.
+ */
+const SURELY_WORSE = 0.15;
 /** Share of the points that may have a pattern on something plain. */
 const PLAIN = 0.05;
 /** The best turn of a round thing must be ahead by this part of what an average turn is behind. The right one was by 0.14 and more. */
@@ -85,8 +92,15 @@ function axisOf({ R, t }: Motion, near: Vec3): Axis {
   return { way, through: add(near, scale(add(across, scale(cross(way, across), 1 / Math.tan(half))), 0.5)) };
 }
 
-/** Turns every bunch around the axis, and compares only what is printed on it. */
-export function tryTurns({ motions, bunches }: Pick<Given, 'motions' | 'bunches'>, skins: Skin[], axis: Axis, reach: number): Choice {
+/**
+ * Turns every bunch around the axis, and compares only what is printed on it.
+ * Null when the best turn makes the whole thing fit worse, as `misfit` tells.
+ * The print then says nothing: a turn after which the two hardly show the same
+ * places has little against it. An apple filmed from high up went 27 degrees
+ * wrong that way, and its misfit from -24 to 0. Turns that were right lowered
+ * it for each of four cans.
+ */
+export function tryTurns({ motions, bunches }: Pick<Given, 'motions' | 'bunches'>, skins: Skin[], axis: Axis, reach: number, misfit: (motions: Motion[]) => number): Choice | null {
   const list = [...new Set(bunches)];
   if (list.length < 2) return { better: null, unsure: [] };
   const labels = skins.map((skin, i) => unroll(skin, motions[i], axis, reach));
@@ -134,7 +148,8 @@ export function tryTurns({ motions, bunches }: Pick<Given, 'motions' | 'bunches'
     if (best.match - match < CLEARLY * (best.match - average)) turns.forEach((n, p) => { if (!isSame(n, best.turns[p])) unsure.add(list[p]); });
   }
   if (unsure.size || best.turns.every((n) => Math.min(n, TURNS - n) < WORTH_IT)) return { better: null, unsure: [...unsure] };
-  return { better: motions.map((motion, i) => chain(turnedAbout(axis, (best.turns[list.indexOf(bunches[i])] * 360) / TURNS), motion)), unsure: [] };
+  const better = motions.map((motion, i) => chain(turnedAbout(axis, (best.turns[list.indexOf(bunches[i])] * 360) / TURNS), motion));
+  return misfit(better) < misfit(motions) ? { better, unsure: [] } : null;
 }
 
 /** Lays every bunch on any other side of a box. */
@@ -146,7 +161,7 @@ export function trySides({ motions, bunches, middle }: Given, sides: Side[], pos
   const unsure = new Set<number>();
   for (const bunch of list.slice(1)) {
     const own = bunches.indexOf(bunch);
-    const cost = (all: Motion[]) => list.reduce((sum, other) => (other === bunch ? sum : sum + costBetween(sides, all, bunches, other, bunch, STILL)), 0);
+    const cost = (all: Motion[]) => against(sides, all, bunches, bunch);
     const faces = facesOf(sides[own], motions[own].R);
     const before = cost(now);
     // Something without faces, such as a basket, may still look the same from its other side.
@@ -154,10 +169,10 @@ export function trySides({ motions, bunches, middle }: Given, sides: Side[], pos
     const others = spins.map((R) => {
       const spin = about(middle.centre, R);
       const moved = now.map((motion, i) => (bunches[i] === bunch ? chain(spin, motion) : motion));
-      return { moved, cost: cost(moved) };
-    }).filter((other) => other.cost < before + AHEAD).sort((a, b) => a.cost - b.cost);
+      return { moved, ...cost(moved) };
+    }).filter((other) => isDoubt(before, other)).sort((a, b) => a.cost - b.cost);
     const rival = others.find(({ moved }) => possible(moved));
-    if (rival && rival.cost < before - AHEAD) now = rival.moved;
+    if (rival && rival.cost < before.cost - AHEAD) now = rival.moved;
     else if (rival && !plain) unsure.add(bunch);
   }
   return now !== motions ? { better: now, unsure: [] } : { better: null, unsure: [...unsure] };
@@ -177,14 +192,29 @@ function isPlain({ count, pattern }: Side): boolean {
   return some < PLAIN * count;
 }
 
-/** What it costs to have bunch q as `spin` turns it, and bunch p as it is. */
-function costBetween(sides: Side[], motions: Motion[], bunches: number[], p: number, q: number, spin: Motion): number {
-  let sum = 0;
+/** What one way costs, and the share of what two positions both show that surely has other colours. */
+interface Against {
+  cost: number;
+  sure: number;
+}
+
+/** Whether a way fits too well next to the one there is now to be left aside. */
+export const isDoubt = (now: Against, other: Against): boolean => other.cost < now.cost || (other.cost < now.cost + AHEAD && other.sure < now.sure + SURELY_WORSE);
+
+/** How one bunch goes together with all others. */
+function against(sides: Side[], motions: Motion[], bunches: number[], bunch: number): Against {
+  let [cost, sure, shown] = [0, 0, 0];
   sides.forEach((a, i) => {
-    if (bunches[i] !== p) return;
-    sides.forEach((b, k) => { if (bunches[k] === q) sum += costOf(judge(a, b, chain(undo(motions[i]), chain(spin, motions[k])))); });
+    if (bunches[i] === bunch) return;
+    sides.forEach((b, k) => {
+      if (bunches[k] !== bunch) return;
+      const verdict = judge(a, b, chain(undo(motions[i]), motions[k]));
+      cost += costOf(verdict);
+      sure += verdict.surelyClash * verdict.shown;
+      shown += verdict.shown;
+    });
   });
-  return sum;
+  return { cost, sure: shown ? sure / shown : 0 };
 }
 
 /** What is left of a label is where it differs from what is beside it, so that neither the colour of a ring nor the light in the room counts. */

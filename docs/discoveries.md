@@ -160,7 +160,7 @@ That last step misled us. The surface comes from the same outlines, so both drif
 2. *Line up by outlines alone.* A plane through two cameras that just touches the object must touch its outline in both pictures. This is called epipolar tangency. It needs no surface and no print, so mistakes in the surface cannot spread ([`touching.ts`](../src/shape/touching.ts)).
 3. *Settle close calls late.* If two clearly different ways score within 5 points, both are lined up exactly before one is chosen.
 4. *Look for contradictions.* If a part's outlines disagree with most of the others, it is thrown out ([`check.ts`](../src/shape/check.ts)). If the best way contradicts itself, the other candidates are lined up too, and the one that then fits best is taken. What still contradicts the rest is thrown out.
-5. *Look for rivals.* A box is laid on each of its other sides, and a round thing is tried at every turn ([`rivals.ts`](../src/shape/rivals.ts)). A clearly better way is taken. If two are about equal, the part is left out, unless the object is plain and looks the same either way.
+5. *Look for rivals.* A box is laid on each of its other sides, and a round thing is tried at every turn ([`rivals.ts`](../src/shape/rivals.ts)). A clearly better way is taken. If two are about equal, the part is left out, unless the object is plain and looks the same either way. A way that is only a little behind is no rival if at least 15 percentage points more of it surely shows other colours: a cube filmed from high up lost a half that was joined right, in 4 of 4 builds, and keeps it now.
 6. *Touch up by paint, if the outlines are ragged.* The painted shape of each part is laid over the pictures of the others and moved until it fits ([`byPaint.ts`](../src/shape/byPaint.ts)). It is skipped when the outlines are clean, and undone when the paint does not clearly fit better afterwards.
 
 The rule behind it: a side that is missing is better than a wrong object.
@@ -210,6 +210,15 @@ Then the label is unrolled into 120 columns and 32 rows. Only what differs from 
 **Evidence.** All computer-made. In the scan that failed, the label had been 56 to 155 degrees off, and is now within 1 degree. 17 other test scans did not change [R11].
 
 Another test can, with the model's own outlines, was built eight times with other random numbers. While step 1 still asked, 3 of 8 came out 22 to 144 degrees wrong, without a warning. Those three had gaps of 23 to 26 thousandths of the object's reach after the first turn, and 20 are allowed. The other five had 8 to 17. Now all eight are within 2.4 degrees. A teapot gave the same eight results with and without the change, and left a side out in 3 of them, with a warning. A mug, a carton and another can had every side within 0.6 degrees in all eight.
+
+**A print alone is not proof (2026-12-26).** Where two parts hardly show the same places, a turn has little against it, because nothing is compared with nothing. A computer-made apple, filmed from high up, had been joined 0.6 degrees from the truth. This step then turned it 27 degrees wrong, and half of the pictures were left out. The misfit of the whole object tells the two cases apart (lower is better):
+
+| Turn found by the print | Whole object before | after |
+|---|---|---|
+| Four cans, turn right | -13.4 to -15.4 | -15.0 to -19.6 |
+| Apple, turn wrong | -23.8 | 0.0 |
+
+So a turn counts only when the whole object fits better with it. That needs no new limit. The apple is whole in 3 of 3 builds. Refusing turns whose print matches badly would have been wrong: one can matched as badly as the apple and was put right by it.
 
 **Limits.** Two scans were cured. No real can or bottle has been tried. Print that exists only in short pieces can still fit in two ways, and then part of the object is left out [D].
 
@@ -972,3 +981,45 @@ Each of them passed the check of its outline. Together they contradicted each ot
 **Limits.** One real scan has shown the damage and the cure so far. It needs a room in which the cameras were found.
 
 **How new.** *Known principle.* Moving several cameras as one rigid group is common in photogrammetry. Reading the error of single placements off the room, without knowing the truth, is what made us see it.
+
+---
+
+## 33. A crumb fills nothing that was open
+
+**The problem.** The measured surface comes with crumbs, so only its largest piece was kept. What someone taps may be several things, though. Of four boots one was left, and of a tea set the teapot. A real juice box lost its straw, which had come loose from it in the build. Nothing said so.
+
+**What we do instead** ([`pieces.ts`](../src/shape/pieces.ts)). Size does not tell a piece from a crumb, but the outlines do. Pieces are looked at from the largest down. One stays when it fills at least 1% of the outline that nothing before it fills, in at least half of the pictures. In the others it may be hidden.
+
+**Evidence.** Shape match (IoU) before and after, all computer-made: boots 0.27 and 0.95, a tea set 0.24 and 0.85, a camera on a strap 0.73 and 0.80. Twenty other test scans did not change. Of eight real scans seven are the same to the last byte, and the eighth is the juice box with its straw.
+
+**Limits.** Pieces that are moved against each other between two resting positions cannot be joined. Whether the outline model follows several things at once was not part of these tests, which used exact outlines, except for the real scans.
+
+**How new.** *Known principle.* Explaining silhouettes is the idea behind shape from outlines. Using it to choose among pieces is a small step from there.
+
+---
+
+## 34. Sorting a model's bytes before compressing it
+
+**The problem.** The outline model is 36.7 MB. It has to reach a phone on a weak signal, and free static hosting takes no file over 25 MiB.
+
+**What we do instead** ([`pack.mjs`](../src/cutout/browser/pack.mjs), [`packed.ts`](../src/cutout/packed.ts)). The model's numbers are 16 bits long. Their first halves are much alike, and their second halves are close to noise. So within every megabyte we put all first halves together, then all second ones, and only then use gzip. The phone undoes it a block at a time with what the browser has built in.
+
+**Evidence.** 36.7 MB as it is, 27.4 with gzip alone, 25.2 sorted first. Unpacked it has the same checksum as the original, and unpacking takes 0.2 s on a Mac (not measured on a phone). In two equal parts it fits free hosting with room to spare. The other model, for browsers that cannot run the first, gains almost nothing: 30.5, 26.8 and 26.7 MB.
+
+**Limits.** This changes no number in the model, so it also makes nothing faster once the model is open.
+
+**How new.** *Known.* Byte shuffling is common for scientific data. We only use it for a model on its way to a web page.
+
+---
+
+## 35. From a splat to a file that opens with a tap
+
+**The problem.** Nothing on a phone opens a splat file. iPhones do open `.usdz`, but Quick Look draws textured surfaces, not splats. Turning splats into a clean surface is usually hard, because optimised splats float around it.
+
+**What we do instead** ([`src/usdz`](../src/usdz)). Our splats are not optimised but laid on a measured surface like roof tiles, so every one says where the surface is, which way it faces and what colour it has. The page reads them back out of the finished file. In a coarse grid, each corner asks the tiles around it whether it lies in front of them or behind, and the mesh runs where that changes. It is then unfolded into patches that each face one of six ways, and painted from the tiles. The colours glow by themselves, because they already hold the light of the room and must not be lit twice.
+
+**Evidence.** Eight real scans were converted and looked at from three to five sides: they look like their splats, and Apple's `usdchecker --arkit` passes all eight. The files are 1.9 to 2.9 MB, against about 3 MB for the splats. In Safari's engine on a Mac it takes 0.9 seconds.
+
+**Limits.** Colours do not change with the angle, which ours do not either. A scan full of loose pieces (a glass jar) keeps a few edges where more than two faces meet. How the colours look in Quick Look on an iPhone is not checked yet.
+
+**How new.** *Known parts.* Surface nets and texture baking are standard. That a splat file can be turned back into its surface this directly follows from how ours are made.

@@ -26,7 +26,7 @@ export async function openTracker(pictures: Pictures, { files, delegate, onLoadi
   if (delegate === 'GPU' && !graphics) throw new Error('No usable graphics chip');
   const orFailure = <T>(work: Promise<T>) => (graphics ? Promise.race([work, graphics.failure]) : work);
   try {
-    const model = await openModel(files + TRACKER_FILES.model, onLoading);
+    const model = await openModel(files, TRACKER_FILES, onLoading);
     const tracker = await orFailure(
       Tracker.createFromOptions(
         { wasmLoaderPath: files + TRACKER_FILES.loader, wasmBinaryPath: files + TRACKER_FILES.program },

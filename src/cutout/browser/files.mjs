@@ -1,8 +1,9 @@
 // Fills cutout-files/ in the project folder, which git ignores, so the outline
 // models can be used while developing. node src/cutout/browser/files.mjs <folder that holds the two .task files>
-import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pack } from './pack.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const out = path.join(root, 'cutout-files');
@@ -15,7 +16,7 @@ for (const file of wanted) await copyFile(path.join(programs, file), path.join(o
 const given = process.argv[2] ? await readdir(process.argv[2], { recursive: true }) : [];
 for (const model of models) {
   const from = given.find((file) => path.basename(file) === model);
-  if (from) await copyFile(path.join(process.argv[2], from), path.join(out, model));
+  if (from) for (const [n, part] of pack(await readFile(path.join(process.argv[2], from)), 2).entries()) await writeFile(path.join(out, `${model}.packed${n + 1}`), part);
   else console.warn(`Not found: ${model}`);
 }
 console.log((await readdir(out)).join('\n'));
