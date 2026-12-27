@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { shotSize, windowAround, type Outline } from './shot';
+import { shotSize, touchesEdge, windowAround, type Outline } from './shot';
 
 const [width, height] = [270, 480];
 /** Boxes of left, top, right, bottom. */
@@ -28,4 +28,9 @@ it('does not blow up small objects, and stays small enough to hold many', () => 
   const small = outline([100, 200, 130, 260], [110, 180, 113, 200]);
   expect(shotSize(small, windowAround(small, 1080)!).size).toBe(Math.round(windowAround(small, 1080)!.size));
   expect(shotSize(outline(carton, [100, 5, 108, 200]), windowAround(outline(carton, [100, 5, 108, 200]), 1080)!).size).toBeLessThanOrEqual(672);
+});
+
+it('knows when the picture cuts the object off', () => {
+  expect(touchesEdge(outline(carton))).toBe(false);
+  for (const box of [[0, 200, 90, 380], [80, 0, 170, 90], [200, 200, 270, 380], [80, 400, 170, 480]]) expect(touchesEdge(outline(box))).toBe(true);
 });

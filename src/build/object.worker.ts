@@ -23,6 +23,7 @@ export type Note =
   | { kind: 'picture'; index: number; given: Given }
   | { kind: 'sightings'; index: number; sightings: Sightings }
   | { kind: 'turned' }
+  | { kind: 'over' }
   | ({ kind: 'perhaps all' } & Pick<SolveInput, 'hands' | 'turns' | 'pauses'>);
 
 export interface Built {
@@ -70,6 +71,7 @@ scope.onmessage = async ({ data: job }) => {
     work.isTurned = true;
     return;
   }
+  if (job.kind === 'over') return work.hurry();
   if (job.kind === 'perhaps all') return rehearsal.begin(job.hands, job.turns, job.pauses);
   if (job.kind === 'picture' || job.kind === 'sightings') {
     rehearsal.drop();

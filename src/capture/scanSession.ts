@@ -588,6 +588,8 @@ export class ScanSession {
   private async end(reason: EndReason): Promise<void> {
     if (this.ended) return;
     this.ended = true;
+    this.live?.options.solving?.over();
+    phoneLog('filming ended:', reason, this.frameCount, `${((this.clock() - this.keptAt) / 1000).toFixed(1)} s after the last picture, the guide ${this.ahead.behind} behind`);
     document.removeEventListener('visibilitychange', this.checkCamera);
     this.stopWatching();
     const { scanId, of } = this;

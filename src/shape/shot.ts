@@ -66,6 +66,14 @@ const UNKNOWN = 128;
 /** Extra pixels to sample from when straightening. */
 const LENS_MARGIN = 0.08;
 
+/** Whether the picture's edge seems to cut the object off. */
+export function touchesEdge({ mask, width, height }: Outline): boolean {
+  const shown = (x: number, y: number) => mask[y * width + x] >= UNKNOWN;
+  for (let x = 0; x < width; x++) if (shown(x, 0) || shown(x, height - 1)) return true;
+  for (let y = 0; y < height; y++) if (shown(0, y) || shown(width - 1, y)) return true;
+  return false;
+}
+
 /** The square around the object, in picture pixels, or null without an object. */
 export function windowAround({ mask, width, height }: Outline, pictureWidth: number): (CropWindow & { box: Shot['box'] }) | null {
   let [left, top, right, bottom] = [width, height, -1, -1];
@@ -110,8 +118,8 @@ export type CutShot = Omit<Shot, 'picture' | 'features' | 'rays'>;
 export interface CutOut {
   focal: number;
   lens: Lens;
-  /** By number of the picture. Null without an object in it. */
-  shots: (CutShot | null)[];
+  /** By number of the picture. Null without an object in it, undefined when it was not cut out yet. */
+  shots: (CutShot | null | undefined)[];
 }
 
 /** What can be handed over to another worker without copying it. */

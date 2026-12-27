@@ -48,3 +48,13 @@ it('replaces a helper that stays silent, and tells the new one what the old one 
   helpers.end();
   expect(made.every(({ ended }) => ended)).toBe(true);
 });
+
+it('goes on for as long as there is something to do', async () => {
+  const left = [...pieces];
+  const heard: unknown[] = [];
+  await new Helpers(2).each(() => {
+    const piece = left.shift();
+    return piece && [piece, (outcome) => heard.push(outcome)];
+  });
+  expect(heard).toEqual(pieces);
+});

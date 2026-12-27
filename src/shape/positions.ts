@@ -112,7 +112,8 @@ export function comparePictures(pictures: (Pick<Sight, 'object' | 'room'> | null
 }
 
 /** Groups of pictures that show the object lying in one way, in filming order. Pictures in between, with the object moving, are left out. */
-export const findPositions = (sights: Sight[], lens: Seen, compared?: Compared): number[][] => stillGroups(sights, lens, compared).filter((group) => group.length >= SMALLEST);
+export const findPositions = (sights: Sight[], lens: Seen, compared?: Compared): number[][] => largeOnes(stillGroups(sights, lens, compared));
+export const largeOnes = (groups: number[][]) => groups.filter((group) => group.length >= SMALLEST);
 
 /** Pictures with a hand on the object. */
 export function handsOn(hands: boolean[]): boolean[] {

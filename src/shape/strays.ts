@@ -132,6 +132,8 @@ export interface Stray {
   view: View;
   /** Where the room says the camera was, if it does. */
   room?: Motion;
+  /** Pictures with another number show the object turned. Undefined when nobody knows. */
+  lay?: number;
   /** How it was laid when less was known of the object. Then it is only seen whether that still holds. */
   laid?: Laid | null;
 }
@@ -207,7 +209,13 @@ export function layAll(known: Known, strays: Stray[]): (Laid | null)[] {
       return now && now.misfit < laid.misfit + WORSE_NOW ? { ...now, lead: laid.lead } : null;
     });
   }
-  const asOne = layAsOne(compared, strays);
+  let asOne = layAsOne(compared, strays);
+  // One that was turned in the middle fits nowhere as a whole.
+  const parts = partsOf(strays);
+  if (parts.length > 1 && !asOne?.some(Boolean)) {
+    const each = parts.map((part) => layAsOne(compared, part) ?? part.map(() => null));
+    if (each.flat().some(Boolean)) asOne = each.flat();
+  }
   if (asOne) found = asOne;
   strays.forEach(({ view }, i) => {
     found[i] ??= near(i, i - 1);
@@ -450,6 +458,33 @@ export function moments<S extends { picture: number }>(strays: S[]): S[][] {
     const last = out.at(-1);
     if (last && stray.picture - last.at(-1)!.picture <= 1) last.push(stray);
     else out.push([stray]);
+  }
+  return out;
+}
+
+/**
+ * Share of the surface that has to be filmed before parts of a moment are laid. What nobody has filmed may have any
+ * colour, so with much of that a wrong way fits as well, and seems just as sure. In 49 cases from computer-made scans,
+ * 105 parts were then right and 4 wrong; with less than this, 21 and 48. How far around the cameras went is no
+ * measure: it was 87 and 98 degrees for real cubes that were filmed all round, but from above.
+ */
+const MOSTLY = 0.65;
+
+/** Whether most of the object was filmed. */
+export function mostlyFilmed({ filmed }: Pick<Paint, 'filmed'>): boolean {
+  let count = 0;
+  for (const one of filmed) if (one) count++;
+  return count > 0 && count >= filmed.length * MOSTLY;
+}
+
+/** Parts of a moment between which the object was seen to move. A picture that nobody knows this of goes with those before it. */
+export function partsOf<S extends { lay?: number }>(moment: S[]): S[][] {
+  const out: S[][] = [];
+  let lay: number | undefined;
+  for (const stray of moment) {
+    if (!out.length || (lay !== undefined && stray.lay !== undefined && lay !== stray.lay)) out.push([stray]);
+    else out.at(-1)!.push(stray);
+    lay = stray.lay ?? lay;
   }
   return out;
 }

@@ -11,6 +11,9 @@ let read: number[] = [];
 let compared: string[] = [];
 let broken = false;
 let silent = false;
+/** The picture that takes until `letGo`. */
+let slow: number | undefined;
+let letGo = () => {};
 let looked: string[] = [];
 
 /** What stands for the looks of a picture's features is its number, so that mixed up pictures show. */
@@ -24,6 +27,10 @@ vi.mock('./cameras', () => ({
   startReader: () => ({ terminate() { ended++; } }),
   ask: async (_: Worker, { picture }: { picture: Blob }) => {
     if (silent) return new Promise(() => {});
+    if (numberOf(picture) === slow) {
+      slow = undefined;
+      await new Promise<void>((resolve) => { letGo = resolve; });
+    }
     read.push(numberOf(picture));
     return { features: featuresOf(numberOf(picture)), took: '' };
   },
@@ -80,7 +87,7 @@ async function solve(ahead: number[], outlines = pictures.map(() => outline())) 
 }
 
 beforeEach(() => {
-  [read, compared, looked, broken, silent] = [[], [], [], false, false];
+  [read, compared, looked, broken, silent, slow] = [[], [], [], false, false, undefined];
 });
 
 it('gives the same whether it began while filming or not', async () => {
@@ -101,7 +108,7 @@ it('does nothing twice', async () => {
 it('forgets what it found when the object turns out to be another one', async () => {
   await solve([0, 1, 2], pictures.map(() => outline(200)));
   expect(read.slice(0, 3).sort()).toEqual([0, 1, 2]);
-  expect(read.slice(3)).toEqual([0, 1, 2, 3, 4]);
+  expect(read.slice(3).sort()).toEqual([0, 1, 2, 3, 4]);
 });
 
 it('leaves it to the end when the graphics chip fails', async () => {
@@ -189,6 +196,57 @@ it('reads on while the first pictures are looked at, the newest first, and gives
   expect(read).toHaveLength(COUNT);
   expect(features.map((one) => !!one)).toEqual([true, false, true, true, true]);
   work.end();
+});
+
+it('reads what is missing side by side as soon as filming is over, half of a long scan first, and nothing twice', async () => {
+  const many = Array.from({ length: 49 }, (_, index) => ({ index }) as unknown as Blob);
+  const work = new PictureWork(() => {});
+  many.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(read).toEqual([]); // The guide saw none of them yet.
+  work.hurry();
+  await vi.waitFor(() => expect(read).toHaveLength(25));
+  expect(read.every((i) => i % 2 === 0)).toBe(true);
+  const input = { pictures: many, sightings: [], outlines: many.map(() => outline()), solvePixels: 960 };
+  const { features } = await work.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0 || i === 7);
+  expect(read).toHaveLength(26);
+  expect(features.flatMap((one, i) => (one && i % 2 ? [i] : []))).toEqual([7]);
+  work.end();
+});
+
+it('does not wait for the picture it is busy with before it reads the others', async () => {
+  const work = new PictureWork(() => {});
+  work.add(0, { picture: pictures[0], outline: outline(), solvePixels: 960 });
+  slow = 0;
+  work.saw(0, {} as never);
+  const finished = work.finish({ pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 }, quit, () => {}, () => {});
+  await vi.waitFor(() => expect([...read].sort()).toEqual([1, 2, 3, 4]));
+  letGo();
+  const { features } = await finished;
+  expect(read).toHaveLength(COUNT);
+  expect(read.at(-1)).toBe(0);
+  expect(features.every(Boolean)).toBe(true);
+});
+
+it('is about something else when the outline of a picture it never read was corrected', async () => {
+  const work = new PictureWork(() => {});
+  const input = { pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 };
+  pictures.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+  await work.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0);
+  expect(work.isAbout(input)).toBe(true);
+  expect(work.isAbout({ ...input, outlines: input.outlines.map((one, i) => (i === 3 ? outline(200) : one)) })).toBe(false);
+});
+
+it('uses nothing that it hurried to read about another object', async () => {
+  const work = new PictureWork(() => {});
+  pictures.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+  slow = 0;
+  work.hurry();
+  const finished = work.finish({ pictures, sightings: [], outlines: pictures.map(() => outline(200)), solvePixels: 960 }, quit, () => {}, () => {});
+  await vi.waitFor(() => expect(slow).toBeUndefined());
+  letGo();
+  await finished;
+  expect(read.filter((i) => i === 0)).toHaveLength(2);
 });
 
 it('does not read on when nobody turned the object, and stops when the rest is asked for', async () => {
@@ -287,7 +345,7 @@ it('knows them as well when the page was loaded anew and nothing was done while 
   expect(await work.before(inputOf(COUNT))).toMatchObject({ pictures: 3 });
   const { pairs } = await work.finish(inputOf(COUNT), quit, () => {}, () => {});
   expect(await pairs.match(all)).toEqual(all);
-  expect(read).toEqual([3, 4]);
+  expect([...read].sort()).toEqual([3, 4]);
 });
 
 it('begins anew with another object, and when a picture was read again since', async () => {
@@ -304,13 +362,13 @@ it('begins anew with another object, and when a picture was read again since', a
   const first = readings.get(0)!;
   readings.set(0, { ...first, id: 5 });
   await start();
-  expect(read).toEqual([3, 4]);
+  expect([...read].sort()).toEqual([3, 4]);
   // Between 1 and 2 nothing has changed.
   expect(compared).not.toContain('1-2');
   read = [];
   compared = [];
   await start(outline(200));
-  expect(read).toEqual([0, 1, 2, 3, 4]);
+  expect([...read].sort()).toEqual([0, 1, 2, 3, 4]);
 });
 
 it('does everything itself when storage fails', async () => {

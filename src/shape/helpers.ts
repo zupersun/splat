@@ -30,17 +30,26 @@ export class Helpers implements Crew {
   all: Crew['all'] = async (pieces: Piece[]) => {
     const outcomes: unknown[] = [];
     let next = 0;
+    await this.each(() => {
+      if (next >= pieces.length) return undefined;
+      const i = next++;
+      return [pieces[i], (outcome) => { outcomes[i] = outcome; }];
+    });
+    return outcomes as never;
+  };
+
+  /** The same for work that is only decided on when somebody is free for it. `next` gives a piece and what to do with its outcome, or nothing when all is done. */
+  async each(next: () => [Piece, (outcome: unknown) => void] | undefined): Promise<void> {
     await Promise.all(
       this.workers.map(async (_, n) => {
-        while (next < pieces.length) {
-          const i = next++;
-          const renew = () => (this.workers[n] = this.start());
-          outcomes[i] = (await askOrReplace(this.workers[n], renew, (worker) => ask(worker, pieces[i]))).answer;
+        const renew = () => (this.workers[n] = this.start());
+        for (let job = next(); job; job = next()) {
+          const [piece, use] = job;
+          use((await askOrReplace(this.workers[n], renew, (worker) => ask(worker, piece))).answer);
         }
       }),
     );
-    return outcomes as never;
-  };
+  }
 
   end(): void {
     for (const worker of this.workers) worker.terminate();

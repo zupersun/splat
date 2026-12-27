@@ -55,6 +55,11 @@ export class SolveAhead {
     this.tell({ kind: 'perhaps all', hands: handsNear(Array.from(this.around, (one) => one ?? null)), turns, pauses });
   }
 
+  /** Filming is over. What is still to be read is read while the page changes over to the build. */
+  over(): void {
+    this.tell({ kind: 'over' });
+  }
+
   private tell(note: Note): void {
     this.worker?.postMessage(note);
   }

@@ -3,7 +3,7 @@ import { carve } from './grid';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
-import { evenTurns, gist, isSure, layAll, layer, moments, newlyShown, type Known } from './strays';
+import { evenTurns, gist, isSure, layAll, layer, moments, newlyShown, mostlyFilmed, partsOf, type Known } from './strays';
 import { joinDepths, pointsOn } from './surface';
 import { lookAt, ring, shoot, trueDepths } from './testBox';
 import { chain, degreesApart, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
@@ -135,3 +135,15 @@ it('shares out the pictures by moment, and tells workers no more than they need'
   const pose = from([1.6, -2, 1.7]);
   expect(degreesApart(layer(less)(picture(pose))!.pose.R, pose.R)).toBeLessThan(3);
 }, 60_000);
+
+it('tells apart what was turned from one picture to the next, but not for want of knowing', () => {
+  const lay = [1, 1, 2, 2, undefined, 2, undefined, 3, undefined];
+  expect(partsOf(lay.map((lay, picture) => ({ picture, lay }))).map((some) => some.map(({ picture }) => picture))).toEqual([[0, 1], [2, 3, 4, 5, 6], [7, 8]]);
+});
+
+it('knows whether most of the object was filmed', () => {
+  const filmed = (share: number) => ({ filmed: Uint8Array.from({ length: 100 }, (_, i) => (i < share * 100 ? 1 : 0)) });
+  expect(mostlyFilmed(filmed(0.6))).toBe(false);
+  expect(mostlyFilmed(filmed(0.8))).toBe(true);
+  expect(mostlyFilmed({ filmed: new Uint8Array(0) })).toBe(false);
+});

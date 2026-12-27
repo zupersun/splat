@@ -14,12 +14,13 @@ import { mendCameras } from './mend';
 import { newFit, withNew } from './more';
 import { PictureWork, type Work, type WorkInput } from './pictureWork';
 import { sortWithout } from './looseParts';
-import { findPositions, handsOn, straightRays, type Sight } from './positions';
+import { handsOn, largeOnes, stillGroups, straightRays, type Sight } from './positions';
 import { turnedAsFelt } from './sensor';
 import { paintSheet, viewSheet, type SheetView } from './sheet';
-import type { CutOut, Outline, Shot } from './shot';
+import { touchesEdge, type CutOut, type CutShot, type Outline, type Shot } from './shot';
 import type { Placed } from './tiles';
 import { sortByPrint, type Turned } from './turned';
+import { moments, partsOf } from './strays';
 import { STILL, type Motion, type Vec3 } from './vec';
 
 /** Everything known about a scan before any shape is made. Plain data, so it can be stored. */
@@ -32,7 +33,9 @@ export interface SolvedObject extends SolvedScan {
   /** For each position, how the object was turned, as far as its print tells. */
   turned?: Turned[];
   /** Pictures of the object that are in no position, because it lay like that for too short a time. */
-  strays?: { picture: number; room?: Motion }[];
+  strays?: { picture: number; room?: Motion; lay?: number }[];
+  /** All groups of pictures between which the object did not move, however few they are. */
+  still?: number[][];
   /** For each picture, up in the room as its camera saw it, by the motion sensor. */
   ups?: (Vec3 | undefined)[];
   /** Pictures that were not looked at, because the others were enough. */
@@ -91,8 +94,10 @@ export async function solveWith(
   const used = new Set(solved.positions.flat());
   // A hand hides part of the object, and makes its outline wrong.
   const hand = handsOn(input.hands);
-  const strays = solved.outlines.flatMap((outline, picture) => (outline && solved.features[picture] && !used.has(picture) && !hand[picture] ? [{ picture, room: room.get(picture) }] : []));
-  return { ...solved, refined: undefined, strays, ups: upsOf(input.turns) };
+  const lay = new Map(solved.still?.flatMap((group, i) => group.map((picture) => [picture, i] as const)));
+  const strays = solved.outlines.flatMap((outline, picture) => (outline && solved.features[picture] && !used.has(picture) && !hand[picture] ? [{ picture, room: room.get(picture), lay: lay.get(picture) }] : []));
+  log(`pictures in between: ${moments(strays).flatMap(partsOf).map((some) => `${some[0].picture}-${some.at(-1)!.picture}`).join(', ') || 'none'}`);
+  return { ...solved, refined: undefined, still: undefined, strays, ups: upsOf(input.turns) };
 }
 
 const upsOf = (turns: SolveInput['turns']) => turns.map((turn) => turn && upFrom(turn));
@@ -221,11 +226,14 @@ async function placeCameras(
     return picture && outline ? [{ ...camera, object: picture.object, room: picture.room, outline, hand: hands[camera.picture] }] : [];
   });
   const known = await compared;
-  const sorted = sortWithout(sights, solved, (some) => findPositions(some, solved, known), log);
+  /** Also those that are too small for a position. */
+  let groups: number[][] = [];
+  const sorted = sortWithout(sights, solved, (some) => largeOnes(groups = stillGroups(some, solved, known)), log);
+  const still = groups.map((group) => group.map((i) => sights[i].picture));
   const positions = sorted.positions.map((group) => group.map((i) => sights[i].picture));
   const clean = outlines.map((outline, picture) => sorted.outlines.get(picture) ?? outline);
   log(`placed ${placed} of ${features.filter(Boolean).length}${withObject ? ' with the object' : ''}, ${trusted ? solved.cameras.length : 'an unknown number'} as the motion sensor felt; the object lay still in ${positions.map((p) => `${p[0]}-${p.at(-1)} (${p.length})`).join(', ') || 'none'}`);
-  return { ...solved, outlines: clean, features: features.map((f) => f && f.object), positions, felt: !!trusted };
+  return { ...solved, outlines: clean, features: features.map((f) => f && f.object), positions, still, felt: !!trusted };
 }
 
 /** Many pictures count, and more so when they are together: a broken solve makes one position look like several. */
@@ -237,6 +245,8 @@ function worth(solved: SolvedObject | null): number {
   });
   return solved ? [...together.values()].reduce((sum, length) => sum + length ** 2, 0) : -1;
 }
+
+const motionOf = ({ R, t }: Motion): Motion => ({ R, t });
 
 export interface BuildSettings {
   /** See MakeOptions. */
@@ -264,24 +274,32 @@ export async function buildObject(
     const order = (picture: number) => ({ kind: 'shot', order: { image: pictures[picture], outline: solved.outlines[picture]!, pose: poseOf(picture), focal, width, lens } }) as const;
     const strays = solved.strays ?? [];
     const wanted = [...solved.positions.flat(), ...strays.map(({ picture }) => picture)];
-    const cut = ahead
-      ? wanted.map((picture) => {
-        const shot = ahead.shots[picture];
-        const { R, t } = poseOf(picture);
-        return shot && { ...shot, camera: { ...shot.camera, R, t } };
-      })
-      : await helpers.all(wanted.map(order));
+    const cut = new Map<number, CutShot | null>();
+    for (const picture of wanted) {
+      const shot = ahead?.shots[picture];
+      if (shot !== undefined) cut.set(picture, shot && { ...shot, camera: { ...shot.camera, ...motionOf(poseOf(picture)) } });
+    }
+    const cutOut = async (some: number[]) => {
+      const missing = some.filter((picture) => !cut.has(picture));
+      const fresh = missing.length ? await helpers.all(missing.map(order)) : [];
+      missing.forEach((picture, i) => cut.set(picture, fresh[i]));
+    };
+    await cutOut(solved.positions.flat());
     signal.throwIfAborted();
+    // They are needed only after the others were measured, which the helpers have no part in.
+    const later = cutOut(strays.map(({ picture }) => picture));
     const shotsOf = (group: number[]) => group.flatMap((picture): Shot[] => {
-      const shot = cut.shift();
+      const shot = cut.get(picture);
       const features = solved.features[picture]!;
       return shot ? [{ ...shot, picture, features, up: solved.ups?.[picture], rays: straightRays(features, focal, width, height, lens) }] : [];
     });
+    const strayShots = later.then(() => strays.flatMap(({ picture, room, lay }) => shotsOf([picture]).map((shot) => ({ shot, room, lay }))));
+    strayShots.catch(() => {}); // Heard of where they are waited for.
     const sorted = solved.positions.map((group, i) => ({ turned: solved.turned?.[i], shots: shotsOf(group) })).filter(({ shots }) => shots.length);
     return await makeObject(device, sorted.map(({ shots }) => shots), solved.points, {
       ...settings,
       turned: sorted.flatMap(({ turned }) => turned ?? []),
-      strays: strays.flatMap(({ picture, room }) => shotsOf([picture]).map((shot) => ({ shot, room }))),
+      strays: strays.every(({ picture }) => touchesEdge(solved.outlines[picture]!)) ? await strayShots : strayShots,
       crew: helpers,
       log,
       onProgress(step, share) {

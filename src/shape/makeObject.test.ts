@@ -10,7 +10,9 @@ import { chain, degreesApart, multiply, STILL, turn, turnAround, undo, type Moti
 
 const BOX: Vec3 = [0.5, 0.3, 0.2];
 let half = BOX;
-vi.mock('./depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => trueDepths(half, views) }));
+/** How many pictures were measured, each time. */
+let measured: number[] = [];
+vi.mock('./depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => (measured.push(views.length), trueDepths(half, views)) }));
 const { believable, lineUp, makeObject, shapeless, shareFilled, shapedFrom, withoutLoosePieces } = await import('./makeObject');
 
 const turned = (degrees: number): Motion => ({ R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] });
@@ -53,6 +55,16 @@ it('does not call it a left out position when a picture from in between fits now
   const made = await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {}, strays, log: (line) => lines.push(line) });
   expect(lines.filter((line) => line.includes('fits nowhere'))).toHaveLength(3);
   expect(made.leftOut).toBe(0);
+}, 60_000);
+
+it('measures nothing for pictures in between that are all cut off by the edge', async () => {
+  half = BOX;
+  const [camera] = ring(12, 1.4, 5, 365);
+  const shot = shoot([0, 0, 0], camera, camera, pictures++);
+  const strays = [{ shot: { ...shot, edge: { ...shot.box } } }];
+  measured = [];
+  await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {}, strays });
+  expect(measured).toEqual([16]);
 }, 60_000);
 
 it('closes the back of something filmed only from the front, without making up a body behind it', async () => {

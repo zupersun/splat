@@ -1067,3 +1067,26 @@ Each of them passed the check of its outline. Together they contradicted each ot
 **Limits.** Only scans with short glimpses gain from it. The time on an iPhone is not measured yet.
 
 **How new.** *Plain engineering*, but the 3% rule was needed, and nothing but the scores showed that.
+
+---
+
+## 39. A glimpse in which the object was turned fits nowhere as a whole
+
+**The problem.** All pictures of a glimpse share one position ([37](#37-all-pictures-of-a-glimpse-must-agree-on-one-position)). But somebody may turn the object without a break in the usable pictures. Such a glimpse then holds two positions, fits nowhere as one, and was given up whole. The underside stayed grey, and nothing was said about it. Whether it happened depended on which pictures the page happened to take: the same film gave a complete cube in one run and lost two sides in the next.
+
+**What we do instead** (`partsOf` and `mostlyFilmed` in [`strays.ts`](../src/shape/strays.ts)). The page already compares neighbouring pictures to see whether the object moved between them. Only groups of eight pictures and more were kept from that. Now the small groups are kept too, and a glimpse that fits nowhere as a whole is split between them. Each part then has to be as sure as a whole glimpse.
+
+**The trap.** Splitting everywhere would have done harm. In 189 test glimpses with a turn in them it raised the pictures laid right from 68 to 116, and those laid wrong from 155 to 412. The parts were not too short: two pictures were as reliable as four. What mattered was how much of the object was known. A surface that nobody has filmed may have any colour, so wrong ways fit it just as well and look just as sure. So a glimpse is only split when at least 65% of the surface was filmed.
+
+| Filmed when the parts were laid | Right | Wrong |
+|---|---|---|
+| 65% or more | 105 | 4 |
+| Less | 21 | 48 |
+
+**A measure that failed.** At first we asked how far around the object the cameras had gone. It separated the computer-made scans perfectly, at 100 degrees. Two real cubes, filmed all round but from above, only reach 87 and 98 degrees, and the repair switched itself off for the very film it was made for.
+
+**Evidence.** The cube film that lost its underside, played to the page as a live camera and ended early: three of three runs now use two glimpses and three positions, with 43 or 44 of about 56 pictures. The version before used 36 of 57 and one position. One of the new objects was looked at from five sides, and all six faces are right. Four recorded scans come out the same to the last byte.
+
+**Limits.** The 65% was chosen on the same scans that it is judged by. Only one real film shows the problem. A glimpse of an object that is mostly unknown is still given up when it was turned in the middle, and the page still does not say so.
+
+**How new.** *Known steps, combined.* Asking how much is known before trusting a match is common sense. We had to learn that the certainty of the match itself does not show it.

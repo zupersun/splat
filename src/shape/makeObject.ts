@@ -22,7 +22,7 @@ import { openAxis, spinByPrint } from './spin';
 import { grow, joinDepths, pointsOn, type Solid } from './surface';
 import { lineUpOutlines } from './touching';
 import { layTogether, type LaidShot } from './moment';
-import { gist, moments, newlyShown, type Known } from './strays';
+import { gist, moments, mostlyFilmed, newlyShown, partsOf, type Known } from './strays';
 import { layTiles, type Placed } from './tiles';
 import type { Turned } from './turned';
 import { largestUnseen } from './unseen';
@@ -37,14 +37,20 @@ export interface MakeOptions {
   crew: Crew;
   /** For each position, how the object was turned, if its print told. */
   turned?: Turned[];
-  /** Pictures that belong to no position, because the object lay like that for too short a time. */
-  strays?: StrayShot[];
+  /** Pictures that belong to no position, because the object lay like that for too short a time. A promise means that some may well be of use, and the rough shape is begun without them. */
+  strays?: StrayShot[] | Promise<StrayShot[]>;
   log?(line: string): void;
   /** `share` runs from 0 to 1. Awaited, so the caller can stop the work here. */
   onProgress(step: MakeStep, share: number): void | Promise<void>;
 }
 /** `room` is where the camera was in the room, if that is known. */
-export interface StrayShot { shot: Shot; room?: Motion }
+export interface StrayShot {
+  shot: Shot;
+  /** Where the room says the camera was, if it does. */
+  room?: Motion;
+  /** Pictures with another number show the object turned. Undefined when nobody knows. */
+  lay?: number;
+}
 export type MakeStep = 'shaping' | 'joining' | 'finishing';
 
 export interface Made extends Placed {
@@ -101,12 +107,13 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
   [positions, turned] = [positions.filter((_, i) => !without[i]), turned?.filter((_, i) => !without[i])];
   if (positions.length > 1) {
     const parts = await shapeParts(device, positions, turned, points, (share) => onProgress('shaping', share));
+    await options.strays; // The crew may still be cutting them out.
     ({ positions, table } = await putTogether(parts, crew, onProgress, options.log));
   } else table = placeOf(positions[0], points);
   const leftOut = all - positions.flat().length;
   /** Measured once for the rough shape that others are laid over, and not again for the final one. */
   const measured: Measured = new Map();
-  const strayed = options.strays?.length ? await layStrays(device, positions.flat(), table, options.strays, measured, options) : { laid: [], found: undefined };
+  const strayed = options.strays ? await layStrays(device, positions.flat(), table, options.strays, measured, options) : { laid: [], found: undefined };
   // Mostly none of them is used. So the surface is measured as if that were sure, while they are laid over the object.
   const { extra, made: { shots, views, place, grid, solid } } = await betOnNone(strayed.laid, async (found, isWanted) => {
     const report = (share: number) => (found.length ? undefined : onProgress('finishing', share));
@@ -150,20 +157,25 @@ const NEW = 0.05;
 /** Pixels from the edge of the picture. */
 const CUT_OFF = 2;
 
+/** Those that the picture does not cut off at its edge. */
+const wholeOf = (strays: StrayShot[]) => strays.filter(({ shot: { box, edge } }) => box.left > edge.left + CUT_OFF && box.top > edge.top + CUT_OFF && box.right < edge.right - CUT_OFF && box.bottom < edge.bottom - CUT_OFF);
+
 /**
  * Pictures of moments between the positions, each as a position of its own, if they show something new.
  * `laid` is still to come when this is done, and by then only needs the helpers. `found` comes with the first of them, if there is one.
  */
-async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[], measured: Measured, { crew, log }: Pick<MakeOptions, 'crew' | 'log'>): Promise<{ laid: Shot[][] | Promise<Shot[][]>; found?: Promise<void> }> {
-  const whole = strays.filter(({ shot: { box, edge } }) => box.left > edge.left + CUT_OFF && box.top > edge.top + CUT_OFF && box.right < edge.right - CUT_OFF && box.bottom < edge.bottom - CUT_OFF);
-  if (!whole.length) return { laid: [] };
+async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[] | Promise<StrayShot[]>, measured: Measured, { crew, log }: Pick<MakeOptions, 'crew' | 'log'>): Promise<{ laid: Shot[][] | Promise<Shot[][]>; found?: Promise<void> }> {
+  if (Array.isArray(strays) && !wholeOf(strays).length) return { laid: [] };
   const some = spread(shots.length, KNOWN_BY).map((i) => shots[i]);
   const middle = { ...placeOf(some, []), ...table };
   const { points, paint: colours, maps } = await shapeOf(device, some, middle, measured);
+  const whole = wholeOf(await strays);
+  if (!whole.length) return { laid: [] };
   const atFirst = { points, paint: colours, middle };
   /** Everything that is known of the object by now. */
   const seen = { shots: [...some], views: some.map((shot) => viewOf(shot, DEPTH_PIXELS)) };
-  const strayed = moments(spread(whole.length, MOST_STRAYS).map((i) => ({ ...whole[i], picture: whole[i].shot.picture, view: viewOf(whole[i].shot, STRAY_PIXELS) })));
+  const tellsParts = mostlyFilmed(colours);
+  const strayed = moments(spread(whole.length, MOST_STRAYS).map((i) => ({ ...whole[i], lay: tellsParts ? whole[i].lay : undefined, picture: whole[i].shot.picture, view: viewOf(whole[i].shot, STRAY_PIXELS) })));
   /** One by itself, if it goes with what is known. */
   const alone = ({ shot }: LaidShot): Shot[][] => {
     const { motions } = lineUpOutlines([some, [shot]], middle);
@@ -176,7 +188,7 @@ async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays:
     laid: layInTurn<Known, (typeof strayed)[number], Shot[]>(atFirst, strayed, {
       async lay(known, left) {
         const less = gist(known);
-        const laid = await crew.all(left.map((some) => ({ kind: 'lay', known: less, strays: some.map(({ picture, view, room }) => ({ picture, view, room })) }) as const));
+        const laid = await crew.all(left.map((some) => ({ kind: 'lay', known: less, strays: some.map(({ picture, view, room, lay }) => ({ picture, view, room, lay })) }) as const));
         left.forEach((some, i) => some.forEach(({ picture }, j) => { if (!laid[i][j]) log?.(`picture ${picture} fits nowhere for sure`); }));
         return laid;
       },
@@ -187,18 +199,21 @@ async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays:
         return still ? now : null;
       },
       use(moment, laid) {
-        const there = moment.flatMap(({ shot, room }, i) => {
+        const there = moment.flatMap(({ shot, room, lay }, i) => {
           const way = laid[i];
           if (!way) return [];
           // Two moments may show the same new side, and both are of use: the second may see it, or a side beside it, from a better angle.
           const fresh = newlyShown(atFirst, way.pose);
           log?.(`picture ${shot.picture} fits the object, off by ${way.misfit.toFixed(2)} and ahead by ${way.lead.toFixed(2)}, with ${(fresh * 100).toFixed(1)}% new`);
-          return [{ shot: { ...shot, camera: { ...shot.camera, ...way.pose } }, room, fresh }];
+          return [{ shot: { ...shot, camera: { ...shot.camera, ...way.pose } }, room, lay, fresh }];
         });
         if (!there.some(({ fresh }) => fresh > NEW)) return [];
         const together = layTogether(some, there, middle);
-        const used = together ? [together] : there.filter(({ fresh }) => fresh > NEW).flatMap(alone);
-        log?.(`used ${used.flat().map(({ picture }) => picture).join(', ') || 'none'} of them, ${together ? 'as one' : 'each by itself'}`);
+        const used = together ? [together] : partsOf(there).flatMap((part, _, parts) => {
+          const asOne = parts.length > 1 && part.some(({ fresh }) => fresh > NEW) && layTogether(some, part, middle);
+          return asOne ? [asOne] : part.filter(({ fresh }) => fresh > NEW).flatMap(alone);
+        });
+        log?.(`used ${used.flat().map(({ picture }) => picture).join(', ') || 'none'} of them, ${together ? 'as one' : `in ${used.length} parts`}`);
         if (used.length) isFound();
         return used;
       },
