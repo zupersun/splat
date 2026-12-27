@@ -118,6 +118,7 @@ async function sortPictures(
   if (before) part = { wanted: withNew(before, pictures.length), start: before.solved };
   else if (work.mayDoWithHalf(pictures.length, input.turns)) {
     const found = await read(inHalf);
+    if (!work.half) work.readOn(input);
     // Something flat takes a path of its own.
     const half = work.half ?? (flatIn(found.features, input) ? null : await place(found, false, 0, 1));
     const shown = outlines.flatMap((outline, i) => (outline && inHalf(i) ? [i] : []));

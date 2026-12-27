@@ -7,7 +7,7 @@ import { lineUpPaint, raggedness } from './byPaint';
 import { oddOneOut, outlinesAgree, outlinesAllAgree, outlinesApart, outlinesRoughlyAgree } from './check';
 import type { Crew } from './crew';
 import { lineUpDetails } from './details';
-import { measureDepths } from './depth';
+import { measureDepths, type Measured } from './depth';
 import { evenLight } from './evenLight';
 import { judge, sideOf, spread, type Middle, type Side } from './fit';
 import { fillGaps } from './gaps';
@@ -104,7 +104,9 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
     ({ positions, table } = await putTogether(parts, crew, onProgress, options.log));
   } else table = placeOf(positions[0], points);
   const leftOut = all - positions.flat().length;
-  const strayed = options.strays?.length ? await layStrays(device, positions.flat(), table, options.strays, options) : { laid: [], found: undefined };
+  /** Measured once for the rough shape that others are laid over, and not again for the final one. */
+  const measured: Measured = new Map();
+  const strayed = options.strays?.length ? await layStrays(device, positions.flat(), table, options.strays, measured, options) : { laid: [], found: undefined };
   // Mostly none of them is used. So the surface is measured as if that were sure, while they are laid over the object.
   const { extra, made: { shots, views, place, grid, solid } } = await betOnNone(strayed.laid, async (found, isWanted) => {
     const report = (share: number) => (found.length ? undefined : onProgress('finishing', share));
@@ -115,7 +117,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
     await report(0.25);
     const views = shots.map((shot) => viewOf(shot, DEPTH_PIXELS));
     // The surface lies right at the edge of what the outlines allow. Without a cube more, depth can only be wrong to the inside.
-    const maps = await measureDepths(device, views, groups, place, { ...grid, allowed: grow(grid.allowed, detail, 1) }, NEIGHBOURS, isWanted);
+    const maps = await measureDepths(device, views, groups, place, { ...grid, allowed: grow(grid.allowed, detail, 1) }, NEIGHBOURS, isWanted, { pictures: shots.map(({ picture }) => picture), measured, log: options.log });
     await report(0.4);
     return isWanted() ? { shots, views, place, grid, solid: joinDepths(maps, place, grid) } : null;
   }, strayed.found);
@@ -152,12 +154,12 @@ const CUT_OFF = 2;
  * Pictures of moments between the positions, each as a position of its own, if they show something new.
  * `laid` is still to come when this is done, and by then only needs the helpers. `found` comes with the first of them, if there is one.
  */
-async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[], { crew, log }: Pick<MakeOptions, 'crew' | 'log'>): Promise<{ laid: Shot[][] | Promise<Shot[][]>; found?: Promise<void> }> {
+async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[], measured: Measured, { crew, log }: Pick<MakeOptions, 'crew' | 'log'>): Promise<{ laid: Shot[][] | Promise<Shot[][]>; found?: Promise<void> }> {
   const whole = strays.filter(({ shot: { box, edge } }) => box.left > edge.left + CUT_OFF && box.top > edge.top + CUT_OFF && box.right < edge.right - CUT_OFF && box.bottom < edge.bottom - CUT_OFF);
   if (!whole.length) return { laid: [] };
   const some = spread(shots.length, KNOWN_BY).map((i) => shots[i]);
   const middle = { ...placeOf(some, []), ...table };
-  const { points, paint: colours, maps } = await shapeOf(device, some, middle);
+  const { points, paint: colours, maps } = await shapeOf(device, some, middle, measured);
   const atFirst = { points, paint: colours, middle };
   /** Everything that is known of the object by now. */
   const seen = { shots: [...some], views: some.map((shot) => viewOf(shot, DEPTH_PIXELS)) };
@@ -468,10 +470,14 @@ function mayLieTheSame(a: Part, b: Part): boolean {
 
 const shapePart = (device: GPUDevice, shots: Shot[], points: Vec3[]): Promise<Part> => shapeOf(device, shots, placeOf(shots, points));
 
-async function shapeOf(device: GPUDevice, shots: Shot[], place: Place): Promise<Part> {
+/** With `measured`, the depths are good enough for the final shape too, and are left there. */
+async function shapeOf(device: GPUDevice, shots: Shot[], place: Place, measured?: Measured): Promise<Part> {
   const grid = carve(shots, place, PART_DETAIL);
   const views = shots.map((shot) => viewOf(shot, DEPTH_PIXELS));
-  const maps = await measureDepths(device, views, views.map(() => 0), place, grid, PART_NEIGHBOURS);
+  const groups = views.map(() => 0);
+  const maps = measured
+    ? await measureDepths(device, views, groups, place, { ...grid, allowed: grow(grid.allowed, grid.side, 1) }, NEIGHBOURS, undefined, { pictures: shots.map(({ picture }) => picture), measured })
+    : await measureDepths(device, views, groups, place, grid, PART_NEIGHBOURS);
   const surface = pointsOn(joinDepths(maps, place, grid, false), 1);
   return { shots, place, points: surface, paint: paint(surface, views, grid.cell), maps };
 }

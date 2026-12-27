@@ -177,6 +177,34 @@ it('reads only what is wanted at first, and nothing twice when all are asked for
   expect(new Set(compared).size).toBe(compared.length);
 });
 
+it('reads on while the first pictures are looked at, the newest first, and gives out only what is wanted', async () => {
+  const work = new PictureWork(() => {});
+  work.isTurned = true;
+  const input = { pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 };
+  await work.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0);
+  expect(read).toEqual([0, 2, 4]);
+  work.readOn(input);
+  await vi.waitFor(() => expect(read).toEqual([0, 2, 4, 3, 1]));
+  const { features } = await work.finish(input, quit, () => {}, () => {}, (i) => i !== 1);
+  expect(read).toHaveLength(COUNT);
+  expect(features.map((one) => !!one)).toEqual([true, false, true, true, true]);
+  work.end();
+});
+
+it('does not read on when nobody turned the object, and stops when the rest is asked for', async () => {
+  const input = { pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 };
+  const still = new PictureWork(() => {});
+  await still.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0);
+  still.readOn(input);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(read).toEqual([0, 2, 4]);
+  still.isTurned = true;
+  still.readOn(input);
+  await still.finish(input, quit, () => {}, () => {}, (i) => i !== 1);
+  expect(read).toEqual([0, 2, 4, 3]);
+  still.end();
+});
+
 it('reads every second picture first while filming, and then the newest, which show what was turned up last', async () => {
   const work = new PictureWork(() => {});
   pictures.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));

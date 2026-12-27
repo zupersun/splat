@@ -105,6 +105,7 @@ export class PictureWork {
   /** Pictures that were compared with those just before and after them. */
   private readonly beside = new Set<number>();
   private saving: Promise<unknown> = Promise.resolve();
+  private readingOn: { isWanted: boolean; reader: Worker; done: Promise<void> } | undefined;
 
   constructor(private readonly log: (line: string) => void) {}
 
@@ -349,15 +350,49 @@ export class PictureWork {
     this.filming = true;
     this.half = undefined;
     this.onlyHalf = false;
+    void this.stopReadingOn();
     if (isReading) return;
     this.reader?.terminate();
     this.reader = undefined;
     this.goOn();
   }
 
+  /**
+   * Reads on while the cameras of half the pictures are looked for. Of the others, the build mostly asks for those
+   * around a turn, and in a scan that has just ended the newest are the ones that nobody has read yet. Only saves
+   * time: `finish` reads what is still missing, and gives out nothing that was not asked for.
+   */
+  readOn(input: WorkInput): void {
+    const left = input.pictures.map((_, i) => i).filter((i) => !inHalf(i) && this.features[i] === undefined).reverse();
+    if (!this.isTurned || this.readingOn || !left.length) return;
+    const reader = startReader();
+    const run = { isWanted: true, reader, done: Promise.resolve() };
+    this.readingOn = run;
+    run.done = (async () => {
+      for (const i of left) {
+        if (!run.isWanted) break;
+        const given = givenIn(input, i);
+        const answer = await within(ask(reader, { kind: 'features', picture: given.picture, outline: given.outline, solvePixels: given.solvePixels, ahead: input.sightings[i] }));
+        if (!('features' in answer)) continue; // Then `finish` tries it again.
+        this.features[i] = answer.features;
+        this.keepPicture(i, given);
+        if (answer.whole) this.unsaved.set(i, answer.whole);
+      }
+    })().catch((error) => this.log(`reading on failed: ${error}`)).finally(() => reader.terminate());
+  }
+
+  /** The picture it is busy with is still read to the end, which is sooner than reading it again. */
+  private async stopReadingOn(): Promise<void> {
+    const run = this.readingOn;
+    if (!run) return;
+    run.isWanted = false;
+    await run.done;
+    this.readingOn = undefined;
+  }
+
   private async stopFilming(input: WorkInput): Promise<void> {
     this.filming = false;
-    await this.working;
+    await Promise.all([this.working, this.stopReadingOn()]);
     if (!this.isAbout(input)) this.forget();
   }
 
@@ -469,6 +504,8 @@ export class PictureWork {
 
   end(): void {
     this.filming = false;
+    if (this.readingOn) this.readingOn.isWanted = false;
+    this.readingOn?.reader.terminate();
     this.reader?.terminate();
     this.helper?.end();
     this.close();

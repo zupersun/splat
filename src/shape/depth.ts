@@ -4,7 +4,7 @@
 import { DEPTH_SHADER, MAX_DISTANCES, NEIGHBOURS } from './depth.wgsl';
 import type { Grid } from './grid';
 import type { View } from './shot';
-import { chain, dot, normalize, positionOf, subtract, turn, undo, type Vec3 } from './vec';
+import { chain, dot, normalize, positionOf, subtract, turn, undo, type Motion, type Vec3 } from './vec';
 
 export interface DepthMap {
   view: View;
@@ -30,7 +30,36 @@ const SAME = 0.03;
 /** Bytes of the Job struct. */
 const JOB_BYTES = 112 + NEIGHBOURS * 64;
 
-/** `groups` says which resting position each view belongs to. Gives nothing once `isWanted` says no, which it is asked after every picture. */
+/** Depths that were measured before, by number of the picture. */
+export type Measured = Map<number, { map: DepthMap; /** The pictures it was compared with, and their cameras as seen from it. */ beside: { picture: number; step: Motion }[] }>;
+
+/**
+ * The pictures that a depth was compared with, as places in `pictures`, if it still holds: none of them moved against
+ * it, so it does not matter that the object as a whole did, and there is no better one by now: `best` has those that
+ * would be chosen today.
+ */
+export function stillHolds(measured: Measured, pictures: number[], views: View[], i: number, best: number[]): number[] | null {
+  const before = measured.get(pictures[i]);
+  if (!before || before.beside.length < best.length || best.some((j) => !measured.has(pictures[j]))) return null;
+  const { camera, size } = views[i];
+  const old = before.map.view;
+  if (old.size !== size || old.camera.f !== camera.f || old.camera.cx !== camera.cx || old.camera.cy !== camera.cy) return null;
+  const from = undo(camera);
+  const beside = before.beside.map(({ picture, step }) => {
+    const j = pictures.indexOf(picture);
+    if (j < 0) return -1;
+    const now = chain(views[j].camera, from);
+    const moved = Math.max(...now.R.map((v, k) => Math.abs(v - step.R[k])), Math.hypot(...subtract(now.t, step.t)) / Math.hypot(...camera.t));
+    return moved < UNMOVED ? j : -1;
+  });
+  return beside.includes(-1) ? null : beside;
+}
+/** Share of a picture's depths that may lie where the object cannot be, by finer outlines or those of new pictures. Mostly it is under 0.01, and where it was 0.04 to 0.16 the surface got worse. */
+const OUTSIDE = 0.03;
+/** What rounding may do to a camera. */
+const UNMOVED = 1e-4;
+
+/** `groups` says which resting position each view belongs to. What is `measured` is not measured again, and what is new is added there. Gives nothing once `isWanted` says no, which it is asked after every picture. */
 export async function measureDepths(
   device: GPUDevice,
   views: View[],
@@ -39,8 +68,27 @@ export async function measureDepths(
   grid: Grid,
   neighbours: number,
   isWanted: () => boolean = () => true,
+  { pictures: named, measured, log }: { pictures: number[]; measured: Measured; log?: (line: string) => void } = { pictures: views.map((_, i) => i), measured: new Map() },
 ): Promise<DepthMap[]> {
   const { size } = views[0];
+  const chosen = chooseNeighbours(views, groups, centre, neighbours);
+  const held = views.map((view, i) => {
+    const beside = stillHolds(measured, named, views, i, chosen[i]);
+    return beside && shareOutside(measured.get(named[i])!.map.depth, view, grid) < OUTSIDE ? beside : null;
+  });
+  held.forEach((beside, i) => { if (beside) chosen[i] = beside; });
+  const missing = views.flatMap((_, i) => (held[i] ? [] : [i]));
+  log?.(`depths of ${missing.length} of ${views.length} pictures to measure`);
+  const finish = (fresh: Map<number, DepthMap>) => {
+    const maps = views.map((view, i): DepthMap => {
+      const { depth, clear } = fresh.get(i) ?? measured.get(named[i])!.map;
+      return { view, depth, clear, agree: new Uint8Array(size * size) };
+    });
+    maps.forEach((map, i) => { if (!held[i]) measured.set(named[i], { map, beside: chosen[i].map((j) => ({ picture: named[j], step: chain(views[j].camera, undo(views[i].camera)) })) }); });
+    countAgreement(maps, chosen, reach * SAME);
+    return maps;
+  };
+  if (!missing.length) return finish(new Map());
   const owned: { destroy(): void }[] = [];
   const buffer = (bytes: number, usage: number) => {
     const made = device.createBuffer({ size: bytes, usage });
@@ -64,7 +112,7 @@ export async function measureDepths(
     const cells = size * size * DISTANCES;
     const [cost, total] = [buffer(cells * 4, STORAGE), buffer(cells * 4, STORAGE)];
     const result = buffer(size * size * 8, STORAGE | COPY_SRC);
-    const read = buffer(size * size * 8 * views.length, COPY_DST | MAP_READ);
+    const read = buffer(size * size * 8 * missing.length, COPY_DST | MAP_READ);
     const bits = new Uint32Array(Math.ceil(grid.allowed.length / 32));
     grid.allowed.forEach((v, i) => { if (v) bits[i >> 5] |= 1 << (i & 31); });
     const allowed = buffer(bits.byteLength, STORAGE | COPY_DST);
@@ -88,9 +136,8 @@ export async function measureDepths(
     });
     const directions = steps.map((made) => device.createBindGroup({ layout: side, entries: [{ binding: 0, resource: { buffer: made } }] }));
 
-    const chosen = chooseNeighbours(views, groups, centre, neighbours);
     const tiles = Math.ceil(size / 8);
-    for (let i = 0; i < views.length; i++) {
+    for (const [place, i] of missing.entries()) {
       device.queue.writeBuffer(job, 0, describe(views, i, chosen[i], centre, reach, grid));
       const pass = (work: (pass: GPUComputePassEncoder) => void, copy = false) => {
         const encoder = device.createCommandEncoder();
@@ -99,7 +146,7 @@ export async function measureDepths(
         made.setBindGroup(1, directions[0]);
         work(made);
         made.end();
-        if (copy) encoder.copyBufferToBuffer(result, 0, read, i * size * size * 8, size * size * 8);
+        if (copy) encoder.copyBufferToBuffer(result, 0, read, place * size * size * 8, size * size * 8);
         device.queue.submit([encoder.finish()]);
       };
       pass((p) => {
@@ -130,21 +177,37 @@ export async function measureDepths(
     if (!isWanted()) return [];
     await read.mapAsync(GPUMapMode.READ);
     const all = new Float32Array(read.getMappedRange());
-    const maps = views.map((view, i): DepthMap => {
+    const fresh = new Map(missing.map((i, place) => {
       const depth = new Float32Array(size * size);
       const clear = new Float32Array(size * size);
-      for (let q = 0, at = i * size * size * 2; q < size * size; q++, at += 2) {
+      for (let q = 0, at = place * size * size * 2; q < size * size; q++, at += 2) {
         depth[q] = all[at];
         clear[q] = all[at + 1];
       }
-      return { view, depth, clear, agree: new Uint8Array(size * size) };
-    });
+      return [i, { view: views[i], depth, clear, agree: new Uint8Array(0) }] as const;
+    }));
     read.unmap();
-    countAgreement(maps, chosen, reach * SAME);
-    return maps;
+    return finish(fresh);
   } finally {
     for (const made of owned) made.destroy();
   }
+}
+
+/** Share of the depths in a picture that lie where the outlines do not allow the object, by what is known now. */
+export function shareOutside(depth: Float32Array, { camera, size }: View, { side, cell, origin, allowed }: Grid): number {
+  const { R, t } = undo(camera);
+  let outside = 0;
+  let all = 0;
+  for (let q = 0; q < depth.length; q++) {
+    const z = depth[q];
+    if (!z) continue;
+    all++;
+    const x = (((q % size) + 0.5 - camera.cx) / camera.f) * z;
+    const y = ((Math.floor(q / size) + 0.5 - camera.cy) / camera.f) * z;
+    const [a, b, c] = [0, 1, 2].map((k) => Math.floor((R[k * 3] * x + R[k * 3 + 1] * y + R[k * 3 + 2] * z + t[k] - origin[k]) / cell));
+    if (Math.min(a, b, c) < 0 || Math.max(a, b, c) >= side || !allowed[(c * side + b) * side + a]) outside++;
+  }
+  return all ? outside / all : 0;
 }
 
 type Programs = { main: GPUBindGroupLayout; side: GPUBindGroupLayout } & Record<'compare' | 'settle' | 'choose' | 'wipe', GPUComputePipeline>;

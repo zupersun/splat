@@ -1053,3 +1053,17 @@ Each of them passed the check of its outline. Together they contradicted each ot
 **Limits.** An object that looks alike from several sides, such as a can or an apple, may still be laid wrongly. Which sides are found changed a little too: a box lost two, a figure gained four. If the first and the last picture are both sure of different ways, the object was turned in between, and every picture stands for itself as before.
 
 **How new.** *Known principle.* Solving for one motion from several pictures is common. Here it decides how an object lay that is only partly known.
+
+---
+
+## 38. The depth of a picture need not be measured again when the object is laid anew
+
+**The problem.** To lay a glimpse on the object, a rough shape is needed first. Afterwards the depths of nearly the same pictures were measured a second time for the final shape. On an iPhone that took 2.2 and then 4.1 seconds.
+
+**What we do instead** (`stillHolds` in [`depth.ts`](../src/shape/depth.ts)). How far away the object is in a picture depends only on that picture and the ones it was compared with. Turning or moving the whole object changes nothing. So the first measurement is made as fine as the final one, and is kept wherever none of those pictures moved against each other and no better one has come. New outlines may show that the object cannot be where a depth says. When that is so for more than 3% of a picture, it is measured again.
+
+**Evidence.** In a real cube scan only the 7 new ones of 35 pictures were measured the second time. On a Mac everything after the cameras took 6.8 seconds instead of 8.2. In 14 computer-made builds most scores moved by 0.2 dB or less. The larger changes, in both directions, came from glimpses that were laid a few degrees differently, not from the kept depths. Without the 3% rule a duck lost 0.4 dB, with it 0.2.
+
+**Limits.** Only scans with short glimpses gain from it. The time on an iPhone is not measured yet.
+
+**How new.** *Plain engineering*, but the 3% rule was needed, and nothing but the scores showed that.
