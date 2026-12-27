@@ -128,3 +128,7 @@ a { color: inherit; }
 .sheet.see-through::backdrop { background: none; }
 .sheet .button { flex: 1; }
 .sheet p { font-size: 0.9rem; }
+
+.construction { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+.construction:active { cursor: grabbing; }
+.construction canvas { display: block; width: 100%; height: 100%; }

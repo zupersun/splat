@@ -1,0 +1,10 @@
+.design { min-height: 100dvh; background: #000; }
+.design-phone { position: fixed; inset: 0; background: #000; overflow: hidden; }
+.design nav { position: fixed; inset: auto 0 max(1rem, env(safe-area-inset-bottom)); display: flex; justify-content: center; }
+.design nav button { font: inherit; font-size: 0.8rem; min-width: 64px; min-height: 44px; border: 0; background: none; color: #767d86; cursor: pointer; }
+
+@media (min-width: 700px) {
+  .design { display: grid; place-content: center; justify-items: center; gap: 1rem; background: #17191c; }
+  .design-phone { position: relative; inset: auto; height: min(874px, 100dvh - 7rem); aspect-ratio: 402 / 874; border-radius: 3.4rem; outline: 10px solid #050506; box-shadow: 0 0 0 11px #3a3d42; }
+  .design nav { position: static; }
+}

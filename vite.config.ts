@@ -50,6 +50,8 @@ export default defineConfig({
   // test-scans keeps an old copy of the project, with its tests.
   // Some tests do real geometry, which takes seconds when the computer is busy.
   test: { include: ['src/**/*.test.{ts,tsx}', 'bench/*.test.mjs'], testTimeout: 30_000 },
+  // The objects of the loading page.
+  assetsInclude: ['**/*.splats'],
   worker: { format: 'es', plugins: () => [solverFixes()] },
   // The licences of what ships ask for their text to come along.
   build: { license: { fileName: 'licenses.md' } },
