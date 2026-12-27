@@ -32,13 +32,15 @@ export class Tools {
     if (this.started) return;
     this.started = true;
     const { parts, model } = this.fetches;
-    const isComing = new Promise<void>((resolve, reject) => {
+    // The model is twenty times as large as all parts together. Side by side they share a weak
+    // signal, and then the few that somebody has to wait for took more than twice as long.
+    const isComing = () => new Promise<void>((resolve, reject) => {
       model(() => resolve()).then(() => resolve(), (error) => {
         reject(error);
         this.fail(error);
       });
     });
-    Promise.all([parts(), isComing]).then(() => this.become('here'), (error) => this.fail(error));
+    parts().then(isComing).then(() => this.become('here'), (error) => this.fail(error));
   }
 
   /** For whoever finds out later that something is not there. */

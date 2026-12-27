@@ -254,6 +254,10 @@ On 84 test taps over seven computer-made objects, the first tap gave an outline 
 
 **Levelling the seam itself (2026-12-26, not used).** Known as seam levelling: the step in colour along the line where one resting position's pictures end is measured, and both sides take a share of it that fades with distance. Cubes kept their colours, and the case's beige became more even. Its ragged line only became softer, and 19 bench sets lost 0.12 dB on average, 14 of them a little and one gaining, with the same shapes. The line lies where neither position saw the rim well: that scan looked down by 59 degrees in the middle, two cubes by 40 and 45.
 
+**What is left of the shape error (2026-12-26).** Five bench scans of version 37 were held against their true shapes, with the sign kept. The middle of the error is between -0.1 and +0.4% of the object's size, so the surface is not too small or too large as a whole, also where up to 23% of it counts as "dented" (more than 1% too deep). What is left is waves of 0.3 to 1%, half a millimetre on a cube.
+
+**Smudges on a white toe cap are shade (2026-12-26).** The bench shoe has bluish spots there. The guess was that evening out the light between pictures takes paint beside a colour edge for shadow. Four other ways were tried on a shoe, a figure and a carton, with the same shapes: leaving out the light by place gave a hard seam (SSIM of the shoe 0.651 to 0.643), and trusting colour edges or odd pixels less changed nothing. The spots are in the pictures: that side of the shoe lies in shade, and shade is bluer than a yellow lamp. `evenLight.ts` takes out light that depends on which way a surface faces, not shadows that one part throws on another.
+
 **Filming from higher up (2026-12-26).** Seven flipped bench objects filmed 21 degrees higher, with nothing else changed, one run each: six lost 0.3 to 2.5 dB. A can got wavy sides (dented 1.2% before, 14.7% after). A cube lost 3.8 dB, because one half fitted in two ways and was left out. Version 36 keeps that half (4 of 4 builds, 16.4 to about 20.1 dB). The waviness remains.
 
 **Objects never tuned on (2026-12-26).** The usual bench has seven kinds of object, and the limits in the code were set on them and on real scans. So eight objects by others (Poly Haven, CC0: duck, gnome, bust, camera, elephant, cat, apple, video camera) were scanned in four ways: flipped, turned, from high up, and carelessly. With exact outlines and one build each, version 35 had every side in place in 31 of 32 scans, version 36 in 32 of 32 (20.2 to 26.5 dB). The one failure led to a change, so that scan is no longer unseen. A tea set of eight separate pieces fails in all three of its scans: one lump is left. The bench turns the pieces as if they were glued together, which nobody can do, so the scan itself is unfair, but losing the other pieces is not explained yet.
@@ -282,3 +286,13 @@ On 84 test taps over seven computer-made objects, the first tap gave an outline 
 - **Fine-tuning the cameras less exactly in between is not safe either.** The cameras fitted the pictures equally well (0.70 pixels), but a can that is turned three times came out with one side 143 degrees off, 4 times of 4, against 0 of 4 before.
 - **Joining the sides is what stands in the way.** In both cases the cameras were fine and the joining tipped over. Until it is steadier, anything that changes the cameras a little can cost a side.
 - **Solving four rows of the camera equations at a time** takes about three quarters of the time in Safari's engine, for 108 pictures. The finished cube was the same to the last byte. This was kept.
+
+**Scanning without the motion sensor (2026-12-26).** iPhones ask for it with a question of its own, right before the one for the camera, and that looks like being asked twice. Three real iPhone scans were built with its readings removed (version 38, one run each, on the Mac):
+
+| | With the sensor | Without |
+|---|---|---|
+| Cube with 88 pictures | upright, 47 pictures used | upright, 68 used |
+| Open earbud case, 92 pictures | upright, 65 used | clearly tilted, 89 used |
+| Cube with 70 pictures | upright, about 33 used | clearly tilted, green side torn at one edge, 60 used |
+
+All sides were there each time. What is lost: which way is up, the check for wrong cameras, and building from every second picture, which is only trusted when the sensor agrees. The guide while filming is less exact too, which this did not test.

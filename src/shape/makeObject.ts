@@ -12,6 +12,7 @@ import { evenLight } from './evenLight';
 import { judge, sideOf, spread, type Middle, type Side } from './fit';
 import { fillGaps } from './gaps';
 import { carve } from './grid';
+import { layInTurn, skinOf } from './inTurn';
 import { clearest, fallBack, joinParts, layTheSame, toldByPrint, SHARED, weightOf, type Part, type Joined } from './join';
 import { paint, type Paint } from './paint';
 import { placeOf, type Place } from './place';
@@ -21,7 +22,7 @@ import { openAxis, spinByPrint } from './spin';
 import { grow, joinDepths, pointsOn, type Solid } from './surface';
 import { lineUpOutlines } from './touching';
 import { layTogether, type LaidShot } from './moment';
-import { gist, moments, newlyShown, type Laid } from './strays';
+import { gist, moments, newlyShown, type Known } from './strays';
 import { layTiles, type Placed } from './tiles';
 import type { Turned } from './turned';
 import { largestUnseen } from './unseen';
@@ -103,7 +104,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
     ({ positions, table } = await putTogether(parts, crew, onProgress, options.log));
   } else table = placeOf(positions[0], points);
   const leftOut = all - positions.flat().length;
-  const strayed = options.strays?.length ? await layStrays(device, positions.flat(), table, options.strays, options) : { laid: [] };
+  const strayed = options.strays?.length ? await layStrays(device, positions.flat(), table, options.strays, options) : { laid: [], found: undefined };
   // Mostly none of them is used. So the surface is measured as if that were sure, while they are laid over the object.
   const { extra, made: { shots, views, place, grid, solid } } = await betOnNone(strayed.laid, async (found, isWanted) => {
     const report = (share: number) => (found.length ? undefined : onProgress('finishing', share));
@@ -117,7 +118,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
     const maps = await measureDepths(device, views, groups, place, { ...grid, allowed: grow(grid.allowed, detail, 1) }, NEIGHBOURS, isWanted);
     await report(0.4);
     return isWanted() ? { shots, views, place, grid, solid: joinDepths(maps, place, grid) } : null;
-  });
+  }, strayed.found);
   await onProgress('finishing', 0.6);
   // A straw makes the cubes larger, so there are more splats in each, and the print stays as fine as without it.
   const stretch = percentile(shots.map((shot) => shot.stretch), OFTEN);
@@ -149,37 +150,63 @@ const CUT_OFF = 2;
 
 /**
  * Pictures of moments between the positions, each as a position of its own, if they show something new.
- * `laid` is still to come when this is done, and by then only needs the helpers.
+ * `laid` is still to come when this is done, and by then only needs the helpers. `found` comes with the first of them, if there is one.
  */
-async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[], { crew, log }: Pick<MakeOptions, 'crew' | 'log'>): Promise<{ laid: Shot[][] | Promise<Shot[][]> }> {
+async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[], { crew, log }: Pick<MakeOptions, 'crew' | 'log'>): Promise<{ laid: Shot[][] | Promise<Shot[][]>; found?: Promise<void> }> {
   const whole = strays.filter(({ shot: { box, edge } }) => box.left > edge.left + CUT_OFF && box.top > edge.top + CUT_OFF && box.right < edge.right - CUT_OFF && box.bottom < edge.bottom - CUT_OFF);
   if (!whole.length) return { laid: [] };
   const some = spread(shots.length, KNOWN_BY).map((i) => shots[i]);
   const middle = { ...placeOf(some, []), ...table };
-  const { points, paint: colours } = await shapeOf(device, some, middle);
-  const known = { points, paint: colours, middle };
-  const chosen = spread(whole.length, MOST_STRAYS).map((i) => whole[i]);
-  const strayed = chosen.map(({ shot, room }) => ({ picture: shot.picture, view: viewOf(shot, STRAY_PIXELS), room }));
-  const laying = crew.all(moments(strayed).map((some) => ({ kind: 'lay', known: gist(known), strays: some }) as const));
+  const { points, paint: colours, maps } = await shapeOf(device, some, middle);
+  const atFirst = { points, paint: colours, middle };
+  /** Everything that is known of the object by now. */
+  const seen = { shots: [...some], views: some.map((shot) => viewOf(shot, DEPTH_PIXELS)) };
+  const strayed = moments(spread(whole.length, MOST_STRAYS).map((i) => ({ ...whole[i], picture: whole[i].shot.picture, view: viewOf(whole[i].shot, STRAY_PIXELS) })));
   /** One by itself, if it goes with what is known. */
   const alone = ({ shot }: LaidShot): Shot[][] => {
     const { motions } = lineUpOutlines([some, [shot]], middle);
     const lined = { ...shot, camera: { ...shot.camera, ...chain(shot.camera, motions[1]) } };
     return outlinesAgree(some, [lined], middle) ? [[lined]] : [];
   };
-  const use = (laid: (Laid | null)[]) => moments(chosen.map(({ shot, room }, i) => ({ picture: shot.picture, shot, room, way: laid[i] }))).flatMap((moment): Shot[][] => {
-    const there = moment.flatMap(({ shot, room, way }) => {
-      const fresh = way ? newlyShown(known, way.pose) : 0;
-      log?.(`picture ${shot.picture} ${way ? `fits the object, off by ${way.misfit.toFixed(2)} and ahead by ${way.lead.toFixed(2)}, with ${(fresh * 100).toFixed(1)}% new` : 'fits nowhere for sure'}`);
-      return way ? [{ shot: { ...shot, camera: { ...shot.camera, ...way.pose } }, room, fresh }] : [];
-    });
-    if (!there.some(({ fresh }) => fresh > NEW)) return [];
-    const together = layTogether(some, there, middle);
-    const used = together ? [together] : there.filter(({ fresh }) => fresh > NEW).flatMap(alone);
-    log?.(`used ${used.flat().map(({ picture }) => picture).join(', ') || 'none'} of them, ${together ? 'as one' : 'each by itself'}`);
-    return used;
-  });
-  return { laid: laying.then((laid) => use(laid.flat())) };
+  let isFound = () => {};
+  return {
+    found: new Promise((resolve) => { isFound = resolve; }),
+    laid: layInTurn<Known, (typeof strayed)[number], Shot[]>(atFirst, strayed, {
+      async lay(known, left) {
+        const less = gist(known);
+        const laid = await crew.all(left.map((some) => ({ kind: 'lay', known: less, strays: some.map(({ picture, view, room }) => ({ picture, view, room })) }) as const));
+        left.forEach((some, i) => some.forEach(({ picture }, j) => { if (!laid[i][j]) log?.(`picture ${picture} fits nowhere for sure`); }));
+        return laid;
+      },
+      async check(known, moment, laid) {
+        const [now] = await crew.all([{ kind: 'lay', known: gist(known), strays: moment.map(({ picture, view }, i) => ({ picture, view, laid: laid[i] })) } as const]);
+        const still = now.every((way, i) => way || !laid[i]);
+        if (!still) log?.(`pictures ${moment.map(({ picture }) => picture).join(', ')} no longer fit, by what the others showed`);
+        return still ? now : null;
+      },
+      use(moment, laid) {
+        const there = moment.flatMap(({ shot, room }, i) => {
+          const way = laid[i];
+          if (!way) return [];
+          // Two moments may show the same new side, and both are of use: the second may see it, or a side beside it, from a better angle.
+          const fresh = newlyShown(atFirst, way.pose);
+          log?.(`picture ${shot.picture} fits the object, off by ${way.misfit.toFixed(2)} and ahead by ${way.lead.toFixed(2)}, with ${(fresh * 100).toFixed(1)}% new`);
+          return [{ shot: { ...shot, camera: { ...shot.camera, ...way.pose } }, room, fresh }];
+        });
+        if (!there.some(({ fresh }) => fresh > NEW)) return [];
+        const together = layTogether(some, there, middle);
+        const used = together ? [together] : there.filter(({ fresh }) => fresh > NEW).flatMap(alone);
+        log?.(`used ${used.flat().map(({ picture }) => picture).join(', ') || 'none'} of them, ${together ? 'as one' : 'each by itself'}`);
+        if (used.length) isFound();
+        return used;
+      },
+      learn(_, used) {
+        seen.shots.push(...used.flat());
+        seen.views.push(...used.flat().map((shot) => viewOf(shot, DEPTH_PIXELS)));
+        return { ...skinOf(seen.shots, seen.views, maps, middle, PART_DETAIL), middle };
+      },
+    }).then((used) => used.sort((a, b) => a[0].picture - b[0].picture)),
+  };
 }
 
 /** The pictures of all positions that go together, as if the object had never moved from where it lay in the first. */

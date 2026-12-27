@@ -22,12 +22,25 @@ describe('Tools', () => {
   it('lets nobody start before the parts of the page are here', async () => {
     const { parts, seen, tools, arrive } = set();
     tools.fetch();
-    arrive(0.1);
     await soon();
     expect(seen).toEqual(['arriving']);
     parts.resolve();
     await soon();
+    arrive(0.1);
+    await soon();
     expect(seen).toEqual(['arriving', 'here']);
+  });
+
+  it('fetches the outline model only after the parts, so that both do not share a weak signal', async () => {
+    let asked = false;
+    let done = () => {};
+    const tools = new Tools({ parts: () => new Promise<void>((resolve) => (done = resolve)), model: async () => void (asked = true) });
+    tools.fetch();
+    await soon();
+    expect(asked).toBe(false);
+    done();
+    await soon();
+    expect(asked).toBe(true);
   });
 
   it('does not wait for the whole outline model, only until it is on its way', async () => {
@@ -54,6 +67,7 @@ describe('Tools', () => {
     const { parts, model, seen, tools, arrive } = set();
     tools.fetch();
     parts.resolve();
+    await soon();
     arrive(0.5);
     await soon();
     model.reject(new Error('it stopped arriving'));

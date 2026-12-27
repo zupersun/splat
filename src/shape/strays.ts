@@ -4,7 +4,7 @@
 // it: every way to turn the object is tried, and its outline and colours decide.
 // Sides that nobody has filmed yet may have any colour.
 
-import type { Middle } from './fit';
+import { spread, type Middle } from './fit';
 import type { Paint } from './paint';
 import type { View } from './shot';
 import type { Points } from './surface';
@@ -69,21 +69,60 @@ interface Small {
   box: { left: number; top: number; right: number; bottom: number };
 }
 
-/** Lays pictures over the object. Null when nothing fits at all. */
-export function layer({ points, paint, middle }: Known): (view: View, near?: Motion) => Laid | null {
+interface Way {
+  pose: Motion;
+  misfit: number;
+}
+
+/** Compares pictures with the object. */
+interface Over {
+  /** The ways in which a picture fits, the best first. None when it does not fit at all. */
+  ways(view: View, near?: Motion): Way[];
+  /** Pictures between which only the phone moved, by `steps` from the first. Only the object is moved, never one of them against another. */
+  asOne(views: View[], steps: Motion[], near: Motion): { poses: Motion[]; each: number[]; misfit: number };
+}
+
+function over({ points, paint, middle }: Known): Over {
   const models = [ROUGH, MIDDLING, FINE].map(({ points: count }) => thinOut(points, paint, middle, count));
-  return (view, near) => {
+  const ready = new Map<View, { pictures: Small[]; scorers: ReturnType<typeof scorer>[] }>();
+  const readied = (view: View) => {
     const pictures = [ROUGH, MIDDLING, FINE].map(({ size }) => shrink(view, size));
-    const scorers = models.map((model, i) => scorer(model, pictures[i]));
+    const made = { pictures, scorers: models.map((model, i) => scorer(model, pictures[i])) };
+    ready.set(view, made);
+    return made;
+  };
+  const ways = (view: View, near?: Motion) => {
+    const { pictures, scorers } = ready.get(view) ?? readied(view);
     const placed = (near ? [inReaches(near, middle).R] : EVEN_TURNS).flatMap((R) => {
       const pose = placedBy(models[0], pictures[0], R);
       return pose ? [{ pose, misfit: scorers[0](pose) }] : [];
     });
     const rough = distinct(placed, SAME, PROMISING).map(({ pose }) => refine(scorers[1], pose, 0.14, 0.03));
     const fine = distinct(rough, SAME, FINALISTS).map(({ pose }) => refine(scorers[2], pose, 0.03, 0.002));
-    const [best, second] = distinct(fine, RIVAL, 2);
-    return best ? { pose: fromReaches(best.pose, middle), misfit: best.misfit, lead: second ? second.misfit - best.misfit : Infinity } : null;
+    return fine.map(({ pose, misfit }) => ({ pose: fromReaches(pose, middle), misfit })).sort((a, b) => a.misfit - b.misfit);
   };
+  const asOne: Over['asOne'] = (views, steps, near) => {
+    const scores = views.map((view) => (ready.get(view) ?? readied(view)).scorers[2]);
+    const all = (first: Motion) => steps.map(({ R, t }) => chain({ R, t: scale(t, 1 / middle.reach) }, first));
+    const eachOf = (first: Motion) => all(first).map((pose, i) => Math.min(MOST, scores[i](pose)));
+    const { pose, misfit } = refine((first) => eachOf(first).reduce((sum, one) => sum + one, 0) / views.length, inReaches(near, middle), 0.03, 0.004);
+    return { poses: all(pose).map((one) => fromReaches(one, middle)), each: eachOf(pose), misfit };
+  };
+  return { ways, asOne };
+}
+/** What a picture counts at most that does not fit at all. */
+const MOST = 1.5;
+
+/** The best of them, and how far it is ahead. */
+function surest(ways: Way[]): Laid | null {
+  const [best, second] = distinct(ways, RIVAL, 2);
+  return best ? { pose: best.pose, misfit: best.misfit, lead: second ? second.misfit - best.misfit : Infinity } : null;
+}
+
+/** Lays pictures over the object. Null when nothing fits at all. */
+export function layer(known: Known): (view: View, near?: Motion) => Laid | null {
+  const { ways } = over(known);
+  return (view, near) => surest(ways(view, near));
 }
 
 /** A picture that belongs to no resting position. */
@@ -93,31 +132,86 @@ export interface Stray {
   view: View;
   /** Where the room says the camera was, if it does. */
   room?: Motion;
+  /** How it was laid when less was known of the object. Then it is only seen whether that still holds. */
+  laid?: Laid | null;
 }
 
 /** How badly a picture may fit, and how much better than in any other way. In computer-made scans and a real one, the right ones had at most 0.57 and at least 0.07. Three with 0.57 to 0.70, and 0.06 to 0.08, were 32 to 147 degrees off. */
 const [FITS, SURELY] = [0.6, 0.065];
 export const isSure = ({ misfit, lead }: Pick<Laid, 'misfit' | 'lead'>): boolean => misfit < FITS && lead > SURELY;
+/** Where it was laid before, it may fit this much worse once more is known. A side of unknown colour costs UNKNOWN, one of the wrong colour up to 1. */
+const WORSE_NOW = 0.02;
 /** With a start from another picture, it may fit this much worse than that one. */
 const WORSE = 0.12;
 
+/** Pictures of a moment that say how the object lay, and ways that they are asked about. Only the first and the last propose any: they differ the most. */
+const [JUDGES, PROPOSED] = [4, 12];
+
+/**
+ * Lays all pictures of a moment over the object as one. A single picture may fit
+ * better in a wrong way, by a shadow or by a side that nobody has filmed, and
+ * then looks sure of it. All of them seldom make the same mistake. They have to
+ * share one way exactly: if each may shift the object a little, wrong ways fit
+ * too well. Null if the object was turned in between, or if the room does not
+ * say where the phone was.
+ */
+function layAsOne({ ways, asOne }: Over, strays: Stray[]): (Laid | null)[] | null {
+  const rooms = strays.flatMap(({ room }) => room ?? []);
+  if (strays.length < 2 || rooms.length < strays.length) return null;
+  const judges = spread(strays.length, JUDGES);
+  const [views, first] = [judges.map((i) => strays[i].view), undo(rooms[judges[0]])];
+  const steps = judges.map((i) => chain(rooms[i], first));
+  const ends = [0, judges.length - 1].map((j) => ({ j, own: ways(views[j]) }));
+  const proposed = ends.flatMap(({ j, own }) => own.map(({ pose, misfit }) => ({ pose: chain(undo(steps[j]), pose), misfit })));
+  const judged = distinct(proposed, SAME, PROPOSED).map(({ pose }) => {
+    const { poses, each, misfit } = asOne(views, steps, pose);
+    return { pose: poses[0], poses, each, misfit };
+  });
+  const best = surest(judged);
+  if (!best) return strays.map(() => null);
+  const { poses, each } = judged.find(({ pose }) => pose === best.pose)!;
+  // It was turned if the first and the last picture are both sure, of clearly different ways.
+  const [from, to] = ends.map(({ j, own }) => {
+    const alone = surest(own);
+    return alone && isSure(alone) ? chain(undo(steps[j]), alone.pose).R : null;
+  });
+  if (from && to && degreesApart(from, to) > RIVAL && ends.some(({ j, own }) => each[j] > own[0].misfit + WORSE)) return null;
+  const sure = best.misfit < FIT_AS_ONE && best.lead > SURELY_AS_ONE;
+  return strays.map((_, i) => {
+    const j = judges.indexOf(i);
+    return sure && each[j] < FIT_AS_ONE ? { pose: poses[j], misfit: each[j], lead: best.lead } : null;
+  });
+}
+/** When several agree, each may fit a little worse. In 188 moments with known answers, 130 were then right and 2 wrong. Each picture by itself: 124 and 19. */
+const [FIT_AS_ONE, SURELY_AS_ONE] = [0.7, 0.075];
+
 /**
  * Lays each of them over the object. Null for those that fit nowhere, or in more
- * than one way. The object mostly lay still from one picture to the next, so one
- * that is sure tells where to look for its neighbours.
+ * than one way. The object mostly lay still from one picture to the next, so
+ * they are first asked together, and one that is sure tells where to look for
+ * its neighbours.
  */
 export function layAll(known: Known, strays: Stray[]): (Laid | null)[] {
-  const lay = layer(known);
-  const found: (Laid | null)[] = strays.map(() => null);
+  const compared = over(known);
+  const lay = (view: View, near?: Motion) => surest(compared.ways(view, near));
+  let found: (Laid | null)[] = strays.map(() => null);
   const near = (i: number, from: number): Laid | null => {
     const [here, there, sure] = [strays[i]?.room, strays[from]?.room, found[from]];
     if (!here || !there || !sure) return null;
     const laid = lay(strays[i].view, chain(chain(here, undo(there)), sure.pose));
     return laid && laid.misfit < Math.min(FITS, sure.misfit + WORSE) ? { ...laid, lead: sure.lead } : null;
   };
+  if (strays.some(({ laid }) => laid)) {
+    return strays.map(({ view, laid }) => {
+      const now = laid && lay(view, laid.pose);
+      return now && now.misfit < laid.misfit + WORSE_NOW ? { ...now, lead: laid.lead } : null;
+    });
+  }
+  const asOne = layAsOne(compared, strays);
+  if (asOne) found = asOne;
   strays.forEach(({ view }, i) => {
-    found[i] = near(i, i - 1);
-    if (found[i]) return;
+    found[i] ??= near(i, i - 1);
+    if (found[i] || asOne) return;
     const laid = lay(view);
     if (laid && isSure(laid)) found[i] = laid;
   });

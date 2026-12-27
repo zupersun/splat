@@ -45,6 +45,12 @@ describe('betOnNone', () => {
     expect(calls[1]).toEqual({ extra: ['one'], done: 50 });
   });
 
+  it('stops as soon as it is clear that something will come', async () => {
+    const { calls, make } = maker(20);
+    expect(await betOnNone(soon(['one'], 80), make, soon(0, 6))).toEqual({ extra: ['one'], made: 'made with 1' });
+    expect(calls[0].done).toBeLessThan(20);
+  });
+
   it('begins anew when something comes after it was done', async () => {
     const { calls, make } = maker(1);
     expect(await betOnNone(soon(['one'], 30), make)).toEqual({ extra: ['one'], made: 'made with 1' });

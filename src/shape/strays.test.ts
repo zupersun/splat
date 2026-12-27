@@ -6,7 +6,7 @@ import { viewOf } from './shot';
 import { evenTurns, gist, isSure, layAll, layer, moments, newlyShown, type Known } from './strays';
 import { joinDepths, pointsOn } from './surface';
 import { lookAt, ring, shoot, trueDepths } from './testBox';
-import { chain, degreesApart, turnAround, type Motion, type Vec3 } from './vec';
+import { chain, degreesApart, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
 
 const HALF: Vec3 = [0.5, 0.4, 0.3];
 
@@ -73,31 +73,58 @@ it('leaves out what fits in more than one way', () => {
   expect(layAll(grey, [{ picture: 0, view }])).toEqual([null]);
 }, 60_000);
 
-/** Only the green side keeps its colour. */
-function onlyGreen<C extends ArrayLike<number> & { [i: number]: number }>(colours: C, grey: number): C {
-  for (let i = 0; i < colours.length; i += 3) {
-    if (colours[i + 1] > 1.4 * Math.max(colours[i], colours[i + 2])) continue;
-    colours[i] = colours[i + 1] = colours[i + 2] = grey;
-  }
-  return colours;
-}
-
-it('lets a sure picture help the one beside it, but not when the object was turned in between', () => {
+it('lays each picture by itself when the object was turned in between', () => {
   const box = known();
-  onlyGreen(box.paint.colour, 0.5);
-  box.paint.filmed.fill(1); // Or the side that nobody filmed would tell.
-  const [green, other] = [from([1.6, 1.3, 1.7]), from([1.9, 1.3, -1.7])];
-  const shown = (pose: Motion) => {
+  const [before, after] = [from([1.6, 1.3, 1.7]), from([1.9, 1.3, -1.7])];
+  // The phone stood still, so the room says that nothing changed.
+  const laid = layAll(box, [before, after].map((pose, i) => ({ picture: i, view: picture(pose), room: before })));
+  expect(degreesApart(laid[0]!.pose.R, before.R)).toBeLessThan(5);
+  expect(degreesApart(laid[1]!.pose.R, after.R)).toBeLessThan(5);
+}, 60_000);
+
+it('asks all pictures of a moment which way the object lay, when each of them allows two', () => {
+  const box = known();
+  // The side towards +x is green and the one towards +y red. The rest is grey.
+  const [green, red, grey] = [[0.1, 0.6, 0.1], [0.7, 0.1, 0.1], [0.5, 0.5, 0.5]];
+  const { count, facing } = box.points;
+  for (let i = 0; i < count; i++) box.paint.colour.set(facing[i * 3] > 0.7 ? green : facing[i * 3 + 1] > 0.7 ? red : grey, i * 3);
+  box.paint.filmed.fill(1);
+  const shown = (pose: Motion, side: number[], axis: number) => {
     const view = picture(pose);
-    onlyGreen(view.rgb, 128);
+    const { camera: { f, cx, cy }, size, rgb } = view;
+    const eye = undo(pose).t;
+    for (let q = 0; q < size * size; q++) {
+      const ray = turn(undo(pose).R, [((q % size) - cx) / f, (Math.floor(q / size) - cy) / f, 1]);
+      const far = (HALF[axis] - eye[axis]) / ray[axis];
+      const hit = ray.map((v, k) => eye[k] + v * far);
+      const onSide = hit.every((v, k) => k === axis || Math.abs(v) < HALF[k]);
+      rgb.set((onSide ? side : grey).map((v) => v * 255), q * 3);
+    }
     return view;
   };
-  expect(layAll(box, [{ picture: 0, view: shown(other), room: other }])).toEqual([null]);
-  const [a, b] = [{ picture: 0, view: shown(green), room: green }, { picture: 1, view: shown(other), room: other }];
-  expect(degreesApart(layAll(box, [a, b])[1]!.pose.R, other.R)).toBeLessThan(5);
-  expect(degreesApart(layAll(box, [b, a])[0]!.pose.R, other.R)).toBeLessThan(5);
-  // The phone stood still, so the room says that nothing changed.
-  expect(layAll(box, [a, { ...b, room: green }])[1]).toBeNull();
+  const [a, b] = [from([0, 2.2, 1.6]), from([2.2, 0, 1.6])];
+  const [redSide, greenSide] = [{ picture: 0, view: shown(a, red, 1), room: a }, { picture: 1, view: shown(b, green, 0), room: b }];
+  expect(layAll(box, [redSide])).toEqual([null]);
+  expect(layAll(box, [greenSide])).toEqual([null]);
+  const laid = layAll(box, [redSide, greenSide]);
+  expect(degreesApart(laid[0]!.pose.R, a.R)).toBeLessThan(5);
+  expect(degreesApart(laid[1]!.pose.R, b.R)).toBeLessThan(5);
+  // Of a longer moment only some are asked. The others follow them.
+  const longer = layAll(box, [redSide, redSide, redSide, greenSide, greenSide, greenSide]);
+  longer.forEach((way, i) => expect(degreesApart(way!.pose.R, (i < 3 ? a : b).R)).toBeLessThan(5));
+}, 60_000);
+
+it('only checks a picture where it was laid before, and drops it when it fits worse there by now', () => {
+  const box = known();
+  const pose = from([1.6, 1.3, 1.7]);
+  const stray = { picture: 0, view: picture(pose) };
+  const laid = layer(box)(stray.view)!;
+  const again = layAll(box, [{ ...stray, laid }])[0]!;
+  expect(degreesApart(again.pose.R, pose.R)).toBeLessThan(3);
+  expect(again.lead).toBe(laid.lead);
+  // Meanwhile it turned out that the object looks different there.
+  const other = { ...box, paint: { ...box.paint, colour: box.paint.colour.map((_, i, all) => all[i - (i % 3) + ((i + 1) % 3)]) } };
+  expect(layAll(other, [{ ...stray, laid }])).toEqual([null]);
 }, 60_000);
 
 it('shares out the pictures by moment, and tells workers no more than they need', () => {

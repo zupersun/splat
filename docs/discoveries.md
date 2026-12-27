@@ -1023,3 +1023,33 @@ Each of them passed the check of its outline. Together they contradicted each ot
 **Limits.** Colours do not change with the angle, which ours do not either. A scan full of loose pieces (a glass jar) keeps a few edges where more than two faces meet. How the colours look in Quick Look on an iPhone is not checked yet.
 
 **How new.** *Known parts.* Surface nets and texture baking are standard. That a splat file can be turned back into its surface this directly follows from how ours are made.
+
+---
+
+## 36. Several glimpses of the object must be placed in turn
+
+**The problem.** Whoever tips an object over and then turns it a few times often leaves it for only a second each time. Such a glimpse makes no shape of its own, so its pictures are laid on the object as it is known from the rest ([`strays.ts`](../src/shape/strays.ts)). A side that nobody filmed may have any colour. Each glimpse was laid by itself, and on a real cube two of them claimed the same unknown side: the first showed it green, which was right, and the second put red there. Two sides came out as a murky mix of green, orange and red.
+
+**What we do instead** ([`inTurn.ts`](../src/shape/inTurn.ts)). The surest glimpse comes first, and the rough shape and its colours are made again with its pictures. The next one has to fit what is known by then. If it no longer does, it is searched for once more at the end, with everything that the others showed.
+
+**Evidence.** Replayed with the cameras that the iPhone had found, the cube has six clean sides, and the glimpse that had been a quarter turn off is used in its right place. Seven computer-made objects were cut down to 15 pictures of one way they lay, which go only part of the way around, and four pictures of every other way, in three variations. Before, 5 sides were added right and 3 wrong (more than 10 degrees off), now 7 and 2. Seven of eight real scans did not change by a byte, and the eighth looks the same.
+
+**Limits.** The first glimpse has nothing to be checked against. If that one is wrong, the others may follow it. The two wrong ones above were such a case, a cube in both versions. Entry 37 is about that. Looking again takes about 1.5 seconds on a Mac, and only when there are several glimpses.
+
+**How new.** *Known principle.* Adding pictures one at a time, the surest first, is how cameras are usually found. Here it is used for how an object lay.
+
+---
+
+## 37. All pictures of a glimpse must agree on one position
+
+**The problem.** A single picture can be sure and wrong. A shadow, or a side that nobody has filmed and that may have any colour, can make a wrong way fit better than the right one. Of 188 glimpses with known answers (14 computer-made objects, four pictures each), 124 were laid right and 19 wrong, by up to 180 degrees.
+
+**What we do instead** (`layAsOne` in [`strays.ts`](../src/shape/strays.ts)). Between the pictures of one glimpse only the phone moved, and the room says by how much. So the first and the last picture propose ways in which the object may have lain, and up to four pictures judge every proposal together. They share one position exactly.
+
+**What went wrong first.** In a first version every picture could shift the object a little for itself. That also got rid of the wrong ones, but in full builds it left out sides that had been right before. Wrong ways had fitted almost as well, because the object could lie a little differently in each picture. With one position for all, they no longer do.
+
+**Evidence.** Of the 188 glimpses, 130 are now right and 2 wrong. In full builds, with the seven objects in three variations and eight others in one, 13 sides were added right and 2 wrong before, and 13 right and none wrong now. The limits were chosen with the same 188 glimpses, so on new objects the result may be a little worse. Seven of nine real scans did not change by a byte. The other two are cubes, and all six sides of both look clean.
+
+**Limits.** An object that looks alike from several sides, such as a can or an apple, may still be laid wrongly. Which sides are found changed a little too: a box lost two, a figure gained four. If the first and the last picture are both sure of different ways, the object was turned in between, and every picture stands for itself as before.
+
+**How new.** *Known principle.* Solving for one motion from several pictures is common. Here it decides how an object lay that is only partly known.
