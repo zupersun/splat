@@ -1175,3 +1175,36 @@ White surfaces on them went from about 1.38 / 1 / 0.68 to 1.00 / 1 / 0.89. Build
 **Limits.** All of these stood on wood; the numbers in the formula were chosen on them, and other tables are only tested with made-up pictures. A lamp that is yellow itself is only partly taken out. Something that is truly cream may come out a little too white. What the film has lost can't come back: one cube's white side had almost no blue left, and stays slightly yellow. Without a motion sensor the usual way of holding a phone is assumed.
 
 **How new.** That neighbouring surfaces colour each other is well known, and methods that calculate all the light of a scene handle it. We have not searched for whether a scanner has read it off the table like this.
+
+---
+
+## 44. Where depth fails, ask what the outlines and the print leave possible
+
+**The problem.** White, shiny things came out lumpy, with peaks and craters. On a side without print the measured depth is wrong, and it is wrong alike in every picture. On a glossy white case 74% of the depths were too deep and 4% too near. Among the depths that looked clear, 57% were still too deep. So neither more pictures nor smoothing helps.
+
+**What is normally done.** Methods that optimise add a rule that neighbouring points should lie smoothly, or use a trained network that guesses depth from a single picture. The first keeps an error that all pictures share. The second is a large download, and it guesses.
+
+**What we do instead** ([`smoothShape.ts`](../src/shape/smoothShape.ts), [`refused.ts`](../src/shape/refused.ts)).
+
+1. *Collect what is certain.* That is print which shows in nearly every picture facing it (a highlight wanders, and is gone in most), and the lines along which the outlines touch the object.
+2. *Lay the smoothest shape through that.* It is a distance from the surface that bends as little as possible, found on 64 × 64 × 64 cubes.
+3. *Let it vote where there is no print.* The depths hardly count there. Near print nothing changes.
+4. *Ask the pictures.* By itself this fills a plain cup, because a cup and a solid block have nearly the same outlines. So the pictures are compared on every place that would be filled. They differed by 1.0 to 2.5% in brightness over false holes (three scans of two white cases), and by 5.0 to 5.5% over the insides of cups (three scans of two), where the shade moves from picture to picture. Above 3.5% the surface stays as it was measured.
+
+**Attempts that failed.** Comparing larger patches of the pictures (more holes on most objects). A preference for depths near the outlines (the real case grew horns, since outlines leave roofs above an object). Smoothing over wide areas (crumbs, and ruffled print on a mug). Letting the smooth shape only add, never remove (a wedge on a case that had been turned).
+
+**Evidence.** Share of the true surface with a hole deeper than 4% of the object's size, and the typical distance from the true surface in small cubes, of which 128 go across the grid:
+
+| | holes before | after | distance before | after |
+|---|---|---|---|---|
+| Glossy case | 36.9% | 0% | 5.9 | 0.9 |
+| Glossy case, turned over | 27.7% | 0.3% | 4.6 | 3.9 |
+| Bulb | 0.1% | 0% | 0.36 | 0.28 |
+| White cup | 0.3% | 0.3% | | |
+| White carton | 0% | 0% | 1.4 | 1.8 |
+
+A teapot, a mug, a shoe and a cat figure stay as good as they were. A real earbud case lost its lumps and peaks.
+
+**Limits.** Flat plain sides bulge a little: the top of the carton by about one cube more than before. The turned case still has a hump. Chrome is mostly left as it was, because its pictures never agree. It takes about 0.5 seconds more on a Mac; the iPhone is not measured. The numbers were set on these same objects, and the 3.5% on only seven.
+
+**How new.** *Known idea, new combination.* The smooth shape follows Calakli and Taubin (Smooth Signed Distance Surface Reconstruction, 2011). We have not searched for the test with the pictures.

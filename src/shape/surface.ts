@@ -6,7 +6,9 @@ import { lidsOn } from './hollows';
 import { iron } from './iron';
 import { keepPieces } from './pieces';
 import type { Place } from './place';
+import { refused } from './refused';
 import type { View } from './shot';
+import { smoothShape, type SmoothShape } from './smoothShape';
 import { normalize, positionOf, type Vec3 } from './vec';
 
 /** How far each cube is from the surface, cut off at -1 (inside) and 1 (outside). */
@@ -41,6 +43,19 @@ const ROUGH_OUTLINE_VOTE = 0.5;
  * on 17% of its surface instead of 13%, and a teapot on 8% instead of 2.5%.
  */
 const [PLAIN, PLAIN_VOTE] = [0.08, 0.15];
+/**
+ * That does not help where every picture is plain. There the smoothest shape that fits print and outlines gets this many
+ * clear votes, and the depths next to none: they were too deep on 74% of a shiny white case, and too near on 4%. How much
+ * print there must be around a place for the depths to count again, a little and fully.
+ */
+const [SMOOTH_VOTE, PLAIN_DEPTHS, SOME_PRINT, MUCH_PRINT] = [1, 0.02, 0.05, 0.25];
+/**
+ * The smooth shape fills. It may take something away only where the depths call it empty too, by this share of them, a little
+ * and fully, or where nobody measured anything. By itself it cut dents into a bulb, whose depths were right.
+ */
+const [MAY_CUT, DOUBTS, DENIES, NOBODY] = [0.1, 0.4, 0.7, 0.1];
+/** Of all votes, this much more must say "inside" where the smooth shape has its say. */
+const STRICTER = 0.05;
 /** Contrast is measured this many pixels to each side. */
 const CONTRAST_AROUND = 3;
 /**
@@ -99,7 +114,9 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
   const near = grow(allowed, side, 2);
   const edges = maps.map((m) => distanceToOutline(m.view));
   const limit = outlineDistance(maps.map((m) => m.view), edges, place, grid, near, cutOff);
-  const { voted, held } = vote(maps, limit, grid, near, cutOff, fill);
+  const views = maps.map((m) => m.view);
+  const emptyVotes = fill ? views.map(emptyVote) : null;
+  const { voted, held } = vote(maps, limit, grid, near, cutOff, emptyVotes);
   const inner = within(near, side);
   const box = boxAround(near, side, 1);
   const settle = (from: Float32Array, rounds: number) => {
@@ -109,7 +126,24 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
     return { followed, distance };
   };
   let { followed, distance } = settle(voted, FOLLOW_ROUNDS);
-  const views = maps.map((m) => m.view);
+  if (emptyVotes) {
+    // The same again, with the smooth shape having a say where there is no print, and that wherever the pictures do not mind.
+    const measured = distance;
+    const [depthsSay, depthsHold] = [voted.slice(), held.slice()];
+    const again = vote(maps, limit, grid, near, cutOff, emptyVotes, smoothShape(maps, emptyVotes, edges, grid));
+    voted.set(again.voted);
+    held.set(again.held);
+    ({ followed, distance } = settle(voted, FOLLOW_ROUNDS));
+    const back = refused(measured, distance, views, grid, grid.cell / cutOff);
+    let any = false;
+    for (let j = 0; j < back.length; j++) {
+      if (!back[j]) continue;
+      any = true;
+      voted[j] = depthsSay[j];
+      held[j] = depthsHold[j];
+    }
+    if (any) ({ followed, distance } = settle(voted, FOLLOW_ROUNDS));
+  }
   for (let round = 0; fill && round < LID_ROUNDS; round++) {
     const lids = lidsOn(distance, limit, views, grid, grid.cell / cutOff);
     if (!lids.size) break;
@@ -166,14 +200,13 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
 // and take apart no lists (`const [a, b] = …`) in there, because in Safari that
 // took longer than the calculation.
 
-/** For every cube, how far it is from the surface as the pictures see it, and how sure they are. `fine` is for the final surface. */
-function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number, fine: boolean): { voted: Float32Array; held: Float32Array } {
+/** For every cube, how far it is from the surface as the pictures see it, and how sure they are. `emptyVotes` are for the final surface. */
+function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number, emptyVotes: Float32Array[] | null, smooth: SmoothShape | null = null): { voted: Float32Array; held: Float32Array } {
   const voted = new Float32Array(side ** 3).fill(1);
   const held = new Float32Array(side ** 3).fill(1);
-  const says = new Float64Array(maps.length + 1);
-  const worths = new Float64Array(maps.length + 1);
-  const outlineVote = fine ? OUTLINE_VOTE : ROUGH_OUTLINE_VOTE;
-  const emptyVotes = fine ? maps.map((m) => emptyVote(m.view)) : [];
+  const says = new Float64Array(maps.length + 2);
+  const worths = new Float64Array(maps.length + 2);
+  const outlineVote = emptyVotes ? OUTLINE_VOTE : ROUGH_OUTLINE_VOTE;
   let i = 0;
   for (let c = 0; c < side; c++) {
     const z = origin[2] + (c + 0.5) * cell;
@@ -186,6 +219,10 @@ function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Gri
         worths[0] = outlineVote;
         let n = 1;
         let sum = 0;
+        const plain = smooth ? 1 - Math.max(0, Math.min(1, (smooth.print[i] - SOME_PRINT) / (MUCH_PRINT - SOME_PRINT))) : 0;
+        const least = 1 - plain * (1 - PLAIN_DEPTHS);
+        let empty = 0;
+        let full = 0;
         for (let j = 0; j < maps.length; j++) {
           const { view: { camera: k, size }, depth, clear, agree } = maps[j];
           const { R, t, f } = k;
@@ -199,13 +236,25 @@ function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Gri
           if (say < -1) continue; // Hidden behind the surface: this picture cannot tell.
           const sure = Math.min(1, clear[q] / CLEAR);
           let worth = sure * sure * WORTH[Math.min(2, agree[q])];
-          if (fine && say > 0) worth *= emptyVotes[j][q];
-          else if (fine && say < -BEHIND) worth *= (1 + say) / (1 - BEHIND);
+          if (emptyVotes && smooth) {
+            if (say > 0) empty += worth;
+            else full += worth;
+            worth *= Math.max(least, (emptyVotes[j][q] - PLAIN_VOTE) / (1 - PLAIN_VOTE));
+          }
+          if (emptyVotes && say > 0) worth *= emptyVotes[j][q];
+          else if (emptyVotes && say < -BEHIND) worth *= (1 + say) / (1 - BEHIND);
           if (worth < 0.004) continue;
           n = insert(says, worths, n, Math.min(1, say), worth);
           sum += worth;
         }
-        const enough = (sum + outlineVote) * VOTE;
+        if (smooth && plain) {
+          const at = Math.max(limit[i], Math.min(1, (smooth.distance[i] * cell) / cutOff));
+          const denied = Math.max(0, Math.min(1, ((empty + NOBODY) / (empty + full + NOBODY) - DOUBTS) / (DENIES - DOUBTS)));
+          const worth = SMOOTH_VOTE * plain * (at > 0 ? MAY_CUT + (1 - MAY_CUT) * denied : 1);
+          n = insert(says, worths, n, Math.max(-1, at), worth);
+          sum += worth;
+        }
+        const enough = (sum + outlineVote) * (VOTE + STRICTER * plain);
         let counted = 0;
         let last = 0;
         while ((counted += worths[last]) < enough && last < n - 1) last++;

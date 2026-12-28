@@ -417,3 +417,37 @@ export function makeObject(name) {
   const restHeight = (q) => -Math.min(...points.map((p) => V(0, 0, 0).copy(p).applyQuaternion(q).y));
   return { object, size, radius, restHeight, grip: grip ?? Math.min(size.x, size.z) / 2, flip: new THREE.Quaternion().setFromEuler(new THREE.Euler(...flip)) };
 }
+
+// Plain and white, with hardly anything to see on them: a rounded case with a slot, a carton, a cup and a bulb.
+// Depth fails on the first and the last, and must not be corrected inside the cup.
+function smoothShape(rx, ry, rz, power, bulge = 0) {
+  const g = new THREE.SphereGeometry(1, 160, 110), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = (Math.abs(x) ** power + Math.abs(y) ** power + Math.abs(z) ** power) ** (-1 / power), wide = 1 + bulge * y * k;
+    p.setXYZ(i, x * k * rx * wide, y * k * ry, z * k * rz * wide);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const plainWhite = () => new THREE.MeshPhysicalMaterial({ color: '#f1f1ef', roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.12 });
+OBJECTS.plaincase = { flip: [Math.PI / 2, 0, 0], build: () => {
+  const g = new THREE.Group(), dark = new THREE.MeshStandardMaterial({ color: '#2a2a2a', roughness: 0.6 });
+  g.add(new THREE.Mesh(smoothShape(0.031, 0.0108, 0.0225, 3.6), plainWhite()));
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.0028, 0.001), dark);
+  slot.position.set(0.004, 0, 0.0223);
+  g.add(slot);
+  return g;
+} };
+OBJECTS.plainbox = { flip: [Math.PI / 2, 0, 0], build: () => {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(smoothShape(0.045, 0.02, 0.03, 24), new THREE.MeshPhysicalMaterial({ color: '#efeeea', roughness: 0.55 })));
+  return g;
+} };
+OBJECTS.plaincup = { flip: [Math.PI, 0, 0], build: () => {
+  const g = new THREE.Group(), white = plainWhite(); white.side = THREE.DoubleSide;
+  // Up the outside, over the rim, and down to the inside of the bottom.
+  const line = [[0, -0.045], [0.026, -0.045], [0.029, -0.043], [0.035, 0.02], [0.038, 0.043], [0.0372, 0.045], [0.036, 0.045], [0.0352, 0.043], [0.0318, 0.02], [0.0262, -0.036], [0.022, -0.04], [0, -0.0405]];
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(line.map(([x, y]) => new THREE.Vector2(x, y)), 120), white));
+  return g;
+} };
+OBJECTS.bulb = { flip: [Math.PI / 2, 0, 0], build: () => { const g = new THREE.Group(); g.add(new THREE.Mesh(smoothShape(0.03, 0.042, 0.03, 2.4, -0.28), plainWhite())); return g; } };

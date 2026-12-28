@@ -97,7 +97,8 @@ function filmed(looks: Looks, { farther = () => 0, clear: clearAt = () => 1, hal
 it('closes a wide hole that a highlight bored into a plain side, though all pictures measured it alike', () => {
   const inside = filmed({ plain: true }, { farther: ([x, y, z]) => (z > 0.19 && Math.hypot(x, y) < 0.12 ? 0.12 : 0) });
   for (const [x, y] of [[0, 0], [0.06, 0], [0, -0.06]]) expect(inside(x, y, 0.16)).toBe(true);
-  expect(inside(0, 0, 0.24)).toBe(false);
+  // A plain flat side may bulge by up to two of the cubes, which are 0.02 here.
+  expect(inside(0, 0, 0.25)).toBe(false);
 });
 
 it.each([true, false])('leaves a real hollow open, as wide and as deep as that (in a plain side: %s)', (plain) => {
@@ -130,4 +131,30 @@ it('tells strands from walls and edges', () => {
   const at = (x: number, y: number, z: number) => strands[(z * side + y) * side + x];
   for (let x = 27; x < 35; x++) expect(at(x, 14, 14)).toBe(1);
   for (const [x, y, z] of [[8, 8, 8], [23, 23, 23], [8, 15, 8], [10, 33, 8], [11, 28, 15]]) expect(at(x, y, z)).toBe(0);
+});
+
+it('does not sink in where a plain side looks too deep to every picture', () => {
+  const shots = [...ring(12, 0.6), ...ring(8, 2, 10)].map((camera, i) => shoot(HALF, camera, camera, i, { plain: true }));
+  const place = placeOf(shots, []);
+  const maps = trueDepths(HALF, shots.map((shot) => viewOf(shot, 96)), { plain: true });
+  // A shiny front mirrors what is far away: most of it looks too deep, by another amount in every picture. They are sure of it.
+  maps.forEach(({ depth, view: { size, camera: { R, t, f, cx, cy } } }, i) => {
+    for (let q = 0; q < depth.length; q++) {
+      if (!depth[q]) continue;
+      const [x, y] = [(((q % size) + 0.5 - cx) / f) * depth[q] - t[0], ((Math.floor(q / size) + 0.5 - cy) / f) * depth[q] - t[1]];
+      const at = [0, 1, 2].map((k) => R[k] * x + R[3 + k] * y + R[6 + k] * (depth[q] - t[2]));
+      if (at[2] > 0.19) depth[q] += Math.max(0, 0.1 + 0.12 * Math.sin(7 * at[0] + i) * Math.cos(9 * at[1] + 2 * i));
+    }
+  });
+  const { count, at } = pointsOn(joinDepths(maps, place, carve(shots, place, 64)), 1);
+  const sunk: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const [x, y, z] = at.subarray(3 * i, 3 * i + 3);
+    if (z > 0 && Math.abs(x) < 0.42 && Math.abs(y) < 0.22) sunk.push(HALF[2] - z);
+  }
+  sunk.sort((a, b) => a - b);
+  // It was 0.05 at the worst tenth, on a box that is 0.4 thick, and lumpy.
+  expect(sunk[Math.floor(sunk.length * 0.9)]).toBeLessThan(0.02);
+  // And it does not bulge by more than a cube.
+  expect(sunk[0]).toBeGreaterThan(-0.027);
 });

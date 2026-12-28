@@ -6,7 +6,7 @@ import { SETS, readArguments, withChrome } from './lib.mjs';
 const OBJECTS = ['cube', 'figure', 'mug', 'teapot', 'sneaker', 'basket', 'box', 'can'];
 const MOTIONS = ['around', 'turned', 'flipped', 'sloppy'];
 /** Made on request, for the same reason as below. */
-const EXTRA = ['glasses'];
+const EXTRA = ['glasses', 'plaincase', 'plainbox', 'plaincup', 'bulb'];
 /** Motions in which the object is turned all the time, or only at the end. Not in `all`, which older results are compared over. */
 const TURNING = ['steps', 'spun', 'turning', 'late'];
 const PARALLEL = 4;
