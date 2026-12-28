@@ -7,6 +7,7 @@ import puzzleCube from './puzzleCube.splats?url';
 
 /** In the order in which they are shown. */
 export const OBJECTS = [puzzleCube, glassesCase, mug, duck];
+export const ON_HOME_PAGE = [puzzleCube, glassesCase];
 
 /** Fetches an object and gets it ready to be shown. */
 export async function loadObject(address: string, stop: AbortSignal): Promise<Float32Array> {

@@ -1,0 +1,44 @@
+/* Safari colours what lies around the page by the body. */
+body:has(.home) { background: #000; }
+.home { --bright: #ededed; --dim: #a1a1a1; --line: rgb(255 255 255 / 0.17); --bar: 64px; position: fixed; inset: 0; overflow: hidden; background: #000; color: var(--bright); -webkit-font-smoothing: antialiased; }
+.home a { text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.home :focus-visible { outline: 2px solid var(--bright); outline-offset: 3px; }
+
+.home-bar { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: var(--bar); padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
+.home-mark, .home-menu { display: grid; place-content: center; width: 44px; height: 44px; }
+.home-mark svg { width: 24px; fill: var(--bright); }
+.home-menu { gap: 7px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.home-menu span { width: 18px; height: 1.5px; border-radius: 1px; background: var(--bright); transition: transform 0.3s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.home[data-open] .home-menu span:first-child { transform: translateY(4.25px) rotate(45deg); }
+.home[data-open] .home-menu span:last-child { transform: translateY(-4.25px) rotate(-45deg); }
+
+.home-pages { position: absolute; inset: 0; z-index: 1; padding: calc(var(--bar) + 8px) 24px 24px; background: #000; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
+.home[data-open] .home-pages { opacity: 1; visibility: visible; }
+.home-pages a { display: flex; align-items: center; height: 56px; border-bottom: 1px solid var(--line); font-size: 1rem; }
+
+/* The object gets whatever room the words leave. */
+.home main { display: flex; flex-direction: column; height: 100%; padding: var(--bar) 0 max(7.5dvh, env(safe-area-inset-bottom)); }
+.home-object { position: relative; flex: 1; min-height: 0; }
+.home-words { display: grid; justify-items: center; padding: 0 20px; text-align: center; }
+.home h1 { font-size: min(12.4vw, 7.4dvh, 4.75rem); font-weight: 500; line-height: 1.1; letter-spacing: -0.05em; }
+.home-words p { margin-top: 1.1em; font: 0.9375rem/1.5 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: -0.02em; color: var(--dim); }
+.home-scan { display: grid; place-content: center; height: 44px; margin-top: min(1.75rem, 3.4dvh); padding: 0 22px; border-radius: 999px; background: var(--bright); color: #0a0a0a; font-weight: 500; letter-spacing: -0.012em; white-space: nowrap; transition: background 0.15s, transform 0.15s; }
+.home-scan:active { transform: scale(0.97); }
+@media (hover: hover) {
+  .home-scan:hover { background: #ccc; }
+}
+
+/* The words come in while the object finds its first dots. */
+@media (prefers-reduced-motion: no-preference) {
+  .home-words > * { animation: home-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .home-words > p { animation-delay: 0.12s; }
+  .home-words > a { animation-delay: 0.22s; }
+}
+@keyframes home-in { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } }
+
+/* A phone held sideways: the object goes beside the words. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .home main { flex-direction: row; padding-block: 0; }
+  .home-words { flex: 1; align-content: center; }
+  .home h1 { font-size: min(6.4vw, 14dvh); }
+}

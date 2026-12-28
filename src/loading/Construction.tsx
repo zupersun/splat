@@ -5,17 +5,16 @@ import { rotate, Spin } from './spin';
 import { Sorter, type Vector } from './splats';
 import { BUILT, builtAt, roundAt } from './timeline';
 
-/** The ball around the finished object takes this share of the shorter side of the screen. */
-const SHARE = 0.68;
 const BALL = Math.sqrt(3);
 
 /**
  * Shows how a splat is made, over and over: points turn up, grow into blobs, and
  * these split until the object is sharp. It turns by itself and under a finger, and
  * fills its parent. The objects take turns. Their lists come from `construction` in splats.ts,
- * and more of them may be added to the end later on.
+ * and more of them may be added to the end later on. The ball around the finished object
+ * takes `share` of the parent's shorter side.
  */
-export function Construction({ objects }: { objects: Float32Array[] }) {
+export function Construction({ objects, share = 0.68 }: { objects: Float32Array[]; share?: number }) {
   const frame = useRef<HTMLDivElement>(null);
   const latest = useRef(objects);
   latest.current = objects;
@@ -44,7 +43,7 @@ export function Construction({ objects }: { objects: Float32Array[] }) {
       const { clientWidth: width, clientHeight: height } = parent;
       if (!width || !height) return;
       const sharpness = Math.min(devicePixelRatio, 2.5);
-      unit = (Math.min(width, height) * SHARE) / 2 / BALL;
+      unit = (Math.min(width, height) * share) / 2 / BALL;
       drawing?.resize(Math.round(width * sharpness), Math.round(height * sharpness), unit * sharpness, sharpness);
     };
     const show = () => {
@@ -130,7 +129,7 @@ export function Construction({ objects }: { objects: Float32Array[] }) {
       drawing?.stop();
       canvas.remove();
     };
-  }, [first]);
+  }, [first, share]);
 
   return <div ref={frame} className="construction" aria-hidden="true" />;
 }
