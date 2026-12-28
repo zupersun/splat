@@ -17,6 +17,7 @@ interface Taken {
 }
 
 export interface Seen {
+  picture: number;
   now: number;
   /** `touched`: something moves or covers the object. `gone`: it is not in the picture. Neither counts as filmed. */
   state: 'clear' | 'touched' | 'gone';
@@ -97,8 +98,8 @@ export class Rests {
     let resting: number[] = [];
     let [lays, rests, rest] = [0, 0, 0];
     const place = (i: number, state: Seen['state'], offset: number, lay: number) => {
-      const { look: { heading, down }, now } = this.taken[i];
-      seen[i] = { now, state, side: heading + offset, heading, down, lay, rest, offset };
+      const { look: { heading, down }, now, picture } = this.taken[i];
+      seen[i] = { picture, now, state, side: heading + offset, heading, down, lay, rest, offset };
       if (state === 'clear') resting.push(i);
     };
     const putDown = (i: number) => {

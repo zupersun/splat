@@ -81,6 +81,8 @@ export interface Progress {
 
 /** What all pictures so far add up to. */
 interface Sum {
+  all: Seen[];
+  usable: Set<number>;
   latest: Seen | undefined;
   /** Since when it was not clear, and how many pictures in a row were not. */
   unclearAt: number | undefined;
@@ -148,6 +150,12 @@ export class Coverage {
   /** The message that is on screen from now on, if that says that the scan ends. Without one it never does. */
   told(text: string | undefined, now: number): void {
     if (text !== this.lastWords?.text) this.lastWords = text === undefined ? undefined : { text, since: now };
+  }
+
+  /** What every picture so far shows, and whether the build can use it. */
+  get filmed(): (Seen & { isUseful: boolean })[] {
+    const { all, usable } = this.sum;
+    return all.map((one) => ({ ...one, isUseful: one.state === 'clear' && usable.has(one.rest) }));
   }
 
   get isEnough(): boolean {
@@ -329,7 +337,7 @@ export class Coverage {
     const knowsSides = !this.blind && filmed.filter((lay) => lay.views.length > 2).length <= 1;
     const largest = filmed.reduce((a, b) => (b.views.length > a.views.length ? b : a), new Sides());
     return {
-      latest: all.at(-1), unclearAt, unclear, turns, newAt, movedAt, newSince, isEnough, isShownAgain, wentBack, knowsSides,
+      all, usable, latest: all.at(-1), unclearAt, unclear, turns, newAt, movedAt, newSince, isEnough, isShownAgain, wentBack, knowsSides,
       isPhoneStill: wentAway < MOVED, hasWalked: cameWalking || movedAt > restAt, isCovered: isCovered && !unclear, isKnownSide,
       resting: before && before.rest !== all.find(({ state }) => state === 'clear')!.rest ? counts.get(before.rest) : undefined,
       isThin: turns > 0 && before !== undefined && !usable.has(before.rest),

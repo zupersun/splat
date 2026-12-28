@@ -17,13 +17,14 @@ import { fetchParts, Tools, type Arrival } from '../tools';
 import { diedWhileFilming } from './filmingDied';
 import type { Doubt } from './doubt';
 import { cameraErrorMessage, guide, PICK_TEXT, saysItEnds, whatNow, type Hint, type PickHint } from './guidance';
+import { Dots } from './dots';
 import { Highlight } from './highlight';
-import { LapRing } from './LapRing';
 import type { Progress, Say } from './coverage';
 import { MIN_FRAMES } from './limits';
 import { askForMotion } from './motion';
 import { offersFor, type Offer } from './offers';
 import { useSteady } from './steady';
+import './scan.css';
 import { tapPlace } from './tapPlace';
 import { ScanSession, type EndReason, type PauseReason } from './scanSession';
 
@@ -108,6 +109,9 @@ export function ScanPage() {
   const leaveTurn = useRef<(() => void) | null>(null);
   const still = useRef<HTMLCanvasElement>(null);
   const light = useRef<HTMLCanvasElement>(null);
+  const lit = useRef<HTMLCanvasElement>(null);
+  /** Lights up what is done, while filming. */
+  const dots = useRef<Dots>(undefined);
   /** How far the outline model has arrived, 0 to 1. */
   const [arrived, setArrived] = useState(0);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
@@ -296,7 +300,10 @@ export function ScanPage() {
         onOutline: (_, outline) => highlight?.show(outline, false),
         onDoubt: (doubt) => setPhase((now) => (now.name === 'scanning' ? { ...now, doubt } : now)),
         onDrift: (moved) => highlight?.move(moved),
-        onTurned: (turned) => highlight?.turn(turned),
+        onTurned: (turned) => {
+          highlight?.turn(turned);
+          dots.current?.turn(turned);
+        },
         onPause: (reason, frames) => {
           highlight?.clear();
           // It may pause before it has read the earlier pictures.
@@ -405,6 +412,19 @@ export function ScanPage() {
     }
   };
 
+  const isFilming = phase.name === 'scanning';
+  useEffect(() => {
+    const { current: filming } = session;
+    if (!isFilming || !filming) return;
+    const drawn = (dots.current = new Dots(lit.current!, filming.pictureSize, () => filming.lit, (isLit) => highlight?.fade(isLit)));
+    drawn.turn(highlight!.shown.turned);
+    return () => {
+      drawn.stop();
+      highlight?.fade(false);
+      dots.current = undefined;
+    };
+  }, [isFilming]);
+
   const guidance = useSteady(phase.name === 'scanning' ? guideText(phase, earlier.current) : undefined);
   useEffect(() => session.current?.reads(saysItEnds(guidance) ? guidance : undefined), [guidance]);
   /** Somebody came from a build to film more, and has not yet. */
@@ -418,6 +438,7 @@ export function ScanPage() {
       <div className="over">
         <canvas ref={still} className="camera" />
         <canvas ref={light} className="camera" />
+        <canvas ref={lit} className="camera" aria-hidden="true" />
       </div>
 
       {phase.name === 'intro' && (
@@ -516,29 +537,17 @@ export function ScanPage() {
 
       {phase.name === 'scanning' && (
         <>
-          {phase.progress && <LapRing {...phase.progress} />}
           <p className="hint" role="status">
             {guidance}
           </p>
-          <div className="scan-controls">
-            <div
-              className="progress"
-              role="progressbar"
-              aria-label="Pictures needed at least"
-              aria-valuenow={Math.min(phase.frames, MIN_FRAMES)}
-              aria-valuemax={MIN_FRAMES}
-            >
-              <div className="progress-fill" style={{ width: `${Math.min(100, (100 * phase.frames) / MIN_FRAMES)}%` }} />
-            </div>
-            <div className="buttons">
-              {phase.frames < MIN_FRAMES ? (
-                <DeleteButton label="Stop" onDelete={() => finish('dropped')} />
-              ) : (
-                <button className="button primary" onClick={() => finish()}>
-                  {isNothingNew(phase.frames) ? 'Back' : EARLY.includes(phase.progress?.say ?? 'start') ? 'Finish early' : 'Finish'}
-                </button>
-              )}
-            </div>
+          <div className="shutter-bar">
+            {phase.frames < MIN_FRAMES ? (
+              <DeleteButton label="Stop" className="shutter stop" onDelete={() => finish('dropped')} />
+            ) : (
+              <button className="shutter" onClick={() => finish()}>
+                {isNothingNew(phase.frames) ? 'Back' : EARLY.includes(phase.progress?.say ?? 'start') ? 'Finish early' : 'Finish'}
+              </button>
+            )}
           </div>
         </>
       )}
@@ -588,7 +597,7 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /** It cannot be undone, so it takes two taps. */
-function DeleteButton({ label, onDelete }: { label: string; onDelete(): void }) {
+function DeleteButton({ label, onDelete, className = 'button quiet' }: { label: string; onDelete(): void; className?: string }) {
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;
@@ -596,7 +605,7 @@ function DeleteButton({ label, onDelete }: { label: string; onDelete(): void }) 
     return () => clearTimeout(timer);
   }, [sure]);
   return (
-    <button className="button quiet" onClick={sure ? onDelete : () => setSure(true)}>
+    <button className={className} onClick={sure ? onDelete : () => setSure(true)}>
       {sure ? 'Tap again to delete it for good' : label}
     </button>
   );

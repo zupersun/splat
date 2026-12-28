@@ -5,8 +5,9 @@ import type { Outline } from '../cutout/outliner';
 import type { Turned } from '../quarters';
 import type { Shown } from './tapPlace';
 
-const BORDER = '#ffd35c';
-const BORDER_PIXELS = 3;
+/** While the person decides, and while they film. Then the dots matter more. */
+const [BORDER, BORDER_PIXELS] = ['#ffd35c', 3];
+const [QUIET, QUIET_PIXELS] = ['rgb(255 255 255 / 0.55)', 1.5];
 /** Darkens everything else, while the person decides. */
 const DIM = 0.5;
 /** Canvas pixels for every pixel of an outline, for a smooth edge. */
@@ -40,7 +41,8 @@ export class Highlight {
     this.off();
   }
 
-  show(outline: Outline, dim: boolean): void {
+  /** `isChoice` while the person decides whether this is what they mean. */
+  show(outline: Outline, isChoice: boolean): void {
     const { light } = this;
     const { mask, width, height } = outline;
     this.move({ dx: 0, dy: 0 });
@@ -52,17 +54,18 @@ export class Highlight {
     mask.forEach((value, i) => { pixels.data[i * 4 + 3] = value; });
     shape.putImageData(pixels, 0, 0);
 
+    const pixelsWide = isChoice ? BORDER_PIXELS : QUIET_PIXELS;
     const border = paper(light.width, light.height);
     for (let i = 0; i < DIRECTIONS; i++) {
       const angle = (2 * Math.PI * i) / DIRECTIONS;
-      border.drawImage(shape.canvas, Math.cos(angle) * BORDER_PIXELS, Math.sin(angle) * BORDER_PIXELS, light.width, light.height);
+      border.drawImage(shape.canvas, Math.cos(angle) * pixelsWide, Math.sin(angle) * pixelsWide, light.width, light.height);
     }
     border.globalCompositeOperation = 'source-in';
-    border.fillStyle = BORDER;
+    border.fillStyle = isChoice ? BORDER : QUIET;
     border.fillRect(0, 0, light.width, light.height);
 
     const context = light.getContext('2d')!;
-    if (dim) {
+    if (isChoice) {
       context.fillStyle = `rgb(0 0 0 / ${DIM})`;
       context.fillRect(0, 0, light.width, light.height);
     }
@@ -80,6 +83,11 @@ export class Highlight {
     const pixels = width && Math.max(clientWidth / width, clientHeight / height) * width;
     // Along the picture's own sides: the style sheet turns it by `rotate`, which comes after this.
     this.light.style.transform = `translate(${(moved.dx * pixels).toFixed(1)}px, ${(moved.dy * pixels).toFixed(1)}px)`;
+  }
+
+  /** While dots show what is done, a border would only be in their way. */
+  fade(isFaded: boolean): void {
+    this.light.style.opacity = isFaded ? '0' : '';
   }
 
   /** Back to the plain camera picture. */

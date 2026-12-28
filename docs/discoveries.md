@@ -1208,3 +1208,35 @@ A teapot, a mug, a shoe and a cat figure stay as good as they were. A real earbu
 **Limits.** Flat plain sides bulge a little: the top of the carton by about one cube more than before. The turned case still has a hump. Chrome is mostly left as it was, because its pictures never agree. It takes about 0.5 seconds more on a Mac; the iPhone is not measured. The numbers were set on these same objects, and the 3.5% on only seven.
 
 **How new.** *Known idea, new combination.* The smooth shape follows Calakli and Taubin (Smooth Signed Distance Surface Reconstruction, 2011). We have not searched for the test with the pictures.
+
+---
+
+## 45. Dots that light up on the object itself while it is filmed
+
+**The problem.** People have to see what is still missing while they film. A ring around the screen showed directions, and nobody could tell which side of the object a gap in it meant.
+
+**What is normally done.** Scanning apps on phones with a depth sensor, or with the system's own tracking of the room, lay a mesh or points over what was seen. A web page on an iPhone has neither.
+
+**What we do instead** ([`surface.ts`](../src/capture/surface.ts), [`lights.ts`](../src/capture/lights.ts), [`dots.ts`](../src/capture/dots.ts)).
+
+1. *A rough shape from outlines.* A ball is cut down by the outline of the object in every picture. The motion sensor says how the phone was turned, the outline where the object was. Where no picture shows the profile yet, a depth of 0.6 times half the width is assumed.
+2. *A dot is lit when the build can use that spot:* three useful pictures, from places at least 18 degrees apart, none more slanted than 60 degrees. So the dots do not mean "seen", they mean "done".
+3. *Every way the object lies has a shape of its own.* After a turn by hand it starts dark, until the phone went about 35 degrees around it.
+4. *Outlines are about half a second old when they arrive.* The dots are moved on by how the picture moved since, less what the turning of the phone alone does to the surface.
+5. *In doubt nothing is shown:* not while something moves at the object, and not when the outline does not fit the shape.
+
+**Attempts that failed.** Telling by outline and colours that an object only looks turned (a shoe, seen past its end) undid most of those false alarms, from 9 to 2 over three runs of the same film. But it missed one real turn of a garden gnome, and filed pictures of a mug under the wrong way of lying. It was taken out.
+
+**Evidence.** Computer-made films with known outlines. Share of dots further beside the object than 3% and 8% of its size:
+
+| | over 3%, before step 4 allowed for turning | after | over 8%, before | after |
+|---|---|---|---|---|
+| Shoe | 5.9% | 4.3% | 2.3% | 1.5% |
+| Cube | 5.3% | 2.6% | 2.3% | 1.4% |
+| Mug | 4.0% | 3.8% | 1.5% | 2.0% |
+
+Drawing takes about 0.1 ms per picture on a Mac slowed down four times, 20 ms at worst.
+
+**Limits.** One film each, so small differences mean little, and the mug got no better. Not tried on an iPhone when this was written. Dots slide a little early on, while the depth is only assumed. Eyeglasses got no dots, because the outline model loses the wire. A long object can go dark for a moment when somebody walks past its end.
+
+**How new.** *Known idea, new combination.* Shapes cut from outlines are decades old, and showing coverage on the object is common where there is a depth sensor. We have not searched for whether it was done in a web page from outlines and the motion sensor alone.

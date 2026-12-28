@@ -1,0 +1,54 @@
+/* While filming, the page is the camera: the picture fills the screen, with one
+   line above and one round button below, like the phone's own camera. */
+.shutter-bar {
+  position: fixed;
+  inset: auto 0 0;
+  display: grid;
+  justify-items: center;
+  padding: 3rem 1.5rem max(1.25rem, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.45));
+  pointer-events: none;
+}
+.shutter {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  min-width: 6rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-shadow: 0 0 6px rgb(0 0 0 / 0.6);
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* A white disc within a ring. */
+.shutter::before {
+  content: '';
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 27px, transparent 28px 30px, #fff 31px);
+  transition: scale 0.15s;
+}
+.shutter:active::before { scale: 0.93; }
+/* A square within a ring, as long as there is not enough. */
+.shutter.stop::before {
+  background:
+    linear-gradient(#fff, #fff) center / 24px 24px no-repeat,
+    radial-gradient(circle, transparent 30px, #fff 31px);
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .shutter-bar {
+    inset: 0 0 0 auto;
+    align-content: center;
+    padding: 1rem max(1rem, env(safe-area-inset-right)) 1rem 3rem;
+    background: linear-gradient(to left, rgb(0 0 0 / 0.45), transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) { .shutter::before { transition: none; } }
+/* The border, which goes once there are dots. */
+.over canvas { transition: opacity 0.4s; }

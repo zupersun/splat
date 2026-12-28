@@ -15,6 +15,7 @@ import { FrameAnalyzer, type FrameStats } from './frameAnalysis';
 import { FramePicker, typicalDistance } from './framePicker';
 import { chooseHint, type Hint } from './guidance';
 import { MAX_FRAMES, MIN_FRAMES } from './limits';
+import { Lights, type Shown } from './lights';
 import { LookAhead } from './lookAhead';
 import { Coverage, type Progress } from './coverage';
 import { MotionSensor, upFrom, type Quaternion } from './motion';
@@ -90,6 +91,7 @@ export class ScanSession {
   /** The object may have moved since the pictures before this one, so they are not lit up. */
   private litFrom = 0;
   private readonly coverage = new Coverage();
+  private readonly lights = new Lights();
   /** When the earlier pictures that the guide has not seen again yet were taken. */
   private readonly again: number[] = [];
   /** Where the object was in the last picture that was looked at. */
@@ -179,6 +181,7 @@ export class ScanSession {
       this.place = look.place;
       if (look.stand > 0) this.live?.options.solving?.turned();
       this.coverage.add(look, this.clock(), picture, this.focuses[picture]);
+      this.lights.sort(this.coverage.filmed);
     });
     this.watch(stream);
     document.addEventListener('visibilitychange', this.checkCamera);
@@ -287,6 +290,7 @@ export class ScanSession {
         this.understood = from;
         for (const { look, picture } of guide.looks) this.coverage.add(look, this.startedAt + frames[picture].time, picture, this.focuses[picture]);
         if (!this.again.length) this.coverage.cameBack(this.clock());
+        this.lights.sort(this.coverage.filmed);
       }
       frames.forEach(({ image, turn, afterPause }, i) => {
         const middle = outlines[i] && middleOf(outlines[i]);
@@ -300,6 +304,7 @@ export class ScanSession {
   private addAgain(look: Look, picture: number, time: number): void {
     this.coverage.add(look, this.startedAt + time, picture, this.focuses[picture]);
     if (!this.again.length) this.coverage.cameBack(this.clock());
+    this.lights.sort(this.coverage.filmed);
   }
 
   private film(outliner: Outliner | undefined, prepare: () => Promise<void>): Promise<void> {
@@ -328,7 +333,7 @@ export class ScanSession {
     this.afterPause = true;
     const sightings = await this.store.sightings(this.scanId!);
     const outlines = tap ? await this.store.outlines(this.scanId!, outlinesOf(tap)) : [];
-    outlines.forEach((outline, i) => outline && this.coverage.outlined(i, outline));
+    outlines.forEach((outline, i) => outline && this.sawOutline(i, outline));
     if (tap) {
       this.outline(tap, { pictures: frames.map(({ image }) => image), outlines, ups: this.turns.map((turn) => turn && upFrom(turn)) });
       sightings.forEach((found, i) => found && this.live?.options.solving?.sightings(i, found));
@@ -415,7 +420,7 @@ export class ScanSession {
         // No space left, most likely. The pictures matter more, and the build has these already or makes them again.
         this.store.saveOutline(scanId, picture, outlinesOf(tap), outline).catch(() => {});
         if (this.ended) return;
-        this.coverage.outlined(picture, outline);
+        this.sawOutline(picture, outline);
         if (picture < this.litFrom) return;
         this.outlined = picture;
         const middle = middleOf(outline);
@@ -426,14 +431,15 @@ export class ScanSession {
         this.waiting.delete(picture);
         this.spot = small && new Spot(small, outline);
         // Too late to say where the object is by now. Better no border than one beside it.
-        if (!small) return this.handlers.onDrift(null);
+        if (!small) return this.drifted(null);
+        this.lights.found(outline, this.turns[picture]);
         this.handlers.onOutline(picture, outline);
         this.follow();
       },
       onGaveUp: () => {
         if (this.ended) return;
         this.spot = undefined;
-        this.handlers.onDrift(null);
+        this.drifted(null);
         this.tellDoubt(null);
       },
       solving: new SolveAhead(this.scanId!),
@@ -471,7 +477,30 @@ export class ScanSession {
 
   /** Keeps the light on the object between one outline and the next. */
   private follow(): void {
-    if (this.spot && this.seenLast) this.handlers.onDrift(this.spot.find(this.seenLast));
+    if (this.spot && this.seenLast) this.drifted(this.spot.find(this.seenLast));
+  }
+
+  private drifted(moved: { dx: number; dy: number } | null): void {
+    this.lights.drifted(moved);
+    this.handlers.onDrift(moved);
+  }
+
+  private sawOutline(picture: number, outline: Outline): void {
+    this.coverage.outlined(picture, outline);
+    this.lights.outlined(picture, outline, this.turns[picture]);
+    this.lights.sort(this.coverage.filmed);
+  }
+
+  /** The spots on the object that are done, as the phone sees them now. Null when nobody knows where they are. Ask for every picture on the screen. */
+  get lit(): Shown | null {
+    if (this.ended || this.pausedAt !== undefined || this.isTurning) return null;
+    this.lights.catchUp();
+    return this.lights.now(this.motion.latest);
+  }
+
+  /** The size of the pictures as they are kept, which `lit` goes by. */
+  get pictureSize(): { width: number; height: number } {
+    return this.camera;
   }
 
   finish(reason: 'done' | 'dropped' = 'done'): void {
@@ -491,7 +520,7 @@ export class ScanSession {
     const state = this.readTurn(now);
     if (state === 'other') return this.pause('changed');
     if (state === 'turning') {
-      if (!this.isTurning) this.handlers.onDrift(null);
+      if (!this.isTurning) this.drifted(null);
       this.isTurning = true;
       this.seenLast = undefined;
       return;
