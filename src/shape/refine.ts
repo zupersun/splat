@@ -1,0 +1,174 @@
+// Puts small splats where there is something to see, such as print and edges, and larger
+// ones on plain parts. With the same everywhere, print this sharp took four times as many.
+
+import type { Paint } from './paint';
+import { pointsOn, type Points, type Solid } from './surface';
+
+/** So much finer, along each side, the detailed parts are, and so many splats lie along a cube of the grid where it is plain. */
+const [TIMES, PLAIN] = [2, 2];
+/** How much colours in a cube of the grid differ, from 0 to 1: from the first on it is detailed, below the second plain. */
+const [CONTRAST, EVEN] = [0.07, 0.035];
+/** How many ways its points face: 0 on a flat part, 0.15 over a right angle. */
+const [BENT, FLAT] = [0.02, 0.004];
+/** The surface gets no more than this many times the points that there were. The least detailed parts go without. */
+const MOST = 1.6;
+
+/** Points that lie apart as far as their size says, in steps of the ones there were. */
+export interface Layer {
+  points: Points;
+  colour: Float32Array;
+  size: Float32Array;
+}
+
+/** `paintMore` colours points the way the others were. `finer` is how these were made. */
+export function refine(solid: Solid, points: Points, paint: Paint, finer: number, paintMore: (points: Points) => Paint): { top: Layer; under: Layer } {
+  const { side } = solid.grid;
+  const cubes = cubesOf(solid, points, paint, finer);
+  const { count, name, start, contrast, bent, filmed, numberOf } = cubes;
+  const plain = new Set<number>();
+  const bends = new Set<number>();
+  const detailed: { cube: number; detail: number; points: number }[] = [];
+  for (let c = 0; c < count; c++) {
+    const detail = Math.max(contrast[c] / CONTRAST, bent[c] / BENT);
+    if (bent[c] >= BENT) bends.add(name[c]);
+    if (contrast[c] < EVEN && bent[c] < FLAT) plain.add(name[c]);
+    else if (filmed[c] && detail >= 1) detailed.push({ cube: name[c], detail, points: start[c + 1] - start[c] });
+  }
+  const chosen = new Set<number>();
+  let room = points.count * (MOST - 1);
+  for (const { cube, points } of detailed.sort((a, b) => b.detail - a.detail)) {
+    room -= points * (TIMES * TIMES - 1);
+    if (room < 0) break;
+    chosen.add(cube);
+  }
+  // Next to an edge a large one would stick out over it.
+  const around = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => (z * side + y) * side + x)));
+  for (const cube of [...plain]) if (around.some((step) => bends.has(cube + step))) plain.delete(cube);
+  const wide = pointsOn(solid, PLAIN, plain);
+  const large = { points: wide, colour: coloursNear(points, paint, cubes, wide), size: finer / PLAIN };
+  const fine = pointsOn(solid, finer * TIMES, chosen);
+  const more = paintMore(fine);
+  // What no picture shows was filled in from around it, which has to do.
+  const small = { points: fine, colour: coloursNear(points, paint, cubes, fine, more), size: 1 / TIMES };
+  const [beside, below]: number[][] = [[], []];
+  for (let i = 0; i < points.count; i++) {
+    const cube = name[numberOf[i]];
+    if (plain.has(cube)) continue;
+    below.push(i);
+    if (!chosen.has(cube)) beside.push(i);
+  }
+  const before = { points, colour: paint.colour, size: 1 };
+  return { top: together([{ ...before, only: beside }, large, small]), under: together([{ ...before, only: below }, large]) };
+}
+
+/** The cubes of the grid that the surface passes through, and what each looks like. */
+interface Cubes {
+  count: number;
+  /** Where in the grid each is. */
+  name: Int32Array;
+  /** The cube of every point, and the points of every cube: in `order` from `start[c]` to `start[c + 1]`. */
+  numberOf: Int32Array;
+  order: Int32Array;
+  start: Int32Array;
+  contrast: Float32Array;
+  bent: Float32Array;
+  filmed: Uint8Array;
+  /** The number of the cube at a place in the grid, or -1. */
+  find(points: Points, i: number): number;
+}
+
+function cubesOf({ grid: { side, cell, origin } }: Solid, points: Points, { colour, filmed }: Paint, finer: number): Cubes {
+  const { count: n, at, facing } = points;
+  const numbers = new Int32Array(side ** 3).fill(-1);
+  const place = (x: number, y: number, z: number) => (Math.floor((z - origin[2]) / cell - 0.5) * side + Math.floor((y - origin[1]) / cell - 0.5)) * side + Math.floor((x - origin[0]) / cell - 0.5);
+  const names: number[] = [];
+  const numberOf = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const q = place(at[i * 3], at[i * 3 + 1], at[i * 3 + 2]);
+    if (numbers[q] < 0) numbers[q] = names.push(q) - 1;
+    numberOf[i] = numbers[q];
+  }
+  const count = names.length;
+  const start = new Int32Array(count + 1);
+  for (let i = 0; i < n; i++) start[numberOf[i] + 1]++;
+  for (let c = 0; c < count; c++) start[c + 1] += start[c];
+  const order = new Int32Array(n);
+  const next = start.slice();
+  const low = new Float32Array(count * 3).fill(1);
+  const high = new Float32Array(count * 3);
+  const sums = new Float32Array(count * 3);
+  const all = new Uint8Array(count).fill(1);
+  const step = cell / finer;
+  for (let i = 0; i < n; i++) {
+    const c = numberOf[i];
+    order[next[c]++] = i;
+    if (!filmed[i]) all[c] = 0;
+    for (let k = 0; k < 3; k++) sums[c * 3 + k] += facing[i * 3 + k];
+    // Colours count for the next cube too when they are a step away from it. Otherwise a border right between two cubes shows in neither.
+    for (let corner = 0; corner < 8; corner++) {
+      const q = place(at[i * 3] + (corner & 1 ? step : -step), at[i * 3 + 1] + (corner & 2 ? step : -step), at[i * 3 + 2] + (corner & 4 ? step : -step));
+      const to = numbers[q] ?? -1;
+      if (to < 0) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = colour[i * 3 + k];
+        if (v < low[to * 3 + k]) low[to * 3 + k] = v;
+        if (v > high[to * 3 + k]) high[to * 3 + k] = v;
+      }
+    }
+  }
+  const contrast = new Float32Array(count);
+  const bent = new Float32Array(count);
+  for (let c = 0; c < count; c++) {
+    contrast[c] = Math.max(high[c * 3] - low[c * 3], high[c * 3 + 1] - low[c * 3 + 1], high[c * 3 + 2] - low[c * 3 + 2]);
+    bent[c] = 1 - Math.hypot(sums[c * 3], sums[c * 3 + 1], sums[c * 3 + 2]) / (start[c + 1] - start[c]);
+  }
+  return { count, name: Int32Array.from(names), numberOf, order, start, contrast, bent, filmed: all, find: ({ at }, i) => numbers[place(at[i * 3], at[i * 3 + 1], at[i * 3 + 2])] };
+}
+
+/** Colours for other points in the same cubes: the mean there, leaning on the closest. Those that `known` has are taken from it. */
+function coloursNear({ at }: Points, { colour }: Paint, { order, start, find }: Cubes, others: Points, known?: Paint): Float32Array {
+  const out = known ? known.colour.slice() : new Float32Array(others.count * 3);
+  let c = 0;
+  for (let i = 0; i < others.count; i++) {
+    // Right at the edge of a cube it may count as being in the next one, which may be empty. Points come cube by cube, so the last one will do.
+    const own = find(others, i);
+    if (own >= 0) c = own;
+    if (known?.filmed[i]) continue;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let total = 1e-12;
+    for (let n = start[c]; n < start[c + 1]; n++) {
+      const j = order[n] * 3;
+      const w = 1 / ((at[j] - others.at[i * 3]) ** 2 + (at[j + 1] - others.at[i * 3 + 1]) ** 2 + (at[j + 2] - others.at[i * 3 + 2]) ** 2 + 1e-12);
+      total += w;
+      r += w * colour[j];
+      g += w * colour[j + 1];
+      b += w * colour[j + 2];
+    }
+    out[i * 3] = r / total;
+    out[i * 3 + 1] = g / total;
+    out[i * 3 + 2] = b / total;
+  }
+  return out;
+}
+
+/** `only` lists the points to take, or all. */
+function together(parts: { points: Points; colour: Float32Array; size: number; only?: number[] }[]): Layer {
+  const count = parts.reduce((sum, { points, only }) => sum + (only?.length ?? points.count), 0);
+  const out: Layer = { points: { count, at: new Float32Array(count * 3), facing: new Float32Array(count * 3) }, colour: new Float32Array(count * 3), size: new Float32Array(count) };
+  let to = 0;
+  for (const { points, colour, size, only } of parts) {
+    const many = only?.length ?? points.count;
+    for (let n = 0; n < many; n++, to++) {
+      const i = only ? only[n] : n;
+      for (let k = 0; k < 3; k++) {
+        out.points.at[to * 3 + k] = points.at[i * 3 + k];
+        out.points.facing[to * 3 + k] = points.facing[i * 3 + k];
+        out.colour[to * 3 + k] = colour[i * 3 + k];
+      }
+      out.size[to] = size;
+    }
+  }
+  return out;
+}

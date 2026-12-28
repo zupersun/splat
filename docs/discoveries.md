@@ -1090,3 +1090,55 @@ Each of them passed the check of its outline. Together they contradicted each ot
 **Limits.** The 65% was chosen on the same scans that it is judged by. Only one real film shows the problem. A glimpse of an object that is mostly unknown is still given up when it was turned in the middle, and the page still does not say so.
 
 **How new.** *Known steps, combined.* Asking how much is known before trusting a match is common sense. We had to learn that the certainty of the match itself does not show it.
+
+---
+
+## 40. Small splats where there is something to see
+
+**The problem.** All splats were the same size, about 350,000 of them. That is too coarse for small print and for the border between two colours, which came out soft and toothed. It is also far more than a plain side needs. Making all of them half as wide takes four times as many, which a phone can neither hold nor draw smoothly.
+
+**What is normally done.** Splats that are optimised split where the picture is still wrong, over thousands of rounds. We do not optimise ([1](#1-a-splat-can-be-built-without-optimising-it)), so there are no rounds.
+
+**What we do instead** (`refine` in [`refine.ts`](../src/shape/refine.ts)). The object is painted once with equal splats. That already shows where print and edges are. Parts where the colours differ or the surface bends get splats half as wide, the most detailed first, until a limit is reached. Plain, flat parts get wider ones. The small ones are painted from sharper pictures, 720 pixels wide instead of 480, which are made one at a time and thrown away again. The layer underneath stays coarse, because nobody sees it.
+
+**The traps.** A wide splat beside an edge sticks out over it, so parts next to a bend stay as they were. A border that runs exactly between two cubes of the grid showed in neither, so every cube also looks one step into its neighbours. A test found that one, not our eyes.
+
+**Evidence.** On ten real and computer-made scans the number of splats went up or down by at most a third. On eight computer-made objects, five of them never used while this was built, the scores hardly move: seven stay within 0.2 dB, and a can gained 1.3, which is probably luck in how its sides were joined. The scoring pictures are too coarse to show fine print. Close up the difference is plain: the small text and the barcode on the can became readable. Building took up to 2 seconds longer on a Mac, on scans that take 20 to 55.
+
+**Limits.** Print stays blurred where the pictures of it disagree. The time on an iPhone is not measured yet.
+
+**How new.** *Known idea, new setting.*
+
+---
+
+## 41. A file format that tilts half of the splats
+
+**The problem.** When light first moved over a scanned mug ([42](#42-light-that-stays-in-the-room)), the edge of the reflection looked like flaking paint. We first blamed our own surface, and smoothing that did help a little.
+
+**How it was found.** We drew a perfect cylinder, made by a formula. One half was smooth. The other half had hard bands, each several degrees wide.
+
+**The cause.** A turn is written as four numbers. The `.spz` format, version 2, stores three of them in 8 bits each, and the fourth follows from them. When the fourth is close to 0, a rounding error of half a step in the others changes it a lot. That is the case for every flat splat that faces away from the z axis. In our test directions the worst was 9.7 degrees off. A reflection moves twice as far as the surface turns, so it shows this clearly.
+
+**What we do instead** (`FACE_DOWN` in [`tiles.ts`](../src/shape/tiles.ts)). A flat round splat looks the same from both sides. So those that face away are stored lying face down, and then the fourth number is never small. The worst error fell to under 1 degree, without a byte more. The viewer lights whichever side it sees. The export to USDZ needs the true side, so face-down splats have an opacity of 251 instead of 252 out of 255, which nobody can see.
+
+**Limits.** It only works for splats that are round and flat. Spark, the renderer, rounds once more when it loads the file.
+
+**How new.** The weakness follows from the format's own description. We have not searched for whether somebody described this cure before.
+
+---
+
+## 42. Light that stays in the room
+
+**The problem.** A scan has no light of its own. Whatever the lamp did to the object while it was filmed is painted on and turns with it, like a photograph wrapped around a block. Hand-made objects on our loading page looked more real than true scans, with far fewer splats, because their light stays where it is while they turn.
+
+**What is normally done.** Splats carry extra numbers that change their colour with the direction they are seen from (spherical harmonics). These repeat the light of the room that was filmed, need pictures from many sides, and make the file several times larger. Methods that split a scan into material and light exist, but take long optimisation.
+
+**What we do instead** ([`light.ts`](../src/viewer/light.ts), [`facings.ts`](../src/shape/facings.ts), `gloss` in [`paint.ts`](../src/shape/paint.ts)). Every splat lies flat on a measured surface, so the way it faces is known. The viewer lights each one by that, with a few fixed lamps, when it is drawn. How shiny the object is comes from the film: on something shiny, the same spot is much brighter in a few pictures than in the rest. This is one number for the whole object, kept in a spare byte of the file.
+
+**Attempts that failed.** We first measured the shine for every spot. That gave patches, because a spot only glints when a lamp happens to be in the right place, so the map showed the lamps and not the material. We also tried to take slow waves out of the surface by laying gentle curves through it. It looked better on one earbud case. On three computer-made scans it gained nothing, and it cost up to 0.4 seconds, so it is not in the page.
+
+**Evidence.** On a quiet Mac a frame takes no longer than before: 4.9 ms for a cube, against 5.4 to 5.5, and 6.2 for a mug, against 6.6.
+
+**Limits.** One number cannot describe a shoe with a rubber sole and a metal buckle. How well the number matches the true material has not been checked. Shine that was filmed is only partly taken out, so some of it is still painted on. Files from elsewhere are shown unlit. The USDZ does not carry the shine yet. The time on an iPhone is not measured yet.
+
+**How new.** *Known idea, new combination.*

@@ -19,7 +19,7 @@ const SPREAD = 0.75;
 /** Further from the points than this, in cubes, a change of sign means nothing. */
 const CLOSE = 1.4;
 
-export function meshOf({ count, at, facing, step }: Skin): Mesh {
+export function meshOf({ count, at, facing, apart, step }: Skin): Mesh {
   const cell = step * CELL;
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
@@ -43,6 +43,8 @@ export function meshOf({ count, at, facing, step }: Skin): Mesh {
     const nx = facing[i * 3];
     const ny = facing[i * 3 + 1];
     const nz = facing[i * 3 + 2];
+    // Many small ones together count as much as a large one in their place.
+    const worth = (apart[i] / step) ** 2;
     const a0 = Math.round(x);
     const b0 = Math.round(y);
     const c0 = Math.round(z);
@@ -54,7 +56,7 @@ export function meshOf({ count, at, facing, step }: Skin): Mesh {
           const dz = c - z;
           const away = dx * dx + dy * dy + dz * dz;
           if (away > REACH * REACH) continue;
-          const w = Math.exp(-away * fall);
+          const w = worth * Math.exp(-away * fall);
           const j = c * layer + b * wide + a;
           sum[j] += w * (nx * dx + ny * dy + nz * dz);
           weight[j] += w;

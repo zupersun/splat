@@ -1,6 +1,9 @@
 import { unzipSync } from 'fflate';
 import { expect, it } from 'vitest';
 import { spzBytes, type Splats } from '../shape/spz';
+import type { Solid } from '../shape/surface';
+import { layTiles } from '../shape/tiles';
+import { turn, type Vec3 } from '../shape/vec';
 import { bake } from './bake';
 import { meshOf, type Mesh } from './mesh';
 import { skinIn, type Skin } from './readTiles';
@@ -17,6 +20,7 @@ function skinOf(points: { at: Place; facing: Place }[]): Skin {
     at: Float32Array.from(points.flatMap(({ at }) => at)),
     facing: Float32Array.from(points.flatMap(({ facing }) => facing)),
     colour: Float32Array.from(points.flatMap(({ at }) => at.map((v) => v + 0.5))),
+    apart: new Float32Array(points.length).fill(STEP),
     step: STEP,
   };
 }
@@ -128,6 +132,42 @@ it('reads the surface back out of our own file, and no other splats', () => {
   expect(skinIn(spzBytes({ ...tiles, opacity: new Float32Array(4).fill(0.5) }))).toBeNull();
 });
 
+it('makes the same shape of small and large points as of equal ones', () => {
+  const skin = skinOf(box([0.5, 0.4, 0.3]));
+  // One side has four points in the place of each.
+  const at: number[] = [];
+  const facing: number[] = [];
+  const apart: number[] = [];
+  for (let i = 0; i < skin.count; i++) {
+    const own = [...skin.at.subarray(i * 3, i * 3 + 3)];
+    const way = [...skin.facing.subarray(i * 3, i * 3 + 3)];
+    const small = way[0] > 0;
+    for (const [a, b] of small ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : [[0, 0]]) {
+      at.push(own[0], own[1] + (a * STEP) / 4, own[2] + (b * STEP) / 4);
+      facing.push(...way);
+      apart.push(small ? STEP / 2 : STEP);
+    }
+  }
+  const mixed: Skin = { count: apart.length, at: Float32Array.from(at), facing: Float32Array.from(facing), colour: new Float32Array(at.length), apart: Float32Array.from(apart), step: STEP };
+  const [one, other] = [meshOf(skin), meshOf(mixed)].map((mesh) => checked(mesh));
+  expect(other.open).toBe(0);
+  expect(other.inside / one.inside).toBeCloseTo(1, 1);
+});
+
+it('reads tiles of different sizes, with fewer under them', () => {
+  const tiles: Splats = {
+    count: 5,
+    centre: new Float32Array(15),
+    size: Float32Array.from([0.005, 0.005, 0.001, 0.005, 0.005, 0.001, 0.01, 0.01, 0.001, 0.01, 0.01, 0.005, 0.01, 0.01, 0.005]),
+    turn: Float32Array.from({ length: 20 }, (_, i) => (i % 4 === 3 ? 1 : 0)),
+    colour: new Float32Array(15).fill(0.5),
+    opacity: Float32Array.from([0.99, 0.99, 0.99, 1, 1]),
+  };
+  const skin = skinIn(spzBytes(tiles, 0.5))!;
+  expect(skin.count).toBe(3);
+  [0.01, 0.01, 0.02].forEach((v, i) => expect(skin.apart[i] / v).toBeCloseTo(1, 1));
+});
+
 it('writes a file as Apple wants it: not compressed, the model first, everything at multiples of 64 bytes', () => {
   const picture = Uint8Array.from({ length: 1000 }, (_, i) => i % 256);
   const file = usdzOf(unfold(meshOf(skinOf(ball(0.3))), 256), picture);
@@ -144,4 +184,22 @@ it('writes a file as Apple wants it: not compressed, the model first, everything
   const inside = unzipSync(file);
   expect(inside['colours.jpg']).toEqual(picture);
   expect(new TextDecoder().decode(inside['object.usda'])).not.toMatch(/NaN|Infinity|undefined/);
+});
+
+it('reads which way the tiles face to a degree, whatever way that is', () => {
+  const ways = Array.from({ length: 2000 }, (_, i) => {
+    const z = 1 - (2 * (i + 0.5)) / 2000;
+    return [Math.cos(i * 2.4) * Math.sqrt(1 - z * z), Math.sin(i * 2.4) * Math.sqrt(1 - z * z), z];
+  });
+  const facing = Float32Array.from(ways.flat());
+  const layer = { points: { count: ways.length, at: facing.slice(), facing }, colour: new Float32Array(facing.length), size: new Float32Array(ways.length).fill(1) };
+  const solid: Solid = { grid: { side: 2, cell: 2, origin: [-2, -2, -2], allowed: new Uint8Array(8) }, distance: new Float32Array(8).fill(-1) };
+  const { splats, toFile } = layTiles(layer, layer, solid, 0.05, [0, 1, 0], 1);
+  const skin = skinIn(spzBytes(splats, 0.5))!;
+  let worst = 0;
+  ways.forEach((way, i) => {
+    const wanted = turn(toFile.turn, way as Vec3);
+    worst = Math.max(worst, Math.hypot(...wanted.map((v, k) => v - skin.facing[i * 3 + k])));
+  });
+  expect((worst * 180) / Math.PI).toBeLessThan(1);
 });

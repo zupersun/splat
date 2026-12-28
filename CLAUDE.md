@@ -33,7 +33,7 @@ Settle everything else yourself and mention what you chose, so work keeps moving
 The user's own device does all the compute, in the browser, on WebGPU. There is no backend.
 
 1. **Capture:** tap the object, see it lit with a border, correct that with more taps or accept it, then move the phone around it while the on-screen guide fills in, and turn the object to show its other sides. The page grabs sharp frames from the live camera by itself.
-2. **Reconstruct:** cut the object out of every picture (MediaPipe), find the cameras from the room (Splat.js), measure the object's surface, lay flat splats on it and paint them from the pictures. Nothing is optimised or "trained". Say "building the splat" to Jasper and to users.
+2. **Reconstruct:** cut the object out of every picture (MediaPipe), find the cameras from the room (Splat.js), measure the object's surface, lay flat splats on it, small where there is print or an edge and large where it is plain, and paint them from the pictures. Nothing is optimised or "trained". Say "building the splat" to Jasper and to users.
 3. **View:** Spark (three.js) renders it.
 4. **Save or share:** the object as a `.usdz` for Apple devices, or a short video of one turn. Other devices only show it.
 
@@ -68,7 +68,8 @@ The rebuilt pipeline (2026-12-24) works on the Mac, in Chrome and in Safari's en
 - **WebXR does not exist on iOS Safari.** Use the gyroscope for ring position. `DeviceOrientationEvent.requestPermission()` must be called from a tap.
 - **Flat things such as posters take their own path** (`src/shape/flat.ts`, `sheet.ts`), because a wall gives no depth to find cameras from.
 - **iPhones do not run JavaScript in an `.html` file opened from Messages or Files,** and nothing opens a `.spz`. That is why the download is a `.usdz`.
-- **`src/usdz/readTiles.ts` reads the surface back out of our own `.spz`.** It knows it by how `src/shape/tiles.ts` writes it: a change there needs one here.
+- **`src/usdz/readTiles.ts` reads the surface back out of our own `.spz`.** It knows it by how `src/shape/tiles.ts` writes it: a change there needs one here. Splats have different sizes, there are fewer below than above, and those with opacity 251 lie face down (`FACE_DOWN`): `.spz` tilts whatever faces away from the z axis by up to 10 degrees otherwise.
+- **The viewer lights our own objects** (`src/viewer/light.ts`), by changing Spark's shader text. After a Spark update `light.test.ts` says whether it still fits; if not, objects are shown unlit. How shiny an object is stands in the spare byte 15 of the `.spz` (`GLOSS_AT`), where 0 means: not ours, no light. It is one number on purpose: measured spot by spot it shows where the lamps were, not the material.
 - **Splat.js is not on npm.** It is installed from a GitHub tarball pinned to a commit. Its `index.js` can also load Mediabunny (MPL-2.0) for video files; we do not use that, and the build leaves it out.
 - **Nothing here can bill.** Use nothing on Cloudflare that needs a payment card.
 - **On a weak signal a download gets stuck, and a new try works** (`fetchPatiently` in `src/cutout/files.ts`). The page tries for three minutes, and goes on with the model where it stopped.

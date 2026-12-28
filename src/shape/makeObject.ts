@@ -9,6 +9,7 @@ import type { Crew } from './crew';
 import { lineUpDetails } from './details';
 import { measureDepths, type Measured } from './depth';
 import { evenLight } from './evenLight';
+import { evenFacings } from './facings';
 import { judge, sideOf, spread, type Middle, type Side } from './fit';
 import { fillGaps } from './gaps';
 import { carve } from './grid';
@@ -16,10 +17,11 @@ import { layInTurn, skinOf } from './inTurn';
 import { clearest, fallBack, joinParts, layTheSame, toldByPrint, SHARED, weightOf, type Part, type Joined } from './join';
 import { paint, type Paint } from './paint';
 import { placeOf, type Place } from './place';
+import { refine } from './refine';
 import { viewOf, type Shot } from './shot';
 import { about, halfTurns, roundAxis, tryTurns, trySides } from './rivals';
 import { openAxis, spinByPrint } from './spin';
-import { grow, joinDepths, pointsOn, type Solid } from './surface';
+import { grow, joinDepths, pointsOn, type Points, type Solid } from './surface';
 import { lineUpOutlines } from './touching';
 import { layTogether, type LaidShot } from './moment';
 import { gist, moments, mostlyFilmed, newlyShown, partsOf, type Known } from './strays';
@@ -33,6 +35,8 @@ export interface MakeOptions {
   detail: number;
   /** Largest pictures the colours are taken from. */
   colourPixels: number;
+  /** Largest ones for what is as fine as print. */
+  sharpPixels: number;
   /** Shares out what can be done side by side. */
   crew: Crew;
   /** For each position, how the object was turned, if its print told. */
@@ -58,6 +62,8 @@ export interface Made extends Placed {
   leftOut: number;
   /** None of these pictures shows a large part of the surface, besides what the object stands on. */
   open: boolean;
+  /** How shiny it is, from 0 to 1. */
+  gloss: number;
   /** The largest area that no picture shows, as a share of the surface. */
   unseen: number;
   /** Ways the object lay. */
@@ -99,7 +105,7 @@ const OFTEN = 0.8;
 
 /** `positions` holds the pictures of each resting position. `points` are places in the room that the cameras were found from. */
 export async function makeObject(device: GPUDevice, positions: Shot[][], points: Vec3[], options: MakeOptions): Promise<Made> {
-  const { detail, colourPixels, crew, onProgress } = options;
+  const { detail, colourPixels, sharpPixels, crew, onProgress } = options;
   const all = positions.flat().length;
   let table: Table;
   let turned = options.turned && believable(positions, options.turned);
@@ -132,17 +138,25 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
   // A straw makes the cubes larger, so there are more splats in each, and the print stays as fine as without it.
   const stretch = percentile(shots.map((shot) => shot.stretch), OFTEN);
   const finer = Math.round(FINER * stretch);
-  let surface = pointsOn(solid, finer);
   const step = grid.cell / finer;
-  let colours = paint(surface, shots.map((shot) => viewOf(shot, Math.min(Math.round(colourPixels * stretch), shot.size))), step, true);
-  if (filmedOf(colours) < NOTHING_THERE) throw nothingSolid();
+  const upTo = (pixels: number) => (shot: Shot) => viewOf(shot, Math.min(Math.round(pixels * stretch), shot.size));
+  const first = pointsOn(solid, finer);
+  const painted = paint(first, shots.map(upTo(colourPixels)), step, true);
+  if (filmedOf(painted) < NOTHING_THERE) throw nothingSolid();
+  let [surface, colours]: [Points, Paint] = [first, painted];
   ({ points: surface, paint: colours } = endBehind(solid, surface, colours, shots.map(({ camera }) => camera), place, finer));
   await onProgress('finishing', 0.9);
   const unseen = largestUnseen(surface, colours.filmed, step);
-  evenLight(surface, colours, step);
+  const even = evenLight(surface, colours, step);
   const open = fillGaps(surface, colours, place, step) > OPEN;
-  const placed = layTiles(surface, colours, solid, step, place.up, place.reach);
-  return { ...placed, leftOut, open, unseen, positions: positions.length + moments(extra.flat()).length, cameras: shots.map(({ picture, camera: { R, t } }) => ({ picture, R, t })), filled: shareFilled(solid, views) };
+  const { top, under } = refine(solid, surface, colours, finer, (points) => {
+    const more = painted.more(points, (picture) => upTo(sharpPixels)(shots[picture]));
+    even(points, more);
+    return more;
+  });
+  top.points.facing = evenFacings(solid, top.points);
+  const placed = layTiles(top, under, solid, step, place.up, place.reach);
+  return { ...placed, leftOut, open, unseen, gloss: painted.gloss(), positions: positions.length + moments(extra.flat()).length, cameras: shots.map(({ picture, camera: { R, t } }) => ({ picture, R, t })), filled: shareFilled(solid, views) };
 }
 
 const filmedOf = ({ filmed }: Paint) => filmed.reduce((sum, v) => sum + v, 0);

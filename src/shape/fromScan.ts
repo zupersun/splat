@@ -252,6 +252,7 @@ export interface BuildSettings {
   /** See MakeOptions. */
   detail: number;
   colourPixels: number;
+  sharpPixels: number;
 }
 
 /** The device must be new: iPhones do not free all of its memory while it lives. `ahead` may hold what was cut out of the pictures already. */
@@ -271,7 +272,7 @@ export async function buildObject(
   try {
     const { focal, width, height, lens } = solved;
     const poseOf = (picture: number) => cameras.get(picture) ?? STILL;
-    const order = (picture: number) => ({ kind: 'shot', order: { image: pictures[picture], outline: solved.outlines[picture]!, pose: poseOf(picture), focal, width, lens } }) as const;
+    const order = (picture: number) => ({ kind: 'shot', order: { image: pictures[picture], outline: solved.outlines[picture]!, pose: poseOf(picture), focal, width, lens, pixels: settings.sharpPixels } }) as const;
     const strays = solved.strays ?? [];
     const wanted = [...solved.positions.flat(), ...strays.map(({ picture }) => picture)];
     const cut = new Map<number, CutShot | null>();

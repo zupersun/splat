@@ -48,7 +48,7 @@ it('gives nothing when another lens was found in the end, and leaves out those t
   const positions = [Array.from({ length: 70 }, (_, i) => i)];
   many.cutOut(input(70), { focal: 800, width: 960, lens, positions });
   const { shots } = (await many.cutFor({ focal: 800, lens, positions }))!;
-  expect(shots.map((shot) => !!shot)).toEqual(positions[0].map((i) => i < 60));
+  expect(shots.map((shot) => !!shot)).toEqual(positions[0].map((i) => i < 40));
 });
 
 it('begins with those in which the object lay still, and hands over when they are there', async () => {

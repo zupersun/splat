@@ -23,11 +23,12 @@ function position(cameras: Motion[], degrees = 0, wrong = 0): Shot[] {
 }
 async function make(first: Shot[] | { turned: Turned[] }, ...others: Shot[][]) {
   const [positions, told] = Array.isArray(first) ? [[first, ...others], {}] : [others, first];
-  const made = await makeObject(null as never, positions, [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {}, ...told });
+  const made = await makeObject(null as never, positions, [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress() {}, ...told });
   const { turn: R, scale, slide } = made.toFile;
   const back = undo({ R, t: [0, 0, 0] });
   // Every splat of the outer layer, in the box's own space.
-  const at = Array.from({ length: made.splats.count / 2 }, (_, i) => turn(back.R, [0, 1, 2].map((k) => (made.splats.centre[i * 3 + k] - slide[k]) / scale) as Vec3));
+  const outer = made.splats.opacity.filter((v) => v < 1).length;
+  const at = Array.from({ length: outer }, (_, i) => turn(back.R, [0, 1, 2].map((k) => (made.splats.centre[i * 3 + k] - slide[k]) / scale) as Vec3));
   // Nobody saw the underside, which sags a little.
   const off = at.filter((p) => p[1] > -half[1] * 0.8).map((p) => Math.max(...p.map((v, k) => Math.abs(v) - half[k])));
   return { ...made, at, onSurface: off.filter((d) => Math.abs(d) < 0.03).length / off.length, wide: Math.max(...at.map((p) => p[0])) - Math.min(...at.map((p) => p[0])) };
@@ -52,7 +53,7 @@ it('does not call it a left out position when a picture from in between fits now
   // While a hand turned the box, its outline showed something else.
   const strays = [0, 1, 2].map((i) => ({ shot: shoot([0.15, 0.5, 0.15], ring(12, 1.4, 5, 365)[i * 3], ring(12, 1.4, 5, 365)[i * 3], pictures++) }));
   const lines: string[] = [];
-  const made = await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {}, strays, log: (line) => lines.push(line) });
+  const made = await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress() {}, strays, log: (line) => lines.push(line) });
   expect(lines.filter((line) => line.includes('fits nowhere'))).toHaveLength(3);
   expect(made.leftOut).toBe(0);
 }, 60_000);
@@ -63,7 +64,7 @@ it('measures nothing for pictures in between that are all cut off by the edge', 
   const shot = shoot([0, 0, 0], camera, camera, pictures++);
   const strays = [{ shot: { ...shot, edge: { ...shot.box } } }];
   measured = [];
-  await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, crew: alone(), onProgress() {}, strays });
+  await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress() {}, strays });
   expect(measured).toEqual([16]);
 }, 60_000);
 
@@ -127,7 +128,7 @@ it('gives up on something too thin to measure, instead of trying forever or hand
   const rod = (turnBy: number, roll: number) => ring(8, 1.4, -14, 14).map((camera) => shoot(half, chain(camera, lying(turnBy, roll)), camera, pictures++, { size: 480 }));
   let beats = 0;
   const beat = () => { if (++beats > 200) throw new Error('goes on forever'); };
-  const options = { detail: 64, colourPixels: 160, crew: alone(), onProgress: beat };
+  const options = { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress: beat };
   await expect(makeObject(null as never, [rod(0, 0), rod(Math.PI, 0), rod(0, Math.PI)], [], options)).rejects.toThrow('No solid shape');
   half = BOX;
 }, 60_000);

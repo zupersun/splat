@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { objectBounds } from './bounds';
 import { AIM_BELOW, DISTANCE, fitOf, FITS, halfHeight, startingPose } from './framing';
 import { listenForGestures } from './gestures';
+import { glossIn, Light } from './light';
 import { ObjectMotion } from './objectMotion';
 import { pageAngle } from '../capture/videoTurn';
 import { Parallax } from './parallax';
@@ -66,6 +67,7 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 100);
   const studio = new Studio();
   const spark = new SparkRenderer({ renderer, onDirty: () => requestFrame() });
+  const light = new Light(spark.material);
   // Spark takes ownership of the bytes, so it gets its own copy.
   const mesh = new SplatMesh({ fileBytes: file.bytes.slice(0), fileName: file.name });
   scene.add(studio, spark, mesh);
@@ -94,6 +96,7 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
     const eye = new THREE.Vector3(0, 0, DISTANCE * zoom).applyQuaternion(turn);
     eye.y -= AIM_BELOW * zoom;
     studio.show(turn, eye, slope, shadowOf(spread, orientation), hover);
+    light.lookFrom(turn);
 
     const undo = orientation.clone().invert();
     camera.position.copy(eye).setY(eye.y - hover).applyQuaternion(undo);
@@ -166,8 +169,9 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
     );
   }
 
-  const ready = mesh.initialized.then(() => {
+  const ready = Promise.all([mesh.initialized, glossIn(file.bytes)]).then(([, gloss]) => {
     if (disposed) return;
+    if (gloss !== null) light.turnOn(gloss);
     const solid: number[] = [];
     const all: number[] = [];
     mesh.forEachSplat((_, center, _scales, _turn, opacity) => {

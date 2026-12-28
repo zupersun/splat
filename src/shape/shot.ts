@@ -49,8 +49,6 @@ export interface Lens {
   k2: number;
 }
 
-/** Largest window, in pixels. More would cost memory and show no more: the pieces of the surface are larger. */
-const SHOT_PIXELS = 480;
 /**
  * With a thin part that sticks out, the window is larger, and that much more
  * pixels keep the rest as fine as it was: a juice box lost a quarter of its
@@ -94,11 +92,11 @@ export function windowAround({ mask, width, height }: Outline, pictureWidth: num
   return { x: (box.left + box.right - size) / 2, y: (box.top + box.bottom - size) / 2, size, box };
 }
 
-/** `window` is the one around the outline. */
-export function shotSize(outline: Outline, window: CropWindow): Pick<Shot, 'size' | 'stretch'> {
+/** `window` is the one around the outline, and `pixels` the most it may have along a side. */
+export function shotSize(outline: Outline, window: CropWindow, pixels: number): Pick<Shot, 'size' | 'stretch'> {
   const body = windowAround(bodyOf(outline), outline.width);
   const stretch = body ? Math.min(MOST_STRETCH, Math.max(1, windowAround(outline, outline.width)!.size / body.size)) : 1;
-  return { size: Math.round(Math.min(SHOT_PIXELS * stretch, window.size)), stretch };
+  return { size: Math.round(Math.min(pixels * stretch, window.size)), stretch };
 }
 
 /** What it takes to cut the window out of a picture. Plain data, so that a worker can do it. */
@@ -110,6 +108,8 @@ export interface ShotOrder {
   focal: number;
   width: number;
   lens: Lens;
+  /** The most pixels along a side. All are held in memory at once. */
+  pixels: number;
 }
 /** A shot without what is known already. */
 export type CutShot = Omit<Shot, 'picture' | 'features' | 'rays'>;
@@ -126,20 +126,20 @@ export interface CutOut {
 export const pixelsOf = (cut?: CutOut) => cut?.shots.flatMap((shot) => (shot ? [shot.rgba.buffer as ArrayBuffer] : [])) ?? [];
 
 /** Null when the picture shows no object. */
-export async function cutShot({ image, outline, pose, focal, width, lens }: ShotOrder): Promise<CutShot | null> {
+export async function cutShot({ image, outline, pose, focal, width, lens, pixels }: ShotOrder): Promise<CutShot | null> {
   const picture = await createImageBitmap(image);
   try {
-    return cutWindow(picture, outline, pose, (focal * picture.width) / width, lens);
+    return cutWindow(picture, outline, pose, (focal * picture.width) / width, lens, pixels);
   } finally {
     picture.close();
   }
 }
 
 /** `focal` is in pixels of the whole picture. */
-function cutWindow(image: ImageBitmap, outline: Outline, pose: Motion, focal: number, lens: Lens): CutShot | null {
+function cutWindow(image: ImageBitmap, outline: Outline, pose: Motion, focal: number, lens: Lens, pixels: number): CutShot | null {
   const window = windowAround(outline, image.width);
   if (!window) return null;
-  const { size, stretch } = shotSize(outline, window);
+  const { size, stretch } = shotSize(outline, window, pixels);
   const shrink = size / window.size;
   const margin = Math.ceil(size * LENS_MARGIN);
   const full = size + 2 * margin;
@@ -224,11 +224,24 @@ export function sample({ mask, width, height }: Outline, x: number, y: number): 
   return (mask[a] * (1 - fx) + mask[a + 1] * fx) * (1 - fy) + (mask[a + width] * (1 - fx) + mask[a + width + 1] * fx) * fy;
 }
 
+/** Kept for the next picture, because phones are slow to free memory. */
+let rows = new Float32Array(0);
+
 /** The whole window at another size. */
 export function viewOf({ rgba, size: from, camera }: Shot, size: number): View {
   const rgb = new Uint8ClampedArray(size * size * 3);
   const outline = new Uint8Array(size * size);
   const step = from / size;
+  const view = { size, rgb, outline, camera: { ...camera, f: camera.f / step, cx: camera.cx / step, cy: camera.cy / step } };
+  if (size === from) {
+    for (let q = 0; q < size * size; q++) {
+      rgb[q * 3] = rgba[q * 4];
+      rgb[q * 3 + 1] = rgba[q * 4 + 1];
+      rgb[q * 3 + 2] = rgba[q * 4 + 2];
+      outline[q] = rgba[q * 4 + 3];
+    }
+    return view;
+  }
   const taps = Math.max(1, Math.ceil(step));
   // Where every tap falls along a side: in which pixel, and how far into it.
   const pixel = new Int32Array(size * taps);
@@ -238,23 +251,53 @@ export function viewOf({ rgba, size: from, camera }: Shot, size: number): View {
     pixel[n] = Math.floor(at);
     into[n] = at - pixel[n];
   }
-  for (let y = 0; y < size; y++) {
+  // First along the rows, then down the columns: the same as looking at every tap in the square, with far fewer looks.
+  const wide = size * 4;
+  if (rows.length < from * wide) rows = new Float32Array(from * wide);
+  for (let y = 0; y < from; y++) {
     for (let x = 0; x < size; x++) {
-      const to = y * size + x;
-      for (let k = 0; k < 4; k++) {
-        let sum = 0;
-        for (let b = y * taps; b < (y + 1) * taps; b++) {
-          const fy = into[b];
-          for (let a = x * taps; a < (x + 1) * taps; a++) {
-            const fx = into[a];
-            const i = (pixel[b] * from + pixel[a]) * 4 + k;
-            sum += (rgba[i] * (1 - fx) + rgba[i + 4] * fx) * (1 - fy) + (rgba[i + from * 4] * (1 - fx) + rgba[i + from * 4 + 4] * fx) * fy;
-          }
-        }
-        if (k < 3) rgb[to * 3 + k] = sum / (taps * taps);
-        else outline[to] = Math.round(sum / (taps * taps));
+      const to = y * wide + x * 4;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let on = 0;
+      for (let a = x * taps; a < (x + 1) * taps; a++) {
+        const far = into[a];
+        const near = 1 - far;
+        const i = (y * from + pixel[a]) * 4;
+        r += rgba[i] * near + rgba[i + 4] * far;
+        g += rgba[i + 1] * near + rgba[i + 5] * far;
+        b += rgba[i + 2] * near + rgba[i + 6] * far;
+        on += rgba[i + 3] * near + rgba[i + 7] * far;
       }
+      rows[to] = r;
+      rows[to + 1] = g;
+      rows[to + 2] = b;
+      rows[to + 3] = on;
     }
   }
-  return { size, rgb, outline, camera: { ...camera, f: camera.f / step, cx: camera.cx / step, cy: camera.cy / step } };
+  const share = 1 / (taps * taps);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let on = 0;
+      for (let a = y * taps; a < (y + 1) * taps; a++) {
+        const far = into[a];
+        const near = 1 - far;
+        const i = pixel[a] * wide + x * 4;
+        r += rows[i] * near + rows[i + wide] * far;
+        g += rows[i + 1] * near + rows[i + wide + 1] * far;
+        b += rows[i + 2] * near + rows[i + wide + 2] * far;
+        on += rows[i + 3] * near + rows[i + wide + 3] * far;
+      }
+      const to = y * size + x;
+      rgb[to * 3] = r * share;
+      rgb[to * 3 + 1] = g * share;
+      rgb[to * 3 + 2] = b * share;
+      outline[to] = Math.round(on * share);
+    }
+  }
+  return view;
 }

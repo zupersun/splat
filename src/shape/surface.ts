@@ -590,7 +590,7 @@ function smooth(values: Float32Array, side: number, { low, high }: Box): Float32
 }
 
 /** One point for every small cube the surface passes through, `finer` of them along each side of a cube of the grid. */
-export function pointsOn(solid: Solid, finer: number): Points {
+export function pointsOn(solid: Solid, finer: number, only?: Set<number>): Points {
   const { grid: { side }, distance } = solid;
   const at: number[] = [];
   const facing: number[] = [];
@@ -598,7 +598,7 @@ export function pointsOn(solid: Solid, finer: number): Points {
   for (let z = 0; z < side - 1; z++) {
     for (let y = 0; y < side - 1; y++) {
       for (let x = 0; x < side - 1; x++) {
-        if (!crossed(distance, (z * side + y) * side + x, side)) continue;
+        if (!crossed(distance, (z * side + y) * side + x, side) || (only && !only.has((z * side + y) * side + x))) continue;
         for (let c = 0; c < finer; c++) {
           for (let b = 0; b < finer; b++) for (let a = 0; a < finer; a++) pointIn(solid, x + a / finer, y + b / finer, z + c / finer, finer, corner, at, facing);
         }

@@ -111,7 +111,7 @@ async function build({ pictures, solved, settings, cut }: Extract<Job, { kind: '
   const made = await Promise.race([buildObject(device, pictures, solved, settings, never, progress, cut, log), lost]);
   lost.catch(() => {}); // Destroying it below also counts as losing it.
   device.destroy();
-  const bytes = await writeSpz(made.splats);
+  const bytes = await writeSpz(made.splats, made.gloss);
   const { toFile, cameras } = made;
   return {
     bytes,

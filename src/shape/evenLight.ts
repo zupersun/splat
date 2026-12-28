@@ -32,9 +32,9 @@ const MOST = 0.5;
 const LIT = 0.7;
 
 /** Changes the colours of `paint`. `step` is the distance between neighbouring points. */
-export function evenLight(points: Points, { colour, filmed }: Paint, step: number): void {
+export function evenLight(points: Points, { colour, filmed }: Paint, step: number): (points: Points, paint: Paint) => void {
   const pairs = neighbours(points, colour, filmed, step);
-  if (pairs.count < FEWEST) return;
+  if (pairs.count < FEWEST) return () => {};
   const light = fitLight(pairs);
   const shades = new Float32Array(points.count * 3);
   const terms = new Float64Array(TERMS);
@@ -58,13 +58,20 @@ export function evenLight(points: Points, { colour, filmed }: Paint, step: numbe
   for (let i = 0; i < points.count; i += 7) if (filmed[i]) bright.push(brightness(i));
   const lit = bright.sort((a, b) => a - b)[Math.floor((bright.length - 1) * LIT)];
   // The tint goes to the average one, the brightness to that of the lit side.
-  for (let i = 0; i < points.count; i++) {
-    if (!filmed[i]) continue;
-    for (let k = 0; k < 3; k++) {
-      const change = Math.max(-MOST, Math.min(MOST, middle[k] + lit - shades[i * 3 + k]));
-      colour[i * 3 + k] = Math.max(0, Math.min(1, (colour[i * 3 + k] + DARK) * Math.exp(change) - DARK));
+  const even = ({ count, facing }: Points, { colour, filmed }: Paint) => {
+    for (let i = 0; i < count; i++) {
+      if (!filmed[i]) continue;
+      termsOf(facing, i, terms);
+      for (let k = 0; k < 3; k++) {
+        let shade = 0;
+        for (let c = 0; c < TERMS; c++) shade += terms[c] * light[k][c];
+        const change = Math.max(-MOST, Math.min(MOST, middle[k] + lit - shade));
+        colour[i * 3 + k] = Math.max(0, Math.min(1, (colour[i * 3 + k] + DARK) * Math.exp(change) - DARK));
+      }
     }
-  }
+  };
+  even(points, { colour, filmed });
+  return even;
 }
 
 /** Differences between neighbours: in how they face, as terms, and in the logarithm of their colours. */

@@ -86,3 +86,37 @@ it('keeps fine print sharp when the pictures are a little out of line', () => {
   const average = (all: number[]) => all.reduce((sum, v) => sum + v, 0) / all.length;
   expect(average(light) - average(dark)).toBeGreaterThan(0.5);
 });
+
+/** The front of the cube as points `step` apart. */
+function front(step: number) {
+  const at: number[] = [];
+  for (let x = -HALF + step; x < HALF; x += step) for (let y = -HALF + step; y < HALF; y += step) at.push(x, y, HALF);
+  return { count: at.length / 3, at: Float32Array.from(at), facing: Float32Array.from(at, (_, i) => (i % 3 === 2 ? 1 : 0)) };
+}
+const AROUND: Vec3[] = [-0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9].flatMap((x): Vec3[] => [[x, -0.4, 3], [x, 0.4, 3]]);
+
+it('paints other points of the same surface alike, one picture at a time', () => {
+  const views = AROUND.map((from) => picture(from, 0.7, 0.7));
+  const painted = paint(front(0.03), views, 0.03, true);
+  const asked: number[] = [];
+  const small = front(0.013);
+  const { colour, filmed } = painted.more(small, (s) => (asked.push(s), views[s]));
+  expect(asked).toEqual(views.map((_, s) => s));
+  let off = 0;
+  for (let i = 0; i < small.count; i++) if (filmed[i]) off = Math.max(off, Math.abs(colour[i * 3] - painted.colour[Math.floor(painted.filmed.length / 2) * 3]));
+  expect(filmed.reduce((sum, v) => sum + v, 0) / small.count).toBeGreaterThan(0.8);
+  expect(off).toBeLessThan(0.03);
+});
+
+it('tells a shiny surface from a dull one', () => {
+  const lampIn = (strength: number) => paint(front(0.02), AROUND.map((from, s) => {
+    const view = picture(from, 0.4, 0.4);
+    // The lamp shows at another place in every picture.
+    const [x, y] = [70 + ((s * 37) % 60), 70 + ((s * 23) % 60)];
+    for (let q = 0; q < SIZE * SIZE; q++) if (view.outline[q]) view.rgb.fill(80 + strength * 150 * Math.exp(-(((q % SIZE) - x) ** 2 + (Math.floor(q / SIZE) - y) ** 2) / 200), q * 3, q * 3 + 3);
+    return view;
+  }), 0.02, true).gloss();
+  expect(lampIn(0)).toBeLessThan(0.05);
+  expect(lampIn(1)).toBeGreaterThan(0.5);
+  expect(lampIn(0.1)).toBeLessThan(lampIn(1));
+});

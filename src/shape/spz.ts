@@ -15,19 +15,22 @@ export interface Splats {
 const MAGIC = 0x5053474e;
 /** Positions are stored in steps of 1/16384, which leaves room up to 512. */
 const FRACTION_BITS = 14;
+/** A spare byte that other programs skip. It is 0, or 1 and more when all splats lie flat on a surface: the more, the shinier that is. */
+export const GLOSS_AT = 15;
 const COLOUR_SCALE = 0.15;
 /** Turns a colour into the first number of its spherical harmonics. */
 const SH = 0.28209479177387814;
 
 const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 
-export function spzBytes({ count, centre, size, turn, colour, opacity }: Splats): Uint8Array<ArrayBuffer> {
+export function spzBytes({ count, centre, size, turn, colour, opacity }: Splats, gloss?: number): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(16 + count * 19);
   const header = new DataView(bytes.buffer);
   header.setUint32(0, MAGIC, true);
   header.setUint32(4, 2, true);
   header.setUint32(8, count, true);
   bytes[13] = FRACTION_BITS;
+  if (gloss !== undefined) bytes[GLOSS_AT] = 1 + Math.min(254, byte(gloss * 254));
   let to = 16;
   for (let i = 0; i < count * 3; i++, to += 3) {
     const v = Math.round(centre[i] * 2 ** FRACTION_BITS);
@@ -45,7 +48,8 @@ export function spzBytes({ count, centre, size, turn, colour, opacity }: Splats)
   return bytes;
 }
 
-export async function writeSpz(splats: Splats): Promise<ArrayBuffer> {
-  const packed = new Blob([spzBytes(splats)]).stream().pipeThrough(new CompressionStream('gzip'));
+/** `gloss` is how shiny the surface is, from 0 to 1, when the splats lie flat on one. */
+export async function writeSpz(splats: Splats, gloss?: number): Promise<ArrayBuffer> {
+  const packed = new Blob([spzBytes(splats, gloss)]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Response(packed).arrayBuffer();
 }

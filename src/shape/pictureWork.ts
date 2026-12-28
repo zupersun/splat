@@ -50,8 +50,10 @@ const RATIO = 0.8;
 /** Pairs that a helper checks in one go. */
 const LOT = 24;
 
-/** They stay in memory next to the pictures that are compared, at up to 1 MB each. */
-const MOST_CUT = 60;
+/** They stay in memory next to the pictures that are compared, at 2 MB each, or up to 4 with a thin part that sticks out. */
+const MOST_CUT = 40;
+/** Their size, as a share of that in which pictures are read. See LEVELS, where sharpPixels is the same. */
+const SHARP = 0.75;
 
 const keyOf = (a: number, b: number) => a * 1000 + b;
 const inOrder = (a: number, b: number): [number, number] => (a < b ? [a, b] : [b, a]);
@@ -543,7 +545,7 @@ export class PictureWork {
    * known for that, so it is done beside sorting them by how the object lay. The
    * ones in `positions` come first, as they are needed first.
    */
-  cutOut({ pictures, outlines }: WorkInput, { focal, width, lens, positions }: { focal: number; width: number; lens: Lens; positions: number[][] }): void {
+  cutOut({ pictures, outlines, solvePixels }: WorkInput, { focal, width, lens, positions }: { focal: number; width: number; lens: Lens; positions: number[][] }): void {
     const shown = outlines.flatMap((outline, i) => (outline ? [i] : []));
     const cut: CutOut = { focal, lens, shots: outlines.map((outline) => (outline ? undefined : null)) };
     const left = new Set([...positions.flat().filter((i) => outlines[i]), ...shown].slice(0, MOST_CUT));
@@ -552,7 +554,7 @@ export class PictureWork {
       const [i] = cutting.needed ? cutting.needed.filter((picture) => left.has(picture)) : left;
       if (i === undefined || this.cutting !== cutting) return undefined;
       left.delete(i);
-      return [{ kind: 'shot', order: { image: pictures[i], outline: outlines[i]!, pose: STILL, focal, width, lens } }, (shot) => { cut.shots[i] = shot as CutShot | null; }];
+      return [{ kind: 'shot', order: { image: pictures[i], outline: outlines[i]!, pose: STILL, focal, width, lens, pixels: solvePixels * SHARP } }, (shot) => { cut.shots[i] = shot as CutShot | null; }];
     };
     cutting.done = this.withHelper((helper) => helper.each(next)).catch((error) => this.log(`cutting out failed: ${error}`));
   }

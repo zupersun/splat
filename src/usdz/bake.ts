@@ -70,8 +70,8 @@ class Nearby {
   private readonly order: Uint32Array;
 
   constructor(private readonly skin: Skin) {
-    const { count, at, step } = skin;
-    this.cell = step * REACH;
+    const { count, at, apart } = skin;
+    this.cell = apart.reduce((most, v) => Math.max(most, v), 0) * REACH;
     const high = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < count * 3; i++) {
       this.low[i % 3] = Math.min(this.low[i % 3], at[i] - this.cell);
@@ -95,8 +95,7 @@ class Nearby {
 
   /** The closest point decides where none is within reach. */
   colourAt(x: number, y: number, z: number, out: number[]): void {
-    const { at, colour, step } = this.skin;
-    const fall = 1 / (2 * SPREAD * SPREAD * step * step);
+    const { at, colour, apart } = this.skin;
     const middle = this.boxOf(x, y, z);
     let [r, g, b, sum] = [0, 0, 0, 0];
     let [closest, best] = [-1, Infinity];
@@ -108,7 +107,7 @@ class Nearby {
           const i = this.order[n];
           const away = (at[i * 3] - x) ** 2 + (at[i * 3 + 1] - y) ** 2 + (at[i * 3 + 2] - z) ** 2;
           if (away < best) [closest, best] = [i, away];
-          const w = Math.exp(-away * fall);
+          const w = Math.exp(-away / (2 * SPREAD * SPREAD * apart[i] * apart[i]));
           r += w * colour[i * 3];
           g += w * colour[i * 3 + 1];
           b += w * colour[i * 3 + 2];
