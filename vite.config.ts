@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
@@ -42,9 +43,13 @@ const listParts = (): Plugin => {
 };
 
 export default defineConfig({
-  plugins: [react(), solverFixes(), workerLicences(), listParts()],
+  plugins: [react(), tailwindcss(), solverFixes(), workerLicences(), listParts()],
   // Splat.js has these files but does not list them as its entrances.
-  resolve: { alias: Object.fromEntries(['sift', 'geometry'].map((name) => [`splat.js/${name}`, `/node_modules/splat.js/src/sfm/${name}.js`])) },
+  resolve: {
+    // The same as in tsconfig.json. The parts from shadcn/ui use it.
+    tsconfigPaths: true,
+    alias: Object.fromEntries(['sift', 'geometry'].map((name) => [`splat.js/${name}`, `/node_modules/splat.js/src/sfm/${name}.js`])),
+  },
   // Splat.js starts its workers by relative path, which Vite's dev bundling breaks.
   optimizeDeps: { exclude: ['splat.js'] },
   // test-scans keeps an old copy of the project, with its tests.

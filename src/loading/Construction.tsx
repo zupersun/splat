@@ -12,12 +12,15 @@ const BALL = Math.sqrt(3);
  * these split until the object is sharp. It turns by itself and under a finger, and
  * fills its parent. The objects take turns. Their lists come from `construction` in splats.ts,
  * and more of them may be added to the end later on. The ball around the finished object
- * takes `share` of the parent's shorter side.
+ * takes `share` of the parent's shorter side. With `progress`, that says how far the building is,
+ * from 0 to `BUILT`, instead of the clock, and only the first object is shown.
  */
-export function Construction({ objects, share = 0.68 }: { objects: Float32Array[]; share?: number }) {
+export function Construction({ objects, share = 0.68, progress }: { objects: Float32Array[]; share?: number; progress?: () => number }) {
   const frame = useRef<HTMLDivElement>(null);
   const latest = useRef(objects);
   latest.current = objects;
+  const asked = useRef(progress);
+  asked.current = progress;
   const first = objects[0];
 
   useEffect(() => {
@@ -37,6 +40,8 @@ export function Construction({ objects, share = 0.68 }: { objects: Float32Array[
     /** How many pixels the object's unit takes. */
     let unit = 1;
     let time = 0;
+    let built = 0;
+    let onScreen = false;
     let last = performance.now();
 
     const fit = () => {
@@ -53,14 +58,18 @@ export function Construction({ objects, share = 0.68 }: { objects: Float32Array[
     show();
     const resized = new ResizeObserver(fit);
     resized.observe(parent);
+    // Out of sight it rests, so that two of them on a page cost no more than one.
+    const seen = new IntersectionObserver((entries) => (onScreen = entries.at(-1)!.isIntersecting));
+    seen.observe(parent);
 
     let next = requestAnimationFrame(function step(now) {
       next = requestAnimationFrame(step);
       const seconds = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
+      if (!onScreen) return;
       const touched = finger.id !== -1;
       // It does not come apart by itself while somebody holds it.
-      if (!touched || builtAt(time) < BUILT) time += seconds;
+      if (!asked.current && (!touched || builtAt(time) < BUILT)) time += seconds;
       spin.step(seconds);
       if (roundAt(time) !== round) {
         // Nothing of the last one is left on the screen by now.
@@ -73,7 +82,10 @@ export function Construction({ objects, share = 0.68 }: { objects: Float32Array[
       }
       const opens = touched && finger.onObject;
       held.press += ((opens ? 1 : 0) - held.press) * (1 - Math.exp(-seconds / (opens ? 0.18 : 0.5)));
-      const built = calm ? BUILT : builtAt(time);
+      if (calm) built = BUILT;
+      // A mouse wheel scrolls in jumps. This evens them out.
+      else if (asked.current) built += (asked.current() - built) * (1 - Math.exp(-seconds / 0.09));
+      else built = builtAt(time);
       const [x, y, z, w] = spin.rotation;
       drawing?.sort(sorter.sort(rotate([-x, -y, -z, w], [0, 0, 1])));
       drawing?.draw({ rotation: spin.rotation, built, held });
@@ -114,7 +126,11 @@ export function Construction({ objects, share = 0.68 }: { objects: Float32Array[
       spin.release();
     };
     on('pointerup', lift);
-    on('pointercancel', lift);
+    on('pointercancel', (event) => {
+      // The finger scrolls the page instead. That was no flick.
+      if (finger.id === event.pointerId) spin.grab();
+      lift(event);
+    });
     // The graphics chip may be taken away while the page is in the background.
     canvas.addEventListener('webglcontextlost', (event) => event.preventDefault(), { signal: stop.signal });
     canvas.addEventListener('webglcontextrestored', () => {
@@ -126,6 +142,7 @@ export function Construction({ objects, share = 0.68 }: { objects: Float32Array[
       stop.abort();
       cancelAnimationFrame(next);
       resized.disconnect();
+      seen.disconnect();
       drawing?.stop();
       canvas.remove();
     };

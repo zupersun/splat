@@ -4,7 +4,7 @@ import { App } from './App';
 import { ErrorBoundary } from './ErrorBoundary';
 import { loadAgainIfSlow } from './pageSpeed';
 import { watchPhone } from './phoneLog';
-import './style.css';
+import './tailwind.css';
 
 watchPhone();
 if (!loadAgainIfSlow()) {

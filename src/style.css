@@ -4,7 +4,7 @@
   --quiet: #b4bcb6;
   --ground: #101312;
   --raised: #232927;
-  --accent: #ffd35c;
+  --highlight: #ffd35c;
   font: 17px/1.5 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -14,7 +14,7 @@ p, ul { margin: 0; color: var(--quiet); }
 ul { padding-left: 1.2em; }
 li + li { margin-top: 0.4em; }
 a { color: inherit; }
-[role='alert'] { color: var(--accent); }
+[role='alert'] { color: var(--highlight); }
 [hidden] { display: none !important; }
 
 .page {
@@ -42,9 +42,9 @@ a { color: inherit; }
 }
 .small { align-self: center; color: var(--quiet); font-size: 0.85rem; }
 .button.quiet { background: none; color: var(--quiet); }
-.button.primary { background: var(--accent); color: #1c1600; }
+.button.primary { background: var(--highlight); color: #1c1600; }
 .button:disabled { opacity: 0.5; cursor: default; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--highlight); outline-offset: 3px; }
 
 .stage { position: relative; min-height: 100dvh; }
 .camera { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -61,10 +61,6 @@ a { color: inherit; }
 @container (orientation: portrait) { .camera[data-still]:is([data-turned="90"], [data-turned="270"]) { object-fit: contain; } }
 .over .camera[data-still]:first-child { background: #000; }
 .aim { position: fixed; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: crosshair; }
-.ring { position: fixed; top: 50%; left: 50%; translate: -50% -50%; width: min(86vw, 60dvh); pointer-events: none; }
-.ring path { fill: none; stroke: rgb(255 255 255 / 0.4); stroke-width: 2; stroke-linecap: round; transition: stroke 0.3s, stroke-width 0.3s; }
-.ring .done { stroke: var(--accent); stroke-width: 3; }
-.ring .here { stroke-width: 4.5; }
 .buttons { display: flex; gap: 0.75rem; }
 .buttons .button { flex: 1; }
 .hint {
@@ -104,7 +100,7 @@ a { color: inherit; }
 .picture-button { align-self: center; padding: 0; border: 0; border-radius: 1rem; background: none; cursor: crosshair; }
 .cut-picture { display: block; max-width: 100%; max-height: 45dvh; margin: 0 auto; border-radius: 1rem; }
 .progress { position: relative; height: 10px; border-radius: 5px; background: rgb(255 255 255 / 0.35); overflow: hidden; }
-.progress-fill { height: 100%; background: var(--accent); transition: width 0.2s; }
+.progress-fill { height: 100%; background: var(--highlight); transition: width 0.2s; }
 .bar .stats { flex-basis: auto; padding: 0.4rem 0.9rem; border-radius: 1rem; background: rgb(0 0 0 / 0.72); color: #fff; font-size: 0.8rem; }
 
 .viewer, .viewer-canvas { position: fixed; inset: 0; touch-action: none; }
@@ -124,8 +120,6 @@ a { color: inherit; }
 .sheet[open], .sheet section { display: flex; flex-direction: column; gap: 0.75rem; }
 .sheet section:empty { display: none; }
 .sheet::backdrop { background: rgb(0 0 0 / 0.5); }
-/* So that people see their object being filmed. */
-.sheet.see-through::backdrop { background: none; }
 .sheet .button { flex: 1; }
 .sheet p { font-size: 0.9rem; }
 

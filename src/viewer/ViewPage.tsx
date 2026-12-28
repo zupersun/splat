@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { SaveAndShare } from '../share/SaveAndShare';
 import { SplatViewer } from './SplatViewer';
 import { openFile } from './checkFile';
-import type { SplatFile, Viewer } from './createViewer';
+import type { SplatFile } from './createViewer';
 
 const SAMPLE = '/examples/mug.spz';
 
@@ -11,7 +11,6 @@ export default function ViewPage() {
   /** Which file that is, counted up. */
   const [shown, setShown] = useState(0);
   const [error, setError] = useState('');
-  const [viewer, setViewer] = useState<Viewer | null>(null);
   const [bare, setBare] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   /** Files opened so far. A slow one must not replace a later one. */
@@ -57,7 +56,7 @@ export default function ViewPage() {
 
   return (
     <main className="stage" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
-      {file && <SplatViewer {...file} onViewer={setViewer} />}
+      {file && <SplatViewer {...file} />}
       {bare ? (
         <button className="corner" aria-label="Show controls" onClick={() => setBare(false)}>
           ✕
@@ -72,7 +71,7 @@ export default function ViewPage() {
             {error && <p role="alert">{error}</p>}
             <button onClick={() => picker.current?.click()}>Open a file</button>
             <button onClick={() => setBare(true)}>Fullscreen</button>
-            {file && <SaveAndShare key={shown} file={file} viewer={viewer} />}
+            {file && <SaveAndShare key={shown} file={file} />}
             {/* No `accept`: iPhones grey out file types they do not recognise, including .spz. */}
             <input
               ref={picker}

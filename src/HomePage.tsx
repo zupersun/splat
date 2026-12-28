@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Construction } from './loading/Construction';
 import { ON_HOME_PAGE } from './loading/objects/load';
+import { builtByScroll } from './loading/timeline';
 import { useObjects } from './loading/useObjects';
 import './home.css';
 
@@ -10,10 +11,23 @@ const PAGES = [
   ['/licenses.md', 'Software this uses'],
 ] as const;
 
-/** Fits on one screen and does not scroll. The object can be turned. */
+const ScanNow = () => (
+  <a className="home-scan" href="/scan">
+    <span className="home-glow" />
+    Scan now
+  </a>
+);
+
+/** The first screen leaves room at the bottom, where the next part shows. Scrolling there builds an object. */
 export function HomePage() {
   const objects = useObjects(ON_HOME_PAGE);
   const [open, setOpen] = useState(false);
+  const below = useRef<HTMLElement>(null);
+  const progress = useCallback(() => {
+    if (!below.current) return 0;
+    const { top, height } = below.current.getBoundingClientRect();
+    return builtByScroll(top, height, innerHeight);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const stop = new AbortController();
@@ -43,18 +57,39 @@ export function HomePage() {
         ))}
       </nav>
       <main inert={open}>
-        <div className="home-object">
-          <Construction objects={objects} share={0.74} />
+        <div className="home-top">
+          <div className="home-object">
+            <Construction objects={objects.slice(0, 1)} share={0.74} />
+          </div>
+          <div className="home-words">
+            <h1>
+              Reconstruct <br />
+              Reality
+            </h1>
+            <p>Create gaussian splats of any objects</p>
+            <ScanNow />
+          </div>
         </div>
-        <div className="home-words">
-          <h1>
-            Reality <br />
-            Reconstructed
-          </h1>
-          <p>3D scans, made on your phone</p>
-          <a className="home-scan" href="/scan">
-            Scan now
-          </a>
+        <section ref={below} className="home-build">
+          <div className="home-hold">
+            <h2>Gaussian splat anything</h2>
+            <div className="home-object">
+              <Construction objects={objects.slice(1)} share={0.86} progress={progress} />
+            </div>
+          </div>
+        </section>
+        <section className="home-more">
+          <p>
+            <b>A splat is a soft dot of colour.</b> Thousands of them, each in its place, look like the real thing.
+          </p>
+          <ul>
+            <li>Made on your phone</li>
+            <li>Nothing is uploaded</li>
+            <li>No account</li>
+          </ul>
+        </section>
+        <div className="home-end">
+          <ScanNow />
         </div>
       </main>
     </div>

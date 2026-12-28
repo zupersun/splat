@@ -12,7 +12,6 @@ import { DownloadProblem, ScanProblem } from '../problems';
 import type { SolvedObject } from '../shape/fromScan';
 import type { BuildProgress, CapturedFrame, ScanStore } from '../store/scanStore';
 import { SaveAndShare } from '../share/SaveAndShare';
-import type { Viewer } from '../viewer/createViewer';
 import { SplatViewer } from '../viewer/SplatViewer';
 import { buildScan, NOTHING_THERE, type BuiltSplat } from './buildScan';
 import { ChooseObject, placeOf, type ShownPicture } from './ChooseObject';
@@ -95,7 +94,6 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
   const [fixing, setFixing] = useState<Fixing>();
   /** How many pictures the scan has. Undefined while that is not known, or another tab may be changing it. */
   const [count, setCount] = useState<number>();
-  const [viewer, setViewer] = useState<Viewer | null>(null);
   /** Settles when the last run has stopped. Until then it may still save. */
   const lastRun = useRef<Promise<void>>(Promise.resolve());
   const unsaved = useRef<Unsaved>({ splat: null });
@@ -305,7 +303,7 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
   const canAdd = state.kept && filmMore !== undefined;
   return (
     <>
-      <SplatViewer name="object.spz" bytes={bytes} view={view} onViewer={setViewer} />
+      <SplatViewer name="object.spz" bytes={bytes} view={view} />
       <footer className="bar bottom">
         {notFilmed && <p className="stats" role="alert">{notFilmed}</p>}
         {state.canGoBack && <p className="stats">This came out worse than your last object. You can go back to that.</p>}
@@ -322,7 +320,7 @@ export default function BuildScreen({ store, scanId, outliner, live, note, probl
         </p>
         {canAdd && <button onClick={() => filmMore(stats.missing ?? undefined)}>Film more</button>}
         {state.canGoBack && <button onClick={toLast}>Back to the last object</button>}
-        <SaveAndShare file={{ name: 'object.spz', bytes, view }} viewer={viewer} />
+        <SaveAndShare file={{ name: 'object.spz', bytes, view }} />
         <button onClick={() => void openChoice()}>Wrong object?</button>
         <button onClick={scanAgain}>Scan again</button>
         {testingOnPhone && <PicturesButton store={store} scanId={scanId} />}
