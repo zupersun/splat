@@ -141,7 +141,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
   const step = grid.cell / finer;
   const upTo = (pixels: number) => (shot: Shot) => viewOf(shot, Math.min(Math.round(pixels * stretch), shot.size));
   const first = pointsOn(solid, finer);
-  const painted = paint(first, shots.map(upTo(colourPixels)), step, true);
+  const painted = paint(first, shots.map(upTo(colourPixels)), step, true, shots.map(({ up }) => up));
   if (filmedOf(painted) < NOTHING_THERE) throw nothingSolid();
   let [surface, colours]: [Points, Paint] = [first, painted];
   ({ points: surface, paint: colours } = endBehind(solid, surface, colours, shots.map(({ camera }) => camera), place, finer));

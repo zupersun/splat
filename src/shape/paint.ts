@@ -4,6 +4,7 @@
 // a little wrong, so they do not quite agree where things are, and mixing them
 // would blur the print. So each is first bent a little to agree with the others.
 
+import { withoutGround } from './ground';
 import type { View } from './shot';
 import type { Points } from './surface';
 import { positionOf, type Vec3 } from './vec';
@@ -79,12 +80,15 @@ const VOTERS = 6;
 // lists (`const [a, b] = …`) in there, because in Safari that took longer than
 // the calculation.
 
-/** `step` is the distance between neighbouring points. `fine` keeps small print sharp, which takes longer. */
-export function paint(points: Points, views: View[], step: number, fine = false): Painted {
+/**
+ * `step` is the distance between neighbouring points. `fine` keeps small print sharp, which takes longer.
+ * With `ups`, up as each picture's camera saw it, the colour of the ground is taken out of the light.
+ */
+export function paint(points: Points, views: View[], step: number, fine = false, ups?: (Vec3 | undefined)[]): Painted {
   const look = looker(points, step);
   // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
   const shown = views.map(look);
-  const lights = shareLight(points, views.map((view, s) => sample(points, view, shown[s])));
+  const lights = shareLight(points, views.map((view, s) => sample(points, view, shown[s])), ups && views.map((view, s) => withoutGround(view, ups[s])));
   const shifts = views.map(() => new Float32Array(LIGHT_GRID * LIGHT_GRID * 3));
   const mix = mixer(points);
   const showing = function* (lists: Int32Array[]): Iterable<Showing> {
@@ -403,10 +407,10 @@ function keepShown({ count, at, facing }: Points, { camera, size, outline }: Vie
  * to the average of all. Averaging alone would show a seam wherever one picture's view
  * of the object ends. Light depends most on which way a surface faces, so that comes
  * first. By place alone, two sides that meet at an edge gave each other their light.
- * What is left changes slowly across the picture.
+ * What is left changes slowly across the picture. `start` is the light by side that is known already.
  */
-function shareLight({ count, facing }: Points, sightings: Sighting[]): Light[] {
-  const lights: Light[] = sightings.map(() => ({ sides: new Float32Array(SIDES * 3), places: new Float32Array(LIGHT_GRID * LIGHT_GRID * 3) }));
+function shareLight({ count, facing }: Points, sightings: Sighting[], start?: Float32Array[]): Light[] {
+  const lights: Light[] = sightings.map((_, s) => ({ sides: start?.[s] ?? new Float32Array(SIDES * 3), places: new Float32Array(LIGHT_GRID * LIGHT_GRID * 3) }));
   const average = new Float32Array(count * 3);
   const weight = new Float32Array(count);
   for (let round = 0; round < LIGHT_ROUNDS; round++) {

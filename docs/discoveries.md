@@ -1142,3 +1142,36 @@ Each of them passed the check of its outline. Together they contradicted each ot
 **Limits.** One number cannot describe a shoe with a rubber sole and a metal buckle. How well the number matches the true material has not been checked. Shine that was filmed is only partly taken out, so some of it is still painted on. Files from elsewhere are shown unlit. The USDZ does not carry the shine yet. The time on an iPhone is not measured yet.
 
 **How new.** *Known idea, new combination.*
+
+---
+
+## 43. The table colours the object, and every picture shows the table
+
+**The problem.** White things came out beige or yellow. Nothing was wrong with the camera: on a wooden desk, the white side of a cube is filmed nearly white when it faces up, and clearly yellow when it stands upright. An upright side is lit mostly by what the desk sends back.
+
+**What is normally done.** White balance: one correction for the whole picture. The phone does this already. It can't help here, because the light differs from side to side of one object. We tried four usual ways to guess the light from whole pictures. On the same scan their answers for red lay between 0.99 and 1.56 times green.
+
+**What we do instead** (`withoutGround` in [`ground.ts`](../src/shape/ground.ts)). The pictures are cut out with a margin, so each shows the table right beside the object. The motion sensor says which way is up. So for every side it is known how much of the table it faces, and what colour that light has. This is taken out of each picture before the pictures are mixed. Only the tint changes, not the brightness. A side that faces up stays as it was, and a white, grey or black table changes nothing.
+
+**Evidence.** White surfaces, as red/green/blue with green as 1, in linear light:
+
+| | facing up | upright | the desk |
+|---|---|---|---|
+| A cube | 0.96 / 1 / 0.93 | 1.31 / 1 / 0.57 | 1.37 / 1 / 0.67 |
+| An earbud case | 1.19 / 1 / 0.76 | 1.37 / 1 / 0.66 | 1.86 / 1 / 0.41 |
+
+For the test objects we drew the truth once more under plain white light. The distance in tint (a and b of the Lab colour space) fell on all five:
+
+| | before | after |
+|---|---|---|
+| Mug, turned | 21.2 | 7.9 |
+| Mug, laid on its side | 22.2 | 8.8 |
+| Teapot | 18.5 | 7.9 |
+| Shoe | 23.8 | 16.1 |
+| Cat figure | 15.4 | 5.6 |
+
+White surfaces on them went from about 1.38 / 1 / 0.68 to 1.00 / 1 / 0.89. Building takes no longer.
+
+**Limits.** All of these stood on wood; the numbers in the formula were chosen on them, and other tables are only tested with made-up pictures. A lamp that is yellow itself is only partly taken out. Something that is truly cream may come out a little too white. What the film has lost can't come back: one cube's white side had almost no blue left, and stays slightly yellow. Without a motion sensor the usual way of holding a phone is assumed.
+
+**How new.** That neighbouring surfaces colour each other is well known, and methods that calculate all the light of a scene handle it. We have not searched for whether a scanner has read it off the table like this.
