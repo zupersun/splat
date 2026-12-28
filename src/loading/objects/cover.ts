@@ -15,6 +15,9 @@ const SAME_WAY = 0.9;
 const TINY = 0.005;
 /** How unevenly a surface may bend, and its light change, under one splat. One that lies half on a rounded edge would hide its shine. */
 const UNEVEN = 0.12;
+/** The same for a mirror, where every unevenness bends what it reflects. */
+const UNEVEN_MIRROR = 0.03;
+const uneven = (shape: Shape) => UNEVEN + (UNEVEN_MIRROR - UNEVEN) * (shape.metal ?? 0);
 /** Up to here a splat hides all that is behind it. */
 const FIRM = 1.3;
 /** How close together the edge of a splat is searched for gaps next to it. */
@@ -75,14 +78,14 @@ export function cover(shape: Shape): Splat[] {
       const [from, to] = [-far, far].map((step) => onSurface(shape, plus(place, scale(way, step))));
       if (!from || !to) return far > SMALLEST ? null : { turned: [0, 0, 0] as Vector, fade: 0 };
       const [before, after] = [shade(from.place, from.out), shade(to.place, to.out)];
-      if (far > SMALLEST && (unevenness(from.out, out, to.out) > UNEVEN || Math.abs(Math.log((before * after) / here ** 2)) > UNEVEN)) return null;
+      if (far > SMALLEST && (unevenness(from.out, out, to.out) > uneven(shape) || Math.abs(Math.log((before * after) / here ** 2)) > UNEVEN)) return null;
       return { turned: scale(plus(to.out, scale(from.out, -1)), 0.5), fade: Math.log(after / before) / 2 };
     };
     let [lengthways, sideways] = [change(along, length), change(across, width)];
     while (!lengthways) lengthways = change(along, (length = Math.max(SMALLEST, length / 1.4)));
     while (!sideways) sideways = change(across, (width = Math.max(SMALLEST, width / 1.4)));
     const bend: Vector = [dot(lengthways.turned, along), dot(sideways.turned, across), dot(lengthways.turned, across)];
-    const splat: Splat = { place, out, along, length, width, colour: scale(shape.colour(place, out), here), bend, fade: [lengthways.fade, sideways.fade] };
+    const splat: Splat = { place, out, along, length, width, colour: scale(shape.colour(place, out), here), bend, fade: [lengthways.fade, sideways.fade], metal: shape.metal ?? 0 };
     laid.push(splat);
     // Into every cell that it covers a part of.
     const around = place.map((value, axis) => {
@@ -211,10 +214,10 @@ function fit(shape: Shape, place: Vector, out: Vector): { along: Vector; length:
     return shape.colour(plus(at, scale(out, -off)), there).join() === colour ? there : null;
   };
   /** Whether it can lie there and as far the other way. */
-  const lies = (step: Vector, uneven = UNEVEN) => {
+  const lies = (step: Vector, most = uneven(shape)) => {
     const from = faces(plus(place, scale(step, -1)));
     const to = from && faces(plus(place, step));
-    return !!to && unevenness(from, out, to) < uneven;
+    return !!to && unevenness(from, out, to) < most;
   };
   const reach = (angle: number, most: number) => {
     const towards = way(angle);
@@ -242,7 +245,7 @@ function fit(shape: Shape, place: Vector, out: Vector): { along: Vector; length:
   // On plain parts it stays short, because every splat is a dot where a finger opens the object.
   if (width > WIDEST * 0.7) length = Math.min(length, WIDEST * 1.2);
   // Its corners have to lie on the surface too.
-  const fits = () => [1, -1].every((side) => lies(plus(scale(along, CORNER * SEEN * length), scale(across, side * CORNER * SEEN * width)), width > SMALLEST ? UNEVEN : NARROW));
+  const fits = () => [1, -1].every((side) => lies(plus(scale(along, CORNER * SEEN * length), scale(across, side * CORNER * SEEN * width)), width > SMALLEST ? uneven(shape) : NARROW));
   while (!fits()) {
     if (width > SMALLEST) width = Math.max(SMALLEST, width / 1.2);
     else if (length > SMALLEST) length = Math.max(SMALLEST, length / 1.2);

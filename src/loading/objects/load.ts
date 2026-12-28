@@ -1,11 +1,12 @@
 import { construction } from '../splats';
 import duck from './duck.splats?url';
 import { unpack } from './file';
+import glassesCase from './glassesCase.splats?url';
 import mug from './mug.splats?url';
 import puzzleCube from './puzzleCube.splats?url';
 
 /** In the order in which they are shown. */
-export const OBJECTS = [puzzleCube, mug, duck];
+export const OBJECTS = [puzzleCube, glassesCase, mug, duck];
 
 /** Fetches an object and gets it ready to be shown. */
 export async function loadObject(address: string, stop: AbortSignal): Promise<Float32Array> {

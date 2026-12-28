@@ -3,7 +3,7 @@
 // because the 3D library arrives only after this is on the screen.
 
 import type { Quaternion } from './spin';
-import { EYE, FIELDS, type Vector } from './splats';
+import { EYE, FIELDS, LEADS, type Vector } from './splats';
 
 export interface Moment {
   rotation: Quaternion;
@@ -42,6 +42,7 @@ out float solid;
 out float firm;
 out float square;
 out float lit;
+out float metal;
 out vec2 fade;
 out vec3 facing;
 out vec3 bendA;
@@ -50,6 +51,7 @@ out vec3 eye;
 out vec3 lamp;
 
 const float EYE = ${EYE.toFixed(1)};
+const float LEADS = ${LEADS.toFixed(1)};
 // How far a splat is drawn, soft at first, and then firm: it hides all that is behind it
 // up to 1.3 times its reach, and has faded away at 1.7.
 const float SOFT = 3.0;
@@ -121,7 +123,7 @@ void main() {
     colour = mix(mix(lifted(f.rgb), g.rgb, grown), d.rgb, sharp);
     hard = sharp * sharp * sharp;
     cover = mix(1.0, 0.5, grown) * pow(SOLID * 2.0, hard);
-    shown = found * (e.w > 0.5 ? 1.0 : smoothstep(0.02, 0.5, split));
+    shown = found * (e.w >= LEADS ? 1.0 : smoothstep(0.02, 0.5, split));
 
     // Around the part that a finger holds every splat shrinks to a dot of its own. So do
     // those on the far sides that are seen through the opening, wherever it has turned to.
@@ -176,7 +178,7 @@ void main() {
   if (square > 0.0) spot = (p.xy + vec2(xs.x, ys.x) * at.x + vec2(xs.y, ys.y) * at.y) * near;
   gl_Position = vec4(spot / size * 2.0, 0.0, 1.0);
 
-  lit = 0.0;
+  lit = metal = 0.0;
   // Daylight from above on the left. The cloud has no surface yet, so nothing to light.
   if (order >= 0.0) {
     eye = normalize(vec3(0.0, 0.0, EYE) - p);
@@ -187,6 +189,7 @@ void main() {
     bendB = (across * h.y + along * g.w * c.w / b.w) * square;
     fade = h.zw * square;
     lit = 1.0 - dot_;
+    metal = mod(e.w, LEADS);
     // Nobody sees a side from behind once it is closed, only a glow of it around the edges.
     shown *= mix(1.0, smoothstep(-0.06, 0.02, dot(out_, eye)), whole);
     // The far side of the cloud is dimmer, which gives it depth.
@@ -206,6 +209,7 @@ in float solid;
 in float firm;
 in float square;
 in float lit;
+in float metal;
 in vec2 fade;
 in vec3 facing;
 in vec3 bendA;
@@ -213,6 +217,21 @@ in vec3 bendB;
 in vec3 eye;
 in vec3 lamp;
 out vec4 colour;
+
+// What a mirror sees of the room: a table, a dark wall far away, a lit ceiling, a window on
+// the right and the glow of a screen on the left. The room stays while the object turns.
+vec3 room(vec3 r) {
+  vec3 c = mix(vec3(0.44, 0.42, 0.40), vec3(0.13, 0.127, 0.13), smoothstep(-0.95, -0.3, r.y));
+  c = mix(c, vec3(0.035, 0.035, 0.042), smoothstep(-0.30, -0.12, r.y));
+  c = mix(c, vec3(0.42, 0.42, 0.42), smoothstep(0.06, 0.20, r.y));
+  c = mix(c, vec3(1.0, 0.985, 0.955), smoothstep(0.22, 0.56, r.y));
+  c = mix(c, vec3(0.46, 0.46, 0.47), smoothstep(0.80, 0.985, r.y));
+  float window = smoothstep(0.62, 0.74, r.x) * (1.0 - smoothstep(0.86, 0.95, r.x)) * smoothstep(-0.42, -0.30, r.y) * (1.0 - smoothstep(0.30, 0.42, r.y));
+  c = mix(c, vec3(0.93, 0.95, 1.0), 0.9 * window);
+  float screen = smoothstep(0.55, 0.75, -r.x) * smoothstep(-0.5, -0.3, r.y) * (1.0 - smoothstep(0.15, 0.4, r.y));
+  return mix(c, vec3(0.34, 0.42, 0.58), 0.75 * screen);
+}
+
 void main() {
   vec2 two = at * at;
   float far = mix(two.x + two.y, length(two), square);
@@ -222,7 +241,9 @@ void main() {
     vec3 way = normalize(facing + bendA * at.x + bendB * at.y);
     float day = (0.72 + 0.42 * max(dot(way, lamp), 0.0)) * exp(dot(fade, at));
     float sheen = pow(max(dot(way, normalize(lamp + eye)), 0.0), 60.0);
-    seen.rgb = mix(seen.rgb, seen.rgb * day + 0.14 * sheen * seen.a, lit);
+    vec3 dull = seen.rgb * day + 0.14 * sheen * seen.a;
+    vec3 mirror = seen.rgb * exp(dot(fade, at)) * room(reflect(-normalize(eye), way));
+    seen.rgb = mix(seen.rgb, mix(dull, mirror, metal), lit);
   }
   colour = seen * min(1.0, solid * exp(-0.5 * firm * far));
 }`;

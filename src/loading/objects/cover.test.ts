@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { cross, dot, plus, scale, type Splat, type Vector } from '../splats';
+import { cross, dot, plus, scale, unit, type Splat, type Vector } from '../splats';
 import { cover } from './cover';
-import { within, type Shape } from './shape';
+import { egg, within, type Shape } from './shape';
 
 const [RED, BLUE]: [Vector, Vector] = [[1, 0, 0], [0, 0, 1]];
 /** A small box with round edges, red on the left and blue on the right. */
@@ -32,5 +32,22 @@ test('keeps each colour on its own side', () => {
     // As far as it can be seen, which is 1.4 times its reach.
     const reach = 1.4 * Math.max(Math.abs(splat.along[0]) * splat.length, Math.abs(cross(splat.out, splat.along)[0]) * splat.width);
     expect((splat.place[0] - 0.03) * past + reach).toBeLessThan(0.009);
+  }
+});
+
+test('a mirror knows everywhere which way it faces', () => {
+  // Reflections turn by twice as much as the surface, so a small mistake shows.
+  const middle: Vector = [0.45, 0.3, 0.2];
+  const mirror: Shape = { metal: 1, distance: (place) => egg(place, [0, 0, 0], middle), colour: () => [1, 1, 1] };
+  const laid = cover(mirror);
+  for (const { place, out, along, length, width, bend, metal } of laid) {
+    expect(metal).toBe(1);
+    const across = cross(out, along);
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0.8, 0.8]] as const) {
+      const at = plus(place, plus(scale(along, a * length), scale(across, b * width)));
+      const real = unit(at.map((value, axis) => value / middle[axis]! ** 2) as Vector);
+      const lean = plus(scale(along, bend[0] * a + (bend[2] * b * width) / length), scale(across, bend[1] * b + bend[2] * a));
+      expect(dot(unit(plus(out, lean)), real)).toBeGreaterThan(Math.cos(0.035));
+    }
   }
 });

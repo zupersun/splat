@@ -4,6 +4,8 @@
 import type { Vector } from '../splats.ts';
 
 export interface Shape {
+  /** How much it reflects its surroundings instead of showing its own colour, from 0 to 1. */
+  metal?: number;
   /** How far a place is from the surface, below 0 inside. It has to be about right only near the surface. */
   distance(place: Vector): number;
   /** The colour of the surface there, without light or shadow. `out` points away from it. */

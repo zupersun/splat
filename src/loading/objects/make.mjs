@@ -6,10 +6,11 @@ import { gzipSync } from 'node:zlib';
 import { cover } from './cover.ts';
 import { duck } from './duck.ts';
 import { pack } from './file.ts';
+import { glassesCase } from './glassesCase.ts';
 import { mug } from './mug.ts';
 import { puzzleCube } from './puzzleCube.ts';
 
-for (const [name, shape] of Object.entries({ puzzleCube, mug, duck })) {
+for (const [name, shape] of Object.entries({ puzzleCube, glassesCase, mug, duck })) {
   if (process.argv[2] && process.argv[2] !== name) continue;
   const start = Date.now();
   const splats = cover(shape);

@@ -18,12 +18,17 @@ export interface Splat {
   bend: Vector;
   /** How much brighter it is there, as the logarithm of how many times: next to a gap, light falls by similar factors. */
   fade: [number, number];
+  /** How much it reflects its surroundings instead of showing its own colour, from 0 to 1. */
+  metal: number;
 }
 
 /** Where in the numbers of a splat it stands when its place takes its turn in the later steps, from 0 to 1. */
 export const TURN = 15;
 /** What stands there for a point that belongs to nothing. */
 export const STRAY = -1;
+
+/** Where it stands which splat starts as the point of its place: it has this much more there than how much of a mirror it is. */
+export const LEADS = 2;
 
 /** How far the viewer is from the object's middle, in the object's units. */
 export const EYE = 7.5;
@@ -46,8 +51,8 @@ export function construction(object: Splat[]): Float32Array {
   const patches = gather(object, PATCHES);
   const rows: number[][] = [];
   const add = (turn: number, splat: Splat, leads: boolean, found: number, point: Group = splat, first = splat.colour) => {
-    const { place, along, length, out, width, colour, bend, fade } = splat;
-    rows.push([...place, random(), ...along, length, ...out, width, ...colour, turn, ...point.place, leads ? 1 : 0, ...point.colour, found, ...first, bend[2], bend[0], bend[1], ...fade]);
+    const { place, along, length, out, width, colour, bend, fade, metal } = splat;
+    rows.push([...place, random(), ...along, length, ...out, width, ...colour, turn, ...point.place, (leads ? LEADS : 0) + metal, ...point.colour, found, ...first, bend[2], bend[0], bend[1], ...fade]);
   };
 
   // The points turn up anywhere, the surface in chunks.
@@ -67,7 +72,7 @@ export function construction(object: Splat[]): Float32Array {
   for (let i = 0; i < STRAYS; i++) {
     const place = scale(unit([random() - 0.5, (random() - 0.5) * 0.8, random() - 0.5]), 1.5 + 1.1 * random());
     const grey = 0.25 + 0.4 * random();
-    add(STRAY, { place, out: [0, 0, 1], along: [1, 0, 0], length: 0.01, width: 0.01, colour: [grey, grey, grey], bend: [0, 0, 0], fade: [0, 0] }, true, random());
+    add(STRAY, { place, out: [0, 0, 1], along: [1, 0, 0], length: 0.01, width: 0.01, colour: [grey, grey, grey], bend: [0, 0, 0], fade: [0, 0], metal: 0 }, true, random());
   }
   return new Float32Array(rows.flat());
 }

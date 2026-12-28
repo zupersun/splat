@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cube } from './objects/testing';
-import { construction, FIELDS, Sorter, TURN, type Vector } from './splats';
+import { construction, FIELDS, LEADS, Sorter, TURN, type Vector } from './splats';
 
 const object = cube;
 const data = construction(object);
@@ -9,7 +9,7 @@ const parts = rows.slice(0, object.length);
 
 describe('construction', () => {
   it('has a cloud of points that is much smaller than the object, and near its splats', () => {
-    const leaders = parts.filter((row) => row[19] === 1);
+    const leaders = parts.filter((row) => row[19] === LEADS);
     expect(leaders.length).toBeGreaterThan(800);
     expect(leaders.length).toBeLessThan(object.length / 2);
     for (const row of parts) expect(Math.hypot(row[0]! - row[16]!, row[1]! - row[17]!, row[2]! - row[18]!)).toBeLessThan(0.2);
@@ -17,12 +17,12 @@ describe('construction', () => {
 
   it('every point has exactly one splat that starts as it', () => {
     const point = (row: number[]) => row.slice(16, 19).join();
-    const leaders = parts.filter((row) => row[19] === 1).map(point);
+    const leaders = parts.filter((row) => row[19] === LEADS).map(point);
     expect(new Set(leaders).size).toBe(leaders.length);
     expect(new Set(parts.map(point)).size).toBe(leaders.length);
   });
 
-  const leaders = parts.filter((row) => row[19] === 1);
+  const leaders = parts.filter((row) => row[19] === LEADS);
 
   it('finds points bit by bit, on every side at once', () => {
     for (let axis = 0; axis < 3; axis++) for (const side of [-1, 1]) {
