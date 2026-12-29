@@ -17,6 +17,8 @@ export interface SolvedPicture extends Motion {
 export interface SolvedScan {
   /** Pictures that could not be placed are missing. */
   cameras: SolvedPicture[];
+  /** How many of them the search placed. The others were added by those. */
+  searched?: number;
   /** In pixels of a picture this wide and high. */
   focal: number;
   width: number;
@@ -128,6 +130,7 @@ export interface RoomPairs {
  * nobody turns it, or only the object. The last gives cameras around the object
  * at a scale of their own, and needs the focal length, which so few features
  * cannot tell. `pairs` may have looked at any two pictures already.
+ * `placedBefore` is how many pictures an earlier search of the scan placed.
  */
 export async function solveCameras(
   features: (PictureFeatures | null)[],
@@ -136,6 +139,7 @@ export async function solveCameras(
   log: (line: string) => void,
   onProgress: (share: number) => void,
   pairs: RoomPairs,
+  placedBefore?: number,
 ): Promise<SolvedScan | null> {
   const onlyObject = typeof by === 'object';
   const used = features.flatMap((f, picture) => (f && !(onlyObject && !f.object.n) ? [{ ...f, picture }] : []));
@@ -168,6 +172,7 @@ export async function solveCameras(
       // pictures. Two of 43 test scans came to that, and it
       // placed no more. See mend.ts for what does help.
       pairRelax: false,
+      placedBefore,
       ...(by === 'room' && {
         matchPairs: (_looks: unknown, all: [number, number][], _ratio: number, _log: unknown, _device: unknown, onMatched: (done: number, total: number) => void) =>
           pairs.match(all.map(([a, b]) => [used[a].picture, used[b].picture]), onMatched),
@@ -192,6 +197,7 @@ export async function solveCameras(
   }
   return {
     cameras: recon.cams.map(({ imgIdx, R, t }) => ({ picture: used[imgIdx].picture, R: Array.from<number>(R), t: Array.from(t) as Vec3 })).sort((a, b) => a.picture - b.picture),
+    searched: recon.cams.length,
     focal: recon.fFeat,
     width,
     height,

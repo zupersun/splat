@@ -12,17 +12,11 @@ export const SECTORS = 16;
 const SECTOR = 360 / SECTORS;
 /** A side filmed from this many degrees higher or lower is worth having too. */
 const OTHER_HEIGHT = 12;
-/** Milliseconds that people get to answer the message that the scan ends: to lay the object down or turn it once more, or just to read it. */
-const [INVITED, PATIENCE] = [15_000, 6000];
-/** Once they did show more, they know. In the test films, turning the object again takes up to 7 seconds. */
-const INVITED_AGAIN = 9000;
-/** Something moves at the object as long as pictures of that come in. After the last of them it takes this long to be sure that nothing will come. */
-const BUSY = 15_000;
 /** Whoever holds still for this long and then goes on, though there was enough, wants to show more. */
 const BREAK = 4000;
 /** Hands shake by less than this many degrees. */
 const MOVED = 10;
-/** Without anything new for this long, the page says so. */
+/** Without anything new for this long, the page says so. That may be all somebody can show, so then they may finish too. */
 const STALE = 5000;
 /** Turning the object takes less than this. */
 const COVERED = 8000;
@@ -63,6 +57,8 @@ const MOST_SPARING = 3;
 const [COVERED_BY, EARLIER, AROUND] = [2, 8000, 12];
 /** Then pictures are taken this much further apart. The object may have been turned and look the same, so there still have to be some. */
 const COVERED_SPARING = 2;
+/** The same for a view that was only just filmed. */
+const KNOWN_SPARING = 3;
 
 /** 'reached' is for something that shows only part of itself: both ends were seen. The next three are for somebody who turns the object: 'turning' while they do, 'hold' while it is filmed as it lies now, and 'settle' when the phone has to go around it a little. 'more' is for somebody who came back to a scan that had ended. */
 export type Say = 'more' | 'start' | 'flat' | 'missing' | 'turning' | 'hold' | 'settle' | 'nothing-new' | 'covered' | 'gone' | 'reached' | 'last-side' | 'enough' | 'again';
@@ -77,6 +73,8 @@ export interface Progress {
   missing: ('front' | 'left' | 'back' | 'right')[];
   /** Nobody knows which sides are missing. */
   isGuess: boolean;
+  /** There is enough, or nothing more seems to come. The person decides. */
+  canFinish: boolean;
 }
 
 /** What all pictures so far add up to. */
@@ -110,9 +108,8 @@ interface Sum {
   isShownAgain: boolean;
   knowsSides: boolean;
   wentBack: boolean;
-  /** When something new was filmed, and when the phone last moved on. */
+  /** When something new was filmed. */
   newAt: number;
-  movedAt: number;
   /** Views filmed since the person came back. All count, also those from before. */
   newSince: number;
 }
@@ -128,8 +125,6 @@ export class Coverage {
   private backAt: number | undefined;
   /** When filming went on after a pause. */
   private wentOnAt = -Infinity;
-  /** The message on screen that says that the scan ends, and since when it is there. */
-  private lastWords: { text: string; since: number } | undefined;
 
   /** Call for every picture, in order. `now` is when it was understood, in milliseconds. `focus` is how sharp it is. */
   add(look: Look, now: number, picture: number, focus?: number): void {
@@ -145,11 +140,6 @@ export class Coverage {
     if (mask && portrait === undefined) return;
     this.rests.outlined(picture, mask && portrait ? portrait : null);
     this.known = undefined;
-  }
-
-  /** The message that is on screen from now on, if that says that the scan ends. Without one it never does. */
-  told(text: string | undefined, now: number): void {
-    if (text !== this.lastWords?.text) this.lastWords = text === undefined ? undefined : { text, since: now };
   }
 
   /** What every picture so far shows, and whether the build can use it. */
@@ -171,7 +161,6 @@ export class Coverage {
   /** Filming goes on after a pause. Whoever comes back needs time to find a side that is missing. */
   goOn(now: number): void {
     this.wentOnAt = now;
-    this.lastWords = undefined;
   }
 
   /** Somebody films more for an earlier scan. Its pictures are added first, and then `cameBack` is called. */
@@ -193,23 +182,6 @@ export class Coverage {
   }
 
   /**
-   * The scan can end by itself: there is enough, people were told, and nothing
-   * new came since. Call it all the time, because whoever is done may simply
-   * hold still. Whoever moves may be about to show another side.
-   */
-  isOver(now: number): boolean {
-    const { isEnough, isRound, latest, unclear, newAt, movedAt } = this.sum;
-    if (!isEnough || !this.lastWords || this.isTooFew() || this.toShow) return false;
-    if (unclear && now - latest!.now < BUSY) return false;
-    const say = this.say(now);
-    const patience = this.hasEndedBefore ? INVITED : this.flat ? PATIENCE : say === 'again' ? INVITED_AGAIN : INVITED;
-    const told = now - this.lastWords.since;
-    // After a whole round nothing has to be missing, but people may be on their way to the underside.
-    const isStill = now - movedAt >= PATIENCE || (isRound && told >= 2 * INVITED);
-    return isStill && now - Math.max(newAt, this.wentOnAt) >= PATIENCE && told >= patience;
-  }
-
-  /**
    * How much further apart than usual pictures have to be, so that the sides
    * that are missing, and half a round for the underside, fit in the pictures that are left.
    */
@@ -218,10 +190,17 @@ export class Coverage {
     return Math.max(1, Math.min(MOST_SPARING, (USUAL * toFill) / Math.max(1, picturesLeft)));
   }
 
-  /** How the next picture should be taken. `waiting` pictures were taken and are not understood yet. */
-  pace(picturesLeft: number, waiting = 0): Pace {
-    const sparing = this.sparing(picturesLeft);
-    return { sparing: this.sum.isCovered ? Math.max(COVERED_SPARING, sparing) : sparing, every: this.every(waiting) };
+  /** How the next picture should be taken. `waiting` pictures were taken and are not understood yet. `isKnown` is whether the object was filmed from here already, as it lies now. */
+  pace(picturesLeft: number, waiting = 0, isKnown = false): Pace {
+    const { isCovered, latest } = this.sum;
+    const again = isKnown && latest?.state === 'clear' ? KNOWN_SPARING : isCovered ? COVERED_SPARING : 1;
+    return { sparing: Math.max(again, this.sparing(picturesLeft)), every: this.every(waiting) };
+  }
+
+  /** The pictures that show the object as it lies now. None while something moves or covers it. */
+  get asItLies(): number[] {
+    const { all, latest } = this.sum;
+    return latest?.state === 'clear' ? all.filter(({ state, rest }) => state === 'clear' && rest === latest.rest).map(({ picture }) => picture) : [];
   }
 
   /** Whoever moves the phone films it that way. */
@@ -246,11 +225,20 @@ export class Coverage {
     const here = latest?.state === 'clear' && knowsSides ? sectorOf(latest.side) : undefined;
     const names = ['front', 'left', 'back', 'right'] as const;
     const missing = this.toShow === Infinity || isGuess || this.flat ? [] : names.filter((_, k) => [-1, 0, 1].filter((d) => !filled[(k * 4 + d + SECTORS) % SECTORS]).length >= 2);
-    return { filled, here, missing, isGuess, say: this.say(now) };
+    return { filled, here, missing, isGuess, say: this.say(now), canFinish: this.canFinish(now) };
+  }
+
+  private canFinish(now: number): boolean {
+    return !this.toShow && (this.isStale(now) || (this.sum.isEnough && !this.isTooFew()));
+  }
+
+  private isStale(now: number): boolean {
+    const { latest, newAt } = this.sum;
+    return latest !== undefined && now - Math.max(newAt, this.wentOnAt) >= STALE;
   }
 
   private say(now: number): Say {
-    const { latest, unclearAt, unclear, isEnough, isRound, isShownAgain, isThin, isPhoneStill, turns, newAt } = this.sum;
+    const { latest, unclearAt, unclear, isEnough, isRound, isShownAgain, isThin, isPhoneStill, turns } = this.sum;
     if (this.hasEndedBefore && (!latest || this.backAt === undefined || latest.now < this.backAt)) return 'more'; // Nothing came since.
     if (latest?.state === 'gone') return 'gone';
     if (unclear > 1 && now - unclearAt! >= COVERED && latest!.now > unclearAt!) return 'covered';
@@ -261,7 +249,7 @@ export class Coverage {
     if (isEnough) return this.flat ? 'reached' : isShownAgain ? 'again' : isRound ? 'enough' : turns ? 'last-side' : 'reached';
     if (isThin) return 'settle';
     if (this.flat) return 'flat';
-    if (latest && now - Math.max(newAt, this.wentOnAt) >= STALE) return 'nothing-new';
+    if (this.isStale(now)) return 'nothing-new';
     return !turns && this.filled().filter(Boolean).length < 4 ? 'start' : 'missing';
   }
 
@@ -337,7 +325,7 @@ export class Coverage {
     const knowsSides = !this.blind && filmed.filter((lay) => lay.views.length > 2).length <= 1;
     const largest = filmed.reduce((a, b) => (b.views.length > a.views.length ? b : a), new Sides());
     return {
-      all, usable, latest: all.at(-1), unclearAt, unclear, turns, newAt, movedAt, newSince, isEnough, isShownAgain, wentBack, knowsSides,
+      all, usable, latest: all.at(-1), unclearAt, unclear, turns, newAt, newSince, isEnough, isShownAgain, wentBack, knowsSides,
       isPhoneStill: wentAway < MOVED, hasWalked: cameWalking || movedAt > restAt, isCovered: isCovered && !unclear, isKnownSide,
       resting: before && before.rest !== all.find(({ state }) => state === 'clear')!.rest ? counts.get(before.rest) : undefined,
       isThin: turns > 0 && before !== undefined && !usable.has(before.rest),

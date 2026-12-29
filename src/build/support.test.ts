@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { unsupportedMessage } from './support';
+import { describe, expect, it, vi } from 'vitest';
+import { checkSupport, unsupportedMessage } from './support';
 
 describe('unsupportedMessage', () => {
   it('tells iPhones to update, whatever the browser, since they all share one engine', () => {
@@ -17,4 +17,10 @@ describe('unsupportedMessage', () => {
   it('sends computers to a phone', () => {
     expect(unsupportedMessage('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')).toMatch(/phone/);
   });
+});
+
+it('does not take a new iPhone for an old one when the address is not secure', async () => {
+  vi.stubGlobal('isSecureContext', false);
+  expect(await checkSupport()).toContain('https');
+  vi.unstubAllGlobals();
 });

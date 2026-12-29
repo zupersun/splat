@@ -50,15 +50,25 @@ export const TRIES = [
 ];
 /** This share of the pictures is enough. Splat.js asks the same of the first solve. */
 const ENOUGH = 0.6;
+/**
+ * Some films hang together so little that no start places more than about half. Every scan is searched twice, by the room
+ * and then with the object. So the second time, as many as the first time are enough, from this share on. In 16 rounds
+ * of one such film the five starts never placed more than the first time, and took 2 of 11 seconds. With fewer than this
+ * share, the first search may just have gone badly.
+ */
+const ENOUGH_AGAIN = 0.5;
 
-/** `run` solves the scan, quickly or thoroughly. `first` is what there is already. Gives whichever placed the most pictures. */
+/** `run` solves the scan, quickly or thoroughly. `first` is what there is already, and `before` how many pictures an earlier search placed. Gives whichever placed the most. */
 export async function startAgain<T extends Outcome>(
   run: (lens: number, start: number, thorough: boolean) => Promise<T | null>,
   first: T | null,
   pictures: number,
+  before = Infinity,
   log: (line: string) => void = () => {},
 ): Promise<T | null> {
   const placed = (found: T | null) => found?.cams.length ?? 0;
+  const enough = Math.min(pictures * ENOUGH, Math.max(pictures * ENOUGH_AGAIN, before));
+  if (placed(first) >= enough) return first;
   let best: { found: T; lens: number; start: number } | undefined;
   for (const { lens, start } of TRIES) {
     const found = await run(lens, start, false);
@@ -66,7 +76,7 @@ export async function startAgain<T extends Outcome>(
     if (!found) continue;
     const more = placed(found) - placed(best?.found ?? null);
     if (more > 0 || (more === 0 && found.medErr < best!.found.medErr)) best = { found, lens, start };
-    if (placed(best!.found) >= pictures * ENOUGH) break;
+    if (placed(best!.found) >= enough) break;
   }
   if (!best || placed(best.found) <= placed(first)) return first;
   const final = await run(best.lens, best.start, true);

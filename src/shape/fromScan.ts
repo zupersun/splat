@@ -9,7 +9,7 @@ import type { ObjectFeatures, PictureFeatures, Sightings } from './features';
 import { findFlat, type Flat } from './flat';
 import { inHalf, isEnough, whichToAdd } from './half';
 import { Helpers } from './helpers';
-import { makeObject, type Made, type MakeStep } from './makeObject';
+import { makeObject, type Made, type MakeOptions, type MakeStep } from './makeObject';
 import { mendCameras } from './mend';
 import { newFit, withNew } from './more';
 import { PictureWork, type Work, type WorkInput } from './pictureWork';
@@ -61,6 +61,8 @@ const NEARLY_ALL = 0.9;
 const TOO_FEW = 0.5;
 
 export type SolveStep = 'reading' | 'placing';
+/** How much of placing is done after a trial with half of the pictures. Often it is not enough, and all are placed. */
+export const TRIAL = 0.25;
 
 /** Null when the pictures do not fit together. `work` may have begun with the pictures already. */
 export async function solveObject(
@@ -116,7 +118,7 @@ async function sortPictures(
   const store = scanId === undefined ? undefined : await ScanStore.open().catch(() => undefined);
   const onSightings = (picture: number, found: Sightings) => void store?.saveSightings(scanId!, picture, found).catch(() => {}); // Then they are found again.
   const read = (wanted?: (picture: number) => boolean) => work.finish(input, signal, (share) => onProgress('reading', share), onSightings, wanted);
-  const place = (found: Work, withObject: boolean, from: number, to: number, start?: SolvedScan) => placeCameras(found, input, withObject, signal, log, (share) => onProgress('placing', from + share * (to - from)), start);
+  const place = (found: Work, withObject: boolean, from: number, to: number, start?: SolvedScan, placedBefore?: number) => placeCameras(found, input, withObject, signal, log, (share) => onProgress('placing', from + share * (to - from)), start, placedBefore);
   /** Which pictures to look at, and the cameras of some of them. */
   let part: { wanted: Set<number>; start: SolvedScan } | undefined;
   const before = await work.before(input);
@@ -125,7 +127,7 @@ async function sortPictures(
     const found = await read(inHalf);
     if (!work.half) work.readOn(input);
     // Something flat takes a path of its own.
-    const half = work.half ?? (flatIn(found.features, input) ? null : await place(found, false, 0, 1));
+    const half = work.half ?? (flatIn(found.features, input) ? null : await place(found, false, 0, TRIAL));
     const shown = outlines.flatMap((outline, i) => (outline && inHalf(i) ? [i] : []));
     if (half?.felt && isEnough(shown, half.positions)) {
       const spared = pictures.length - pictures.filter((_, i) => inHalf(i)).length;
@@ -146,7 +148,7 @@ async function sortPictures(
   let all = await read(part && ((picture) => part!.wanted.has(picture)));
   let more: (SolvedObject & { felt: boolean }) | null = null;
   if (before && !flatIn(all.features, input)) {
-    more = await place(all, false, 0, 0.5, before.solved);
+    more = await place(all, false, TRIAL, 0.5, before.solved);
     const placed = more?.felt && newFit(before, all.features.flatMap((found, i) => (found ? [i] : [])), more.cameras);
     log(`${pictures.length - before.pictures} new pictures ${placed ? 'fit' : 'do not fit'} the cameras of the build before`);
     if (!placed) {
@@ -165,7 +167,7 @@ async function sortPictures(
     const { width, height } = flat;
     return { cameras: [], focal: 0, width, height, lens: { k1: 0, k2: 0 }, points: [], outlines, features: onObject, positions: [flat.views.map((view) => view.picture)], flat };
   }
-  const byRoom = more ?? await place(all, false, 0, 0.5, part?.start);
+  const byRoom = more ?? await place(all, false, TRIAL, 0.5, part?.start);
   if (byRoom?.felt && byRoom.cameras.length >= count * NEARLY_ALL) work.keepCameras(byRoom);
   if (byRoom) work.cutOut({ ...input, outlines: byRoom.outlines.map((outline, i) => (!part || part.wanted.has(i) ? outline : null)) }, byRoom);
   byRoom?.cameras.forEach(({ picture, R, t }) => room.set(picture, { R, t }));
@@ -186,7 +188,7 @@ async function sortPictures(
   if (byRoom) orBetter(await byPrint());
   if (best && Math.max(scan.cameras.length, best.positions.flat().length) >= count * NEARLY_ALL && worth(best)) return { ...best, spared };
   // A bare table says little about where the phone was. The object says more, unless it was turned.
-  orBetter(await place(all, true, 0.5, 0.9));
+  orBetter(await place(all, true, 0.5, 0.9, undefined, byRoom?.searched));
   if (best && best.positions.flat().length >= count * TOO_FEW) return { ...best, spared };
   // The object was hardly ever still for long, as when it is turned round in front of a phone that stands still.
   const around = await solveCameras(features, { focal: scan.focal }, signal, log, (share) => onProgress('placing', 0.9 + share * 0.1), pairs);
@@ -211,8 +213,9 @@ async function placeCameras(
   onProgress: (share: number) => void,
   /** Cameras that are known already. The others are placed by those. */
   start?: SolvedScan,
+  placedBefore?: number,
 ): Promise<(SolvedObject & { felt: boolean }) | null> {
-  const found = start ?? await solveCameras(features, withObject ? 'both' : 'room', signal, log, onProgress, pairs);
+  const found = start ?? await solveCameras(features, withObject ? 'both' : 'room', signal, log, onProgress, pairs, placedBefore);
   if (!found) return null;
   const seen = withRefined(features, found);
   const solved = { ...await mendCameras(found, seen, pairs, log, !!start) };
@@ -265,6 +268,7 @@ export async function buildObject(
   onProgress: (step: MakeStep, share: number) => void,
   ahead?: CutOut,
   log?: (line: string) => void,
+  onShape?: MakeOptions['onShape'],
 ): Promise<Made> {
   const cameras = new Map(solved.cameras.map((camera) => [camera.picture, camera]));
   const helpers = new Helpers();
@@ -303,6 +307,7 @@ export async function buildObject(
       strays: strays.every(({ picture }) => touchesEdge(solved.outlines[picture]!)) ? await strayShots : strayShots,
       crew: helpers,
       log,
+      onShape,
       onProgress(step, share) {
         signal.throwIfAborted();
         onProgress(step, share);

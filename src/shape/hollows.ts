@@ -30,6 +30,12 @@ const SHARE = 0.3;
  * shallow one may be real: the recessed top of a can averages 0.8 to 1.4, a hole in a teapot 2.4.
  */
 const [NEARLY_NOTHING, DEEP_ENOUGH] = [0.05, 2];
+/**
+ * A shallow one was bored if the share is not much too large and the difference smaller still. Four scans of a glossy
+ * lid had 0.33 to 0.38 and 0.018 to 0.019 over dents that were none. Neither number is enough by itself: over the top of
+ * a can they were 0.37 and 0.048, or 0.69 and 0.035, and over what is left open in a plain cup at least 0.49 and 0.010.
+ */
+const [SOME_SHARE, HARDLY_ANYTHING] = [0.43, 0.026];
 /** Points to look at on each lid. */
 const LOOKED_AT = 300;
 /** A lid is as round as the surface up to this many cubes around the hollow, seen from this many sides. */
@@ -67,7 +73,10 @@ export function lidsOn(distance: Float32Array, limit: Float32Array, views: View[
   for (let i = 0; i < cover.count; i++) points[lidOf[cubeAt(cover, i, side)] - 1]?.push(i);
   lids.forEach((lid, n) => {
     const { differ, all, count } = patternOn(pick(cover, points[n]), fronts, views, grid, Math.ceil(points[n].length / LOOKED_AT) || 1);
-    const bored = differ <= SHARE * all || (differ <= NEARLY_NOTHING ** 2 * count && depthOf(lid, distance) > DEEP_ENOUGH * inCube);
+    const bored =
+      differ <= SHARE * all ||
+      (differ <= NEARLY_NOTHING ** 2 * count && depthOf(lid, distance) > DEEP_ENOUGH * inCube) ||
+      (differ <= SOME_SHARE * all && differ <= HARDLY_ANYTHING ** 2 * count);
     if (bored) lid.forEach((at, i) => out.set(i, Math.min(at, out.get(i) ?? 1)));
   });
   return out;

@@ -23,7 +23,8 @@ import { about, halfTurns, roundAxis, tryTurns, trySides } from './rivals';
 import { openAxis, spinByPrint } from './spin';
 import { grow, joinDepths, pointsOn, type Points, type Solid } from './surface';
 import { lineUpOutlines } from './touching';
-import { layTogether, type LaidShot } from './moment';
+import { layMostTogether, layTogether, type LaidShot } from './moment';
+import { roughOf, type RoughShape } from './rough';
 import { gist, moments, mostlyFilmed, newlyShown, partsOf, type Known } from './strays';
 import { layTiles, type Placed } from './tiles';
 import type { Turned } from './turned';
@@ -44,6 +45,8 @@ export interface MakeOptions {
   /** Pictures that belong to no position, because the object lay like that for too short a time. A promise means that some may well be of use, and the rough shape is begun without them. */
   strays?: StrayShot[] | Promise<StrayShot[]>;
   log?(line: string): void;
+  /** Called once, with the object as it is known before the final surface is painted. */
+  onShape?(shape: RoughShape): void;
   /** `share` runs from 0 to 1. Awaited, so the caller can stop the work here. */
   onProgress(step: MakeStep, share: number): void | Promise<void>;
 }
@@ -106,20 +109,28 @@ const OFTEN = 0.8;
 /** `positions` holds the pictures of each resting position. `points` are places in the room that the cameras were found from. */
 export async function makeObject(device: GPUDevice, positions: Shot[][], points: Vec3[], options: MakeOptions): Promise<Made> {
   const { detail, colourPixels, sharpPixels, crew, onProgress } = options;
-  const all = positions.flat().length;
   let table: Table;
   let turned = options.turned && believable(positions, options.turned);
+  const atFirst = positions;
   const without = shapeless(positions, turned);
   [positions, turned] = [positions.filter((_, i) => !without[i]), turned?.filter((_, i) => !without[i])];
+  let compared = positions;
   if (positions.length > 1) {
     const parts = await shapeParts(device, positions, turned, points, (share) => onProgress('shaping', share));
+    compared = parts.map(({ shots }) => shots);
     await options.strays; // The crew may still be cutting them out.
     ({ positions, table } = await putTogether(parts, crew, onProgress, options.log));
   } else table = placeOf(positions[0], points);
-  const leftOut = all - positions.flat().length;
+  // What was compared with the others and contradicts them stays out: on a bottle it put a second label beside the first.
+  const leftOver = notUsed(atFirst, compared);
   /** Measured once for the rough shape that others are laid over, and not again for the final one. */
   const measured: Measured = new Map();
-  const strayed = options.strays ? await layStrays(device, positions.flat(), table, options.strays, measured, options) : { laid: [], found: undefined };
+  let isShown = false;
+  const onShape = (shape: RoughShape) => {
+    if (!isShown) options.onShape?.(shape);
+    isShown = true;
+  };
+  const strayed = options.strays || leftOver.length ? await layStrays(device, positions.flat(), table, options.strays ?? [], leftOver, measured, { ...options, onShape }) : { laid: [], found: undefined };
   // Mostly none of them is used. So the surface is measured as if that were sure, while they are laid over the object.
   const { extra, made: { shots, views, place, grid, solid } } = await betOnNone(strayed.laid, async (found, isWanted) => {
     const report = (share: number) => (found.length ? undefined : onProgress('finishing', share));
@@ -127,14 +138,16 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
     const shots = [...positions, ...found].flat();
     const place = { ...placeOf(shots, []), up: table.up, floor: table.floor };
     const grid = carve(shots, place, detail);
-    await report(0.25);
+    await report(0.2);
     const views = shots.map((shot) => viewOf(shot, DEPTH_PIXELS));
     // The surface lies right at the edge of what the outlines allow. Without a cube more, depth can only be wrong to the inside.
     const maps = await measureDepths(device, views, groups, place, { ...grid, allowed: grow(grid.allowed, detail, 1) }, NEIGHBOURS, isWanted, { pictures: shots.map(({ picture }) => picture), measured, log: options.log });
-    await report(0.4);
+    await report(0.25);
     return isWanted() ? { shots, views, place, grid, solid: joinDepths(maps, place, grid) } : null;
   }, strayed.found);
-  await onProgress('finishing', 0.6);
+  // One that was used in part is not missing.
+  const leftOut = notUsed(atFirst, positions).filter((shots) => notUsed([shots], extra).flat().length === shots.length).flat().length;
+  await onProgress('finishing', 0.7);
   // A straw makes the cubes larger, so there are more splats in each, and the print stays as fine as without it.
   const stretch = percentile(shots.map((shot) => shot.stretch), OFTEN);
   const finer = Math.round(FINER * stretch);
@@ -143,9 +156,10 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
   const first = pointsOn(solid, finer);
   const painted = paint(first, shots.map(upTo(colourPixels)), step, true, shots.map(({ up }) => up));
   if (filmedOf(painted) < NOTHING_THERE) throw nothingSolid();
+  onShape(roughOf({ points: first, paint: painted }, place.up));
   let [surface, colours]: [Points, Paint] = [first, painted];
   ({ points: surface, paint: colours } = endBehind(solid, surface, colours, shots.map(({ camera }) => camera), place, finer));
-  await onProgress('finishing', 0.9);
+  await onProgress('finishing', 0.85);
   const unseen = largestUnseen(surface, colours.filmed, step);
   const even = evenLight(surface, colours, step);
   const open = fillGaps(surface, colours, place, step) > OPEN;
@@ -166,30 +180,44 @@ type Table = Pick<Place, 'up' | 'floor'>;
 
 /** Pictures of the known object that are enough to lay others over it, the most that are laid over it, and their size. */
 const [KNOWN_BY, MOST_STRAYS, STRAY_PIXELS] = [40, 24, 128];
+/** The most pictures of a left-over position that are laid over the object. More of them show the same. */
+const LOOKS = 4;
 /** Pictures that show less than this share of the surface for the first time are not worth the risk. The smallest side is about as large. */
 const NEW = 0.05;
 /** Pixels from the edge of the picture. */
 const CUT_OFF = 2;
+
+/** What each position still has when the pictures of `used` are taken out. */
+function notUsed(positions: Shot[][], used: Shot[][]): Shot[][] {
+  const isUsed = new Set(used.flat().map(({ picture }) => picture));
+  return positions.map((shots) => shots.filter(({ picture }) => !isUsed.has(picture))).filter(({ length }) => length);
+}
 
 /** Those that the picture does not cut off at its edge. */
 const wholeOf = (strays: StrayShot[]) => strays.filter(({ shot: { box, edge } }) => box.left > edge.left + CUT_OFF && box.top > edge.top + CUT_OFF && box.right < edge.right - CUT_OFF && box.bottom < edge.bottom - CUT_OFF);
 
 /**
  * Pictures of moments between the positions, each as a position of its own, if they show something new.
+ * `leftOver` are positions that could not be compared, because they were filmed from one spot and so have
+ * no shape of their own. Laid over the object they need none, and it is how most people show an underside.
  * `laid` is still to come when this is done, and by then only needs the helpers. `found` comes with the first of them, if there is one.
  */
-async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[] | Promise<StrayShot[]>, measured: Measured, { crew, log }: Pick<MakeOptions, 'crew' | 'log'>): Promise<{ laid: Shot[][] | Promise<Shot[][]>; found?: Promise<void> }> {
-  if (Array.isArray(strays) && !wholeOf(strays).length) return { laid: [] };
+async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays: StrayShot[] | Promise<StrayShot[]>, leftOver: Shot[][], measured: Measured, { crew, log, onShape }: Pick<MakeOptions, 'crew' | 'log' | 'onShape'>): Promise<{ laid: Shot[][] | Promise<Shot[][]>; found?: Promise<void> }> {
+  const looks = leftOver.map((shots) => wholeOf(shots.map((shot) => ({ shot, room: { R: shot.camera.R, t: shot.camera.t } })))).filter(({ length }) => length > 1);
+  if (Array.isArray(strays) && !wholeOf(strays).length && !looks.length) return { laid: [] };
   const some = spread(shots.length, KNOWN_BY).map((i) => shots[i]);
   const middle = { ...placeOf(some, []), ...table };
   const { points, paint: colours, maps } = await shapeOf(device, some, middle, measured);
+  onShape?.(roughOf({ points, paint: colours }, table.up));
   const whole = wholeOf(await strays);
-  if (!whole.length) return { laid: [] };
+  if (!whole.length && !looks.length) return { laid: [] };
   const atFirst = { points, paint: colours, middle };
   /** Everything that is known of the object by now. */
   const seen = { shots: [...some], views: some.map((shot) => viewOf(shot, DEPTH_PIXELS)) };
   const tellsParts = mostlyFilmed(colours);
-  const strayed = moments(spread(whole.length, MOST_STRAYS).map((i) => ({ ...whole[i], lay: tellsParts ? whole[i].lay : undefined, picture: whole[i].shot.picture, view: viewOf(whole[i].shot, STRAY_PIXELS) })));
+  const ready = (stray: StrayShot) => ({ ...stray, picture: stray.shot.picture, view: viewOf(stray.shot, STRAY_PIXELS) });
+  const asPositions = looks.map((look) => spread(look.length, LOOKS).map((i) => ready(look[i])));
+  const strayed = [...moments(spread(whole.length, MOST_STRAYS).map((i) => ready({ ...whole[i], lay: tellsParts ? whole[i].lay : undefined }))), ...asPositions];
   /** One by itself, if it goes with what is known. */
   const alone = ({ shot }: LaidShot): Shot[][] => {
     const { motions } = lineUpOutlines([some, [shot]], middle);
@@ -222,8 +250,10 @@ async function layStrays(device: GPUDevice, shots: Shot[], table: Table, strays:
           return [{ shot: { ...shot, camera: { ...shot.camera, ...way.pose } }, room, lay, fresh }];
         });
         if (!there.some(({ fresh }) => fresh > NEW)) return [];
-        const together = layTogether(some, there, middle);
-        const used = together ? [together] : partsOf(there).flatMap((part, _, parts) => {
+        const parts = partsOf(there);
+        const together = layTogether(some, there, middle) ?? (parts.length === 1 ? layMostTogether(some, there, middle) : null);
+        // Those of a position are only sure together. One by one they went anywhere on the blank back of a bottle.
+        const used = together ? [together] : asPositions.includes(moment) ? [] : parts.flatMap((part) => {
           const asOne = parts.length > 1 && part.some(({ fresh }) => fresh > NEW) && layTogether(some, part, middle);
           return asOne ? [asOne] : part.filter(({ fresh }) => fresh > NEW).flatMap(alone);
         });
@@ -274,7 +304,7 @@ export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOpt
   const ways: LinedUp[] = [];
   for (const way of [joined.motions, joined.rival]) {
     if (way) ways.push(lineUp(positions, sides, way, tables[0], borrowed.some(Boolean)));
-    await onProgress('finishing', 0.08 * (ways.length || 1));
+    await onProgress('finishing', 0.02 * (ways.length || 1));
   }
   // A carton with the same print on two sides looks best with one folded onto the other, until both are lined up exactly.
   let best = fallBack(
@@ -315,7 +345,7 @@ export async function putTogether(parts: Part[], crew: Crew, onProgress: MakeOpt
     const painted = borrowed.some(Boolean) ? null : lineUpPaint(near, skins, settled, best.middle, best.sure, raggedness(near, best.middle));
     const motions = painted ? settled.map((motion, j) => chain(undo(painted[j]), motion)) : settled;
     const together = inPlace(positions, motions);
-    await onProgress('finishing', 0.2);
+    await onProgress('finishing', 0.05);
     const odd = oddOneOut(together, sides, motions, best.middle, bunches, borrowed);
     if (odd < 0) return { positions: together, table: tables[0] };
     log(`left out ${named(positions[odd])}: with the details lined up, it contradicts the others`);

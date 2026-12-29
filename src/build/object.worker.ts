@@ -9,6 +9,7 @@ import { keeperOf } from '../shape/kept';
 import type { MakeStep } from '../shape/makeObject';
 import { PictureWork, type Given } from '../shape/pictureWork';
 import { Rehearsal } from '../shape/rehearsal';
+import type { RoughShape } from '../shape/rough';
 import { pixelsOf, type CutOut } from '../shape/shot';
 import { writeSpz } from '../shape/spz';
 import { add, positionOf, scale, turn, type Vec3 } from '../shape/vec';
@@ -45,6 +46,7 @@ export type Step = SolveStep | MakeStep;
 export type Message =
   | { type: 'progress'; step: Step; share: number }
   | { type: 'log'; line: string }
+  | { type: 'shape'; shape: RoughShape }
   | { type: 'solved'; solved: SolvedObject | null; cut?: CutOut }
   | { type: 'built'; built: Built }
   | { type: 'failed'; message: string; aboutScan: boolean };
@@ -52,6 +54,7 @@ export type Message =
 const scope = self as unknown as { onmessage: ((event: MessageEvent<Job | Note>) => void) | null; postMessage(message: Message, transfer?: Transferable[]): void };
 const log = (line: string) => scope.postMessage({ type: 'log', line });
 const progress = (step: Step, share: number) => scope.postMessage({ type: 'progress', step, share });
+const showShape = (shape: RoughShape) => scope.postMessage({ type: 'shape', shape }, [shape.points.buffer as ArrayBuffer]);
 /** The page ends this worker to stop it, so there is nothing to listen to. */
 const never = new AbortController().signal;
 
@@ -108,7 +111,7 @@ async function build({ pictures, solved, settings, cut }: Extract<Job, { kind: '
   const lost = device.lost.then(({ reason, message }): never => {
     throw new Error(`The graphics chip stopped: ${reason} ${message}`);
   });
-  const made = await Promise.race([buildObject(device, pictures, solved, settings, never, progress, cut, log), lost]);
+  const made = await Promise.race([buildObject(device, pictures, solved, settings, never, progress, cut, log, showShape), lost]);
   lost.catch(() => {}); // Destroying it below also counts as losing it.
   device.destroy();
   const bytes = await writeSpz(made.splats, made.gloss);

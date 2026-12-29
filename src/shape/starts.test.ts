@@ -52,6 +52,23 @@ describe('startAgain', () => {
     expect(await startAgain(run, first, 30)).toBe(first);
   });
 
+  it('stops as soon as it placed as many as the search before it, if that was half', async () => {
+    const asBefore = outcome(18);
+    const { asked, run } = solver([outcome(9), asBefore, outcome(18), outcome(18)]);
+    expect(await startAgain(run, null, 36, 18)).toBe(asBefore);
+    expect(asked).toHaveLength(3);
+    // Then it need not begin.
+    const none = solver([outcome(30)]);
+    expect(await startAgain(none.run, asBefore, 36, 18)).toBe(asBefore);
+    expect(none.asked).toHaveLength(0);
+  });
+
+  it('does not take a search that went badly for all there is', async () => {
+    const good = outcome(34);
+    const { run } = solver([outcome(14), outcome(14), good]);
+    expect(await startAgain(run, outcome(14), 36, 14)).toBe(good);
+  });
+
   it('gives nothing when nothing was found', async () => {
     const { run } = solver([]);
     expect(await startAgain(run, null, 30)).toBeNull();

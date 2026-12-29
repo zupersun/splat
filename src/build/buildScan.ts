@@ -13,6 +13,7 @@ import { ScanProblem } from '../problems';
 import type { Sightings } from '../shape/features';
 import type { SolvedObject } from '../shape/fromScan';
 import type { CutOut } from '../shape/shot';
+import type { Vec3 } from '../shape/vec';
 import { pausesIn, type CapturedFrame } from '../store/scanStore';
 import { LEVELS, ROOM_FOR_MODEL } from './levels';
 import { whatIsMissing, type Missing } from './missing';
@@ -61,6 +62,8 @@ export interface BuildOptions {
   scanId: number;
   signal: AbortSignal;
   onProgress(fraction: number, step: BuildStep): void;
+  /** The object as a few points, once its shape is roughly known. Not for flat things, nor when the build fails before. */
+  onShape?(points: Float32Array, up: Vec3): void;
   /** What the tap picked, when that was not known yet. */
   onPicked(pick: Pick): void;
   onOutline(picture: number, outline: Outline): void;
@@ -70,7 +73,7 @@ export interface BuildOptions {
 }
 
 export async function buildScan(frames: CapturedFrame[], options: BuildOptions): Promise<BuiltSplat> {
-  const { tap, outliner, live, level, saved, scanId, signal, onProgress, onPicked, onOutline, onSolved, onNeedsFreshPage } = options;
+  const { tap, outliner, live, level, saved, scanId, signal, onProgress, onShape, onPicked, onOutline, onSolved, onNeedsFreshPage } = options;
   const { solvePixels, ...settings } = LEVELS[Math.min(level, LEVELS.length - 1)];
   const started = performance.now();
   const pictures = frames.map((frame) => frame.image);
@@ -121,7 +124,7 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
   if (isSlow('before the shape')) await onNeedsFreshPage();
   signal.throwIfAborted();
   outliner.keepOpen = false; // With it, the next step reached 1 GB.
-  const { built } = await runJob({ kind: 'build', pictures, solved, settings, cut: ready }, signal, report);
+  const { built } = await runJob({ kind: 'build', pictures, solved, settings, cut: ready }, signal, report, undefined, onShape && (({ points, up }) => onShape(points, up)));
   const thin = built.filled < MOSTLY_FILLED;
   return {
     bytes: built.bytes,

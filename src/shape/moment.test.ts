@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { layTogether } from './moment';
+import { layMostTogether, layTogether } from './moment';
 import { lookAt, ring, shoot } from './testBox';
 import { chain, degreesApart, length, move, normalize, subtract, turnAround, undo, type Motion, type Vec3 } from './vec';
 
@@ -41,4 +41,28 @@ it('does not when the object was moved in between', () => {
 it('does not without knowing where the cameras were', () => {
   expect(layTogether(known, moment(1).map((one) => ({ ...one, room: undefined })), MIDDLE)).toBeNull();
   expect(layTogether(known, moment(1).slice(0, 1), MIDDLE)).toBeNull();
+});
+
+/** The room says that the object lay still, but in picture `i` it lay `angle(i)` further round. */
+const nudgedBy = (angle: (i: number) => number) => moment(1).map((one, i) => {
+  const truth = chain(one.room, chain({ R: turnAround([0, 1, 0], angle(i)), t: [0, 0, 0] }, turned));
+  return { ...one, shot: shoot(HALF, truth, one.shot.camera, 20 + i) };
+});
+
+it('leaves out a few that do not go with the rest, as when a hand had not let go yet', () => {
+  const some = nudgedBy((i) => (i ? 0 : 0.35));
+  expect(layTogether(known, some, MIDDLE)).toBeNull();
+  const laid = layMostTogether(known, some, MIDDLE)!;
+  expect(laid.map(({ picture }) => picture)).toEqual([21, 22, 23]);
+  // Three from about one spot tell less than four, but it is no worse than how each was laid.
+  laid.forEach(({ camera }, i) => expect(off(camera, some[i + 1].truth).degrees).toBeLessThan(1));
+});
+
+it('uses none when fewer than half of them go together', () => {
+  expect(layMostTogether(known, nudgedBy((i) => 0.4 * i), MIDDLE)).toBeNull();
+});
+
+it('does not take some of them for the whole when the object was turned halfway', () => {
+  const other: Motion = { R: turnAround([0, 1, 0], 0.9), t: [0.1, 0, 0.1] };
+  expect(layMostTogether(known, moment(1, -1, () => chain(other, turned)), MIDDLE)).toBeNull();
 });

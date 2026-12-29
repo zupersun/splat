@@ -1,5 +1,7 @@
 /** Null when this device can turn a scan into a splat, otherwise what to tell the person. */
 export async function checkSupport(): Promise<string | null> {
+  // Without https a browser hides both the camera and the graphics chip, and a new iPhone looks like an old one.
+  if (!isSecureContext) return 'This address is not secure, so the camera cannot be used. Open the page with https.';
   try {
     if (await navigator.gpu?.requestAdapter()) return null;
   } catch {

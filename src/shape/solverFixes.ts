@@ -37,7 +37,7 @@ const AGAIN: Fix[] = [
   ['for (const p of useGlobal ? [] : candPairs) {', 'for (const p of useGlobal ? [] : pairsToStart(candPairs, allPairs.filter((p) => !allowed || (allowed.has(p.i) && allowed.has(p.j))), scored)) {'],
   ["import { bundleAdjust } from './ba.js';", `import { pairsToStart, startAgain } from '${ours('./starts.ts')}'; import { bundleAdjust } from './ba.js';`],
   [REJECTED, [
-    'const again = await startAgain((lens, start, thorough) => { checkAbort(); return runGeometry(lens / 1.2, thorough, thorough, start); }, final, n, log);',
+    'const again = await startAgain((lens, start, thorough) => { checkAbort(); return runGeometry(lens / 1.2, thorough, thorough, start); }, final, n, opts.placedBefore, log);',
     "if (!again || again.cams.length < 3 || again.points.length < 50) throw new Error('reconstruction too sparse');",
     "Object.defineProperty(again, '_feats', { value: feats, enumerable: false });",
     'return again;',
@@ -46,7 +46,7 @@ const AGAIN: Fix[] = [
 
 type Fix = [before: string, after: string];
 
-/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs` and `checkPairs` and our own adjust.ts, match.ts and starts.ts. */
+/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs`, `checkPairs` and `placedBefore` and our own adjust.ts, match.ts and starts.ts. */
 export function fixSolver(code: string): string {
   for (const [before, after] of [...AGAIN, ...PLACING, ...REPLACED, ...WHOLE_NUMBERS]) {
     const parts = code.split(before);

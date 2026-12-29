@@ -42,6 +42,31 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 20 | A page that films must be complete before it asks for the camera | Known, used as published |
 | 21 | Taking the lamp off an object without taking its colours | Known idea, new setting |
 | 22 | The print was filmed sharp and mixed blurred | Known idea, new setting |
+| 23 | Half the pictures, but only while nothing is moved | Known idea, new safeguard |
+| 24 | Holding the phone still could ruin a good scan | A fix for a weakness in the library we use |
+| 25 | A shiny colour is not another colour | Known physics, our own use of it |
+| 26 | What the outline model adds is told by where it is | Our own, from standard geometry |
+| 27 | A hand is only a hand if something changed | Our own |
+| 28 | The phone may be held any way | Good engineering, not a discovery |
+| 29 | Filming more costs what is new, not everything again | Known idea |
+| 30 | A trial has to leave nothing behind | An ordinary mistake, worth telling because it hid behind chance |
+| 31 | Two halves that never saw the same thing | Known parts |
+| 32 | Pictures of one moment belong together | Known principle |
+| 33 | A crumb fills nothing that was open | Known principle |
+| 34 | Sorting a model's bytes before compressing it | Known |
+| 35 | From a splat to a file that opens with a tap | Known parts |
+| 36 | Several glimpses of the object must be placed in turn | Known principle |
+| 37 | All pictures of a glimpse must agree on one position | Known principle |
+| 38 | The depth of a picture need not be measured again when the object is laid anew | Plain engineering |
+| 39 | A glimpse in which the object was turned fits nowhere as a whole | Known steps, combined |
+| 40 | Small splats where there is something to see | Known idea, new setting |
+| 41 | A file format that tilts half of the splats | The weakness follows from the format's own description |
+| 42 | Light that stays in the room | Known idea, new combination |
+| 43 | The table colours the object, and every picture shows the table | That neighbouring surfaces colour each other is well known, and methods that calculate all the light of a scene handle it |
+| 44 | Where depth fails, ask what the outlines and the print leave possible | Known idea, new combination |
+| 45 | Dots that light up on the object itself while it is filmed | Known idea, new combination |
+| 46 | A side that was shown from one spot only | Known idea, new combination |
+| 47 | Glass made of splats, without the mosaic | Known idea, new combination |
 
 **Words used below**
 
@@ -1240,3 +1265,47 @@ Drawing takes about 0.1 ms per picture on a Mac slowed down four times, 20 ms at
 **Limits.** One film each, so small differences mean little, and the mug got no better. Not tried on an iPhone when this was written. Dots slide a little early on, while the depth is only assumed. Eyeglasses got no dots, because the outline model loses the wire. A long object can go dark for a moment when somebody walks past its end.
 
 **How new.** *Known idea, new combination.* Shapes cut from outlines are decades old, and showing coverage on the object is common where there is a depth sensor. We have not searched for whether it was done in a web page from outlines and the motion sensor alone.
+
+## 46. A side that was shown from one spot only
+
+**The problem.** People film their way round an object, then tip it over and hold the phone still to show its underside. The pictures of that side all come from about one spot. They tell how the side looks and nothing about its depth, so it cannot be measured by itself and joined to the rest like other sides. Such pictures were found, placed in the room, and then dropped. The underside came out grey.
+
+**What is normally done.** We have not surveyed this. The common advice is to go all the way round again after turning the object.
+
+**What we do instead** ([`makeObject.ts`](../src/shape/makeObject.ts), [`moment.ts`](../src/shape/moment.ts)).
+
+1. *The sides that can be measured are joined first,* as before.
+2. *What had no shape to be joined by is laid over the finished object.* For that it needs no depth of its own: the outline and the sides next to the new one tell how the object lay. This was already done for single pictures between two positions. Now it is done for whole positions, with up to four pictures of each.
+3. *The pictures of a position are only used together,* with cameras that go together as the room says.
+4. *A few that contradict the rest are left out,* mostly because a hand was still on the object. At least half have to stay.
+5. *Nothing is used when the pictures disagree about how the object lay.* It was turned between them then.
+
+**Attempts that failed.** Laid one by one, such pictures went anywhere on the blank back of a bottle. With step 4 missing, two pictures with a hand in them made all four go one by one, and a cube's green side came out with a hole and spilled onto the white one. With step 5 missing, two pictures of different sides of the bottle were forced together: it had been turned while only its blank back showed, and passed for lying still. Positions that were compared with the others and contradicted them got a second try at first, and one put a second label on the bottle. Now they stay out.
+
+**Evidence.** Real scans only, each recorded once and built with and without this from the same pictures. One cube with a grey underside came out with all six sides. Another had all six already, and 15 more of its pictures were used. A bottle looks the same. An earbud case and two chrome glasses cases gave the same file. So it is one side gained in six scans, and none lost.
+
+**Limits.** An object that is turned by hand from the start, in front of a phone that stands still, has no finished part to lay the rest over. A chrome case shows the room and not itself, so nothing on it says for sure how it lay. The last step of the build takes longer when something is found, because the surface is measured again.
+
+**How new.** *Known idea, new combination.* Finding how a known object lies in one picture is common. We have not searched for its use to finish a scan.
+
+## 47. Glass made of splats, without the mosaic
+
+**The problem.** The objects on our loading page are made of opaque flat splats that overlap, so that no gap shows. Glass cannot be made like that. Where see-through splats overlap, the glass is twice as strong, and every single splat shows as a tile.
+
+**What is normally done.** We have not surveyed this. A splat file usually has one opacity per splat, and whatever shows through glass is either painted onto it or shines through a haze.
+
+**What we do instead** ([`draw.ts`](../src/loading/draw.ts), [`cover.ts`](../src/loading/objects/cover.ts)).
+
+1. *A glass splat does not carry a colour to mix in. It describes the glass:* how much light it adds, how much it takes away, and which way it bends what is behind it.
+2. *Everything is drawn once, from back to front, into three pictures:* the opaque things, the shine of the glass, and the bending. Glass covers glass like any opaque splat does, so overlaps do not add up. An opaque splat in front wipes away the glass behind it.
+3. *A last step puts them together.* It looks up what is behind the glass a little to the side, as the bending says, dims it, and adds the shine.
+4. *A thin wall bends little, and a thick rim or base much.* That one number per splat, 0 to 1, is all that was added to the file.
+5. *The drink reaches into the wall of the glass.* Real glass makes it look that way, and it leaves no dark gap between the two.
+
+Two faults in how splats are laid came up as well, and were fixed for all objects. Long splats were only checked along their middle line and at their corners, so they covered small things beside them: 275 of 741 points measured on the feet of small figures were hidden. Now the whole edge is checked. And where two parts meet in a crease, slope and light were read across it from the other part, which drew streaks around the figures.
+
+**Evidence.** Looked at only, not measured against a real glass: a drinking glass with ten flat sides, from six directions and enlarged, in Chrome and in Safari's engine on a Mac. The cube and the glasses case, laid again with the new rules, look the same as before.
+
+**Limits.** Only the nearest glass counts, so the back wall does not show through the front one. What is outside the picture, or hidden behind something opaque, cannot appear in the bending. It needs three pictures in place of one, and was not timed on an iPhone. This is for objects made by hand: a scan of a real glass still gets opaque splats.
+
+**How new.** *Known idea, new combination.* Bending the finished picture behind glass is common in games. We have not searched for whether it was done with splats.

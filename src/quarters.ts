@@ -39,7 +39,7 @@ export function turnMask(mask: Uint8Array, turned: Turned): Uint8Array {
 }
 
 /** Fills the canvas with a picture that is turned on the way. */
-export function drawTurned(context: CanvasRenderingContext2D, picture: CanvasImageSource, turned: Turned): void {
+export function drawTurned(context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, picture: CanvasImageSource, turned: Turned): void {
   const { width, height } = context.canvas;
   if (!turned) return context.drawImage(picture, 0, 0, width, height);
   const from = turnSize({ width, height }, turned);

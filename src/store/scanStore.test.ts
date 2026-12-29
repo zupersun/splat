@@ -137,6 +137,23 @@ describe('ScanStore', () => {
     const store = await ScanStore.open();
     expect((await store.progress((await store.scans())[0].id)).version).toBe(5);
     expect(await store.sightings(1)).toEqual([]);
+    expect(await store.pairs(1)).toBeUndefined();
+  });
+
+  it('keeps a scan from when marks were stored, and makes room by letting go of those', async () => {
+    const old = indexedDB.open('splat-scanner', 6);
+    old.onupgradeneeded = () => {
+      old.result.createObjectStore('scans', { keyPath: 'id', autoIncrement: true }).add({ createdAt: 1, camera });
+      for (const name of ['frames', 'progress', 'sightings', 'outlines', 'readings', 'pairs', 'guides', 'marks']) old.result.createObjectStore(name);
+    };
+    await new Promise((resolve) => (old.onsuccess = resolve));
+    old.result.close();
+    const store = await ScanStore.open();
+    expect(await store.has(1)).toBe(true);
+    const now = indexedDB.open('splat-scanner');
+    await new Promise((resolve) => (now.onsuccess = resolve));
+    expect([...now.result.objectStoreNames]).not.toContain('marks');
+    now.result.close();
   });
 
   it('deletes one scan and leaves the others whole', async () => {
@@ -293,5 +310,20 @@ describe('ScanStore', () => {
       request.onblocked = () => resolve('blocked');
     });
     expect(upgraded).toBe('upgraded');
+  });
+
+  it('has pictures that found no room in storage as long as the page is open, in their place', async () => {
+    const store = await ScanStore.open();
+    const [id, other] = [await store.createScan(camera), await store.createScan(camera)];
+    const frame = (n: number) => ({ image: picture(n), time: n * 100, focus: n });
+    for (const n of [0, 1, 3]) await store.addFrame(id, n, frame(n));
+    store.holdFrame(id, 2, frame(2));
+    store.holdFrame(id, 4, frame(4));
+    expect((await store.frames(id)).map(({ focus }) => focus)).toEqual([0, 1, 2, 3, 4]);
+    expect(await store.countFrames(id)).toBe(5);
+    expect(await store.countFrames(other)).toBe(0);
+    expect((await store.reopen(id)).frames).toHaveLength(5);
+    await store.remove([id]);
+    expect(await store.countFrames(id)).toBe(0);
   });
 });

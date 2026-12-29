@@ -6,6 +6,7 @@ import { FakeOutliner } from '../cutout/fakeOutliner';
 import { ScanGone, ScanStore } from '../store/scanStore';
 import { OtherShape } from './camera';
 import type { Coverage } from './coverage';
+import { FrameAnalyzer } from './frameAnalysis';
 import { ScanSession } from './scanSession';
 import type { Look } from './sides';
 
@@ -62,6 +63,8 @@ let streams: FakeStream[];
 let listeners: Map<string, (event: object) => void>;
 let store: ScanStore;
 let said: string[];
+let canFinish: boolean[];
+let sights: string[];
 let doubts: (string | null)[];
 let turns: number[];
 /** How far the pictures were turned on their way into a canvas, by its longer side. */
@@ -80,6 +83,8 @@ beforeEach(async () => {
   FakeWorker.step = 10;
   [turns, drawn] = [[], []];
   FakeWorker.leaves = false;
+  [canFinish, sights] = [[], []];
+  vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
   [streams, said, doubts, listeners, FakeWorker.asked] = [[], [], [], new Map(), []];
   page = new FakeDocument();
   const context = (canvas: { width: number; height: number }) => ({
@@ -108,7 +113,7 @@ afterEach(() => {
 
 const start = (earlier?: typeof camera) =>
   ScanSession.start(video as unknown as HTMLVideoElement, store, {
-    onProgress: (_, progress) => (says = progress.say), onHint: () => {}, onOutline: () => {}, onDrift: () => {}, onTurned: (by) => turns.push(by), onDoubt: (doubt) => doubts.push(doubt),
+    onProgress: (_, progress) => (canFinish.push(progress.canFinish), (says = progress.say)), onHint: () => {}, onSight: (sight) => sights.push(sight), onOutline: () => {}, onDrift: () => {}, onTurned: (by) => turns.push(by), onDoubt: (doubt) => doubts.push(doubt),
     onPause: (reason, frames) => said.push(`paused ${reason} ${frames}`),
     onEnd: (reason, id, frames) => said.push(`ended ${reason} ${id} ${frames}`),
   }, earlier);
@@ -167,7 +172,7 @@ it('pauses while the page is out of view, and goes on in the same scan', async (
   expect(said.at(-1)).toBe(`ended done ${id} ${frames.length}`);
 });
 
-it('does not end by itself right after a pause, however long that was', async () => {
+it('never ends by itself, not even after a long pause', async () => {
   await begin();
   // Sides 10 degrees apart, so all of them are filmed by now.
   await film(37);
@@ -181,14 +186,10 @@ it('does not end by itself right after a pause, however long that was', async ()
   await session.resume();
   await film(8);
   expect(said).toEqual([expect.stringMatching(/^paused/)]);
-  await film(30);
-  // Nobody was told that it ends.
+  await film(85);
+  // Only the person ends it, however long nothing new comes.
   expect(said).toHaveLength(1);
-  session.reads('It ends soon');
-  await film(40);
-  expect(said).toHaveLength(1);
-  await film(15);
-  expect(said.at(-1)).toMatch(/^ended full/);
+  expect(canFinish.at(-1)).toBe(true);
 });
 
 /** Turns the phone, and the page and its picture with it. */
@@ -305,16 +306,16 @@ it('goes on with a scan from storage, after the phone threw the page away', asyn
   expect(frames[before].time).toBeGreaterThan(frames[before - 1].time);
 });
 
-/** Films all sides until the scan ends by itself, and then goes on with it. */
+/** Films all sides, and then goes on with the scan that had ended. */
 const filmAllAndMore = async (outliner?: FakeOutliner) => {
   await begin(outliner);
   await film(37);
-  session.reads('It ends soon');
-  await hold(20);
-  expect(said).toEqual([expect.stringMatching(/^ended full/)]);
+  session.finish();
+  await settle();
+  expect(said).toEqual([expect.stringMatching(/^ended done/)]);
   const [{ id }] = await store.scans();
   const before = await store.countFrames(id);
-  said = [];
+  [said, canFinish] = [[], []];
   FakeWorker.asked = [];
   await vi.advanceTimersByTimeAsync(60_000);
   FakeWorker.side = 0;
@@ -324,20 +325,19 @@ const filmAllAndMore = async (outliner?: FakeOutliner) => {
   return { id, before };
 };
 
-it('does not end by itself when somebody films more for a scan that had ended, until they showed something', async () => {
+it('may not be finished when somebody films more for a scan that had ended, until they showed something', async () => {
   const { before, id } = await filmAllAndMore();
   // Over sides from before, for longer than any patience.
   await film(1);
   expect(says).toBe('more');
   await hold(60);
-  expect(said).toEqual([]);
+  expect(canFinish.at(-1)).toBe(false);
   FakeWorker.step = 10;
   await film(16);
-  session.reads('It ends soon');
   await hold(12);
-  expect(said).toEqual([]);
-  await hold(6);
-  expect(said).toEqual([expect.stringMatching(/^ended full/)]);
+  expect(canFinish.at(-1)).toBe(true);
+  session.finish();
+  await settle();
   const frames = await store.frames(id);
   expect(frames.length).toBeLessThan(130);
   expect(frames.flatMap(({ afterPause }, i) => (afterPause ? [i] : []))).toEqual([before]);
@@ -431,13 +431,13 @@ it('gives up earlier scans for space only once this one can be built', async () 
   expect(said).toEqual([]);
 });
 
-it('ends for lack of space without touching earlier scans while there is not enough to build', async () => {
+it('does not touch earlier scans for lack of space while there is not enough to build', async () => {
   const last = await store.createScan(camera);
   await begin();
   await film(3);
   vi.spyOn(store, 'addFrame').mockRejectedValue(new DOMException('', 'QuotaExceededError'));
   await film(2);
-  expect(said).toEqual([expect.stringMatching(/^ended storage/)]);
+  expect(said).toEqual([]);
   expect(await store.has(last)).toBe(true);
 });
 
@@ -529,4 +529,76 @@ it('says how the phone is turned when that changed since the tap, however slow s
   await session.begin({ picture: 0, x: 0.5, y: 0.5, at: 1 });
   await film(8);
   expect(turns.at(-1)).toBe(90);
+});
+
+it('takes no more pictures than a phone can build from, and goes on until the person is done', async () => {
+  await begin(new FakeOutliner());
+  await film(10);
+  expect(canFinish.at(-1)).toBe(false);
+  // Fewer and fewer are taken as the room for them runs out.
+  await film(320);
+  expect(said).toEqual([]);
+  expect(canFinish.at(-1)).toBe(true);
+  // Once it was offered it stays.
+  expect(canFinish.slice(canFinish.indexOf(true)).every(Boolean)).toBe(true);
+  session.finish();
+  await settle();
+  expect(said).toEqual([expect.stringMatching(/^ended done \d+ 130$/)]);
+});
+
+it('takes no pictures while the phone is swung too fast to see anything', async () => {
+  await begin(new FakeOutliner());
+  await film(4);
+  const [{ id }] = await store.scans();
+  const blocks = Array.from({ length: 16 }, () => ({ dx: 1, dy: 0 }));
+  const analyze = vi.spyOn(FrameAnalyzer.prototype, 'analyze').mockReturnValue({ brightness: 0.5, texturedFraction: 1, focus: 1, blocks });
+  await film(6);
+  const before = await store.countFrames(id);
+  await film(6);
+  expect(await store.countFrames(id)).toBe(before);
+  analyze.mockRestore();
+  await film(10);
+  expect(await store.countFrames(id)).toBeGreaterThan(before + 3);
+});
+
+it('goes on filming when the browser has no room for more pictures', async () => {
+  await begin();
+  await film(4);
+  const [{ id }] = await store.scans();
+  vi.spyOn(store, 'addFrame').mockRejectedValue(new DOMException('full', 'QuotaExceededError'));
+  await film(8);
+  expect(said).toEqual([]);
+  session.finish();
+  await settle();
+  const frames = await store.frames(id);
+  expect(frames.length).toBeGreaterThan(9);
+  expect(said).toEqual([`ended done ${id} ${frames.length}`]);
+  expect(frames.every(({ time }, i) => !i || time > frames[i - 1].time)).toBe(true);
+});
+
+it('says that the object is out of view though the phone is held still, and that it is back', async () => {
+  const outliner = new FakeOutliner();
+  outliner.hidden = Array.from({ length: 12 }, (_, i) => i + 1);
+  await begin(outliner);
+  expect(sights).toEqual(['looking']);
+  seen = undefined; // It points at the floor by now.
+  await hold(8);
+  expect(sights).toEqual(['looking', 'gone']);
+  const [{ id }] = await store.scans();
+  // Kept only to ask the model.
+  expect(await store.countFrames(id)).toBeLessThan(7);
+  outliner.hidden = [];
+  await film(3);
+  expect(sights).toEqual(['looking', 'gone', 'seen']);
+  leave();
+  page.show(true);
+  await session.resume();
+  await hold(3);
+  expect(sights.slice(3)).toEqual(['looking', 'seen']);
+});
+
+it('takes the object to be in view when nothing can tell', async () => {
+  await begin();
+  await film(2);
+  expect(sights).toEqual(['looking', 'seen']);
 });

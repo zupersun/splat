@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearHandover, handedOver, handOver, type Handover } from './handover';
 import { clearRestarts } from './restart';
 
-const screen: Handover = { fraction: 0.16, step: 'following', light: false, still: 'data:image/jpeg;base64,AA', note: 'The scan was interrupted.' };
+const screen: Handover = { fraction: 0.16, step: 'following', light: false };
 
 beforeEach(() => {
   const kept = new Map<string, string>();

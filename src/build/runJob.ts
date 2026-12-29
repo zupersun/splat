@@ -1,5 +1,6 @@
 import { phoneLog } from '../phoneLog';
 import { DownloadProblem, ScanProblem } from '../problems';
+import type { RoughShape } from '../shape/rough';
 import { pixelsOf } from '../shape/shot';
 import type { Job, Message, Step } from './object.worker';
 
@@ -15,7 +16,7 @@ export const newWorker = () => new Worker(new URL('./object.worker.ts', import.m
  * before, and ends that worker whatever happens. Rejects when it goes quiet: work waiting for a graphics chip that has gone
  * away waits forever.
  */
-export async function runJob<J extends Job>(job: J, signal: AbortSignal, onProgress: (step: Step, share: number) => void, worker = newWorker()): Promise<Answer<J['kind']>> {
+export async function runJob<J extends Job>(job: J, signal: AbortSignal, onProgress: (step: Step, share: number) => void, worker = newWorker(), onShape?: (shape: RoughShape) => void): Promise<Answer<J['kind']>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watch: (() => void) | undefined;
   let stop: (() => void) | undefined;
@@ -39,7 +40,8 @@ export async function runJob<J extends Job>(job: J, signal: AbortSignal, onProgr
           // The later steps report seldom, so their times show which part is slow.
           if (data.step !== 'reading' && data.step !== 'placing') phoneLog(data.step, data.share.toFixed(2));
           onProgress(data.step, data.share);
-        } else if (data.type === 'log') phoneLog(data.line);
+        } else if (data.type === 'shape') onShape?.(data.shape);
+        else if (data.type === 'log') phoneLog(data.line);
         else if (data.type === 'failed') reject(data.aboutScan ? new ScanProblem(data.message) : new Error(data.message));
         else resolve(data as Answer<J['kind']>);
       };

@@ -20,8 +20,10 @@ import { LookAhead } from './lookAhead';
 import { Coverage, type Progress } from './coverage';
 import { MotionSensor, upFrom, type Quaternion } from './motion';
 import { middleOf, type Look } from './sides';
+import { InSight, type Sight } from './sight';
 import { Spot } from './spot';
 import { pageAngle, VideoTurn } from './videoTurn';
+import { isKnownView } from './views';
 import type { Sightings } from '../shape/features';
 
 const ANALYSIS_LONG_EDGE = 512;
@@ -37,10 +39,8 @@ const PERHAPS_DONE_MS = 1000;
 
 /** Why the camera stopped before the person was done. 'changed': its pictures suddenly have another size. */
 export type PauseReason = 'interrupted' | 'changed';
-/** 'dropped' is stopped to be deleted, 'full' is every side filmed, 'cut' is out of pictures before that. What pauses a scan is an end when filming has not begun. */
-export type EndReason = 'done' | 'dropped' | 'full' | 'cut' | 'storage' | 'gone' | PauseReason;
-
-/** The phone has no space left for this page. */
+/** 'dropped' is stopped to be deleted. What pauses a scan is an end when filming has not begun. */
+export type EndReason = 'done' | 'dropped' | 'storage' | 'gone' | PauseReason;
 
 export interface ScanHandlers {
   /** `knowsDirection` is false when the phone does not say which way it faces. */
@@ -48,6 +48,8 @@ export interface ScanHandlers {
   onHint(hint: Hint): void;
   /** The object in one of the pictures, a moment after that was taken. They come in filming order. */
   onOutline(picture: number, outline: Outline): void;
+  /** Whether the object is in the live picture, also while the phone is held still. Told from when filming begins or goes on. */
+  onSight(sight: Sight): void;
   /** The outlines are probably wrong, or no longer. */
   onDoubt(doubt: Doubt | null): void;
   /** How far the object has moved since the picture of the last outline, in shares of the picture's width. Null while that is not clear. */
@@ -92,12 +94,14 @@ export class ScanSession {
   private litFrom = 0;
   private readonly coverage = new Coverage();
   private readonly lights = new Lights();
+  private readonly sight = new InSight((sight) => this.handlers.onSight(sight));
   /** When the earlier pictures that the guide has not seen again yet were taken. */
   private readonly again: number[] = [];
   /** Where the object was in the last picture that was looked at. */
   private place: { x: number; y: number } | undefined;
   private lastProgress = -Infinity;
   private readonly ahead: LookAhead;
+  private canFinish = false;
   /** The picture that the person chooses the object in. It becomes the first one. */
   private first: { image: Promise<Blob>; turn: Quaternion | undefined; turned?: Turned } | undefined;
   private outliner: Outliner | undefined;
@@ -118,7 +122,7 @@ export class ScanSession {
   private keptAt = 0;
   private perhapsAll = 0;
   /** The newest picture that has an outline. */
-  private outlined = 0;
+  private outlined = -1;
   /** By number, small copies of the last pictures that have no outline yet. */
   private readonly waiting = new Map<number, ImageData>();
   private noLongerFilming = () => {};
@@ -312,6 +316,7 @@ export class ScanSession {
     this.videoTurn.forget(); // The phone may have been turned since the tap.
     this.readTurn();
     this.handlers.onTurned(this.videoTurn.turned);
+    this.sight.restart(this.clock());
     this.outliner = outliner;
     this.noLongerFilming = noteFilming(outliner !== undefined);
     this.begun = prepare().then(
@@ -394,6 +399,7 @@ export class ScanSession {
     this.coverage.goOn(this.clock());
     this.videoTurn.forget();
     if (this.readTurn() === 'steady') this.handlers.onTurned(this.videoTurn.turned);
+    this.sight.restart(this.clock());
     this.waitForFrame();
     this.checkCamera(); // The person may have left again while it started.
     return this.stream !== undefined;
@@ -434,6 +440,8 @@ export class ScanSession {
         if (!small) return this.drifted(null);
         this.lights.found(outline, this.turns[picture]);
         this.handlers.onOutline(picture, outline);
+        // What was tapped is a still, and the phone may point elsewhere by now.
+        if (picture > 0) this.sight.answered(outline.mask !== null);
         this.follow();
       },
       onGaveUp: () => {
@@ -452,17 +460,6 @@ export class ScanSession {
     return this.frameCount - 1 - this.outlined >= MOST_WAITING;
   }
 
-  /** What the newest pictures show is not known yet, and it may change everything. One is nearly always being looked at while the phone moves. */
-  private get isBehind(): boolean {
-    const waits = this.live?.isRunning && this.outlined > 0;
-    return this.ahead.behind > 1 || (!!waits && this.outlined < this.frameCount - 2);
-  }
-
-  /** What the person reads from now on, if it says that the scan ends. It never does without having said so. */
-  reads(lastWords: string | undefined): void {
-    this.coverage.told(lastWords, this.clock());
-  }
-
   private tellDoubt(doubt: Doubt | null): void {
     if (doubt === this.doubt) return;
     this.doubt = doubt;
@@ -475,9 +472,12 @@ export class ScanSession {
     return this.small.getImageData(0, 0, width, height);
   }
 
-  /** Keeps the light on the object between one outline and the next. */
-  private follow(): void {
-    if (this.spot && this.seenLast) this.drifted(this.spot.find(this.seenLast));
+  /** Keeps the light on the object between one outline and the next. False when its colours are not to be found. */
+  private follow(): boolean {
+    if (!this.spot || !this.seenLast) return false;
+    const moved = this.spot.find(this.seenLast);
+    this.drifted(moved);
+    return moved !== null;
   }
 
   private drifted(moved: { dx: number; dy: number } | null): void {
@@ -534,26 +534,56 @@ export class ScanSession {
     const pixels = this.smallNow();
     const stats = this.analyzer.analyze(pixels.data);
     this.seenLast = pixels;
-    this.follow();
+    const found = this.follow();
     const turn = this.motion.latest;
-    const { isBestSoFar, keep } = this.picker.add(stats, now, turn, this.coverage.pace(MAX_FRAMES - this.frameCount, this.frameCount - this.understood), this.place);
-    if (isBestSoFar) {
+    const { isBestSoFar, keep } = this.picker.add(stats, now, turn, this.coverage.pace(MAX_FRAMES - this.frameCount, this.frameCount - this.understood, this.isKnownView(turn)), this.place);
+    const taken = this.clock() - this.startedAt;
+    this.updateHint(stats, now);
+    this.lastAnalysis = now;
+    // The page is blurred while it is too fast, and says so.
+    const mayKeep = !this.isFull && this.hint !== 'slower';
+    const isKept = keep && mayKeep;
+    const isAsked = this.asksForSight(found, mayKeep && !isKept, now);
+    const isHeld = isBestSoFar || isAsked;
+    if (isHeld) {
       drawTurned(this.held, this.video, this.videoTurn.turned);
       this.heldFocus = stats.focus;
-      this.heldTime = this.clock() - this.startedAt;
+      this.heldTime = taken;
       this.heldTurn = turn;
       this.heldTurned = this.videoTurn.turned;
       this.heldSmall = pixels;
     }
-    this.updateHint(stats, now);
-    this.lastAnalysis = now;
-    if (keep) this.keepHeldFrame();
-    if (this.frameCount >= MIN_FRAMES && !this.isBehind && this.coverage.isOver(now)) void this.end('full');
+    if (isKept || isAsked) this.keepHeldFrame();
     this.solveIfOver(now);
     if (now - this.lastProgress >= PROGRESS_INTERVAL_MS) {
       this.lastProgress = now;
-      this.handlers.onProgress(this.frameCount, this.coverage.progress(now), turn !== undefined);
+      const progress = this.coverage.progress(now);
+      // A button that comes and goes could not be relied on.
+      this.canFinish ||= this.frameCount >= MIN_FRAMES && (progress.canFinish || this.isFull);
+      this.handlers.onProgress(this.frameCount, { ...progress, canFinish: this.canFinish }, turn !== undefined);
     }
+  }
+
+  /** Pictures that are not understood yet count as well, or several of one view would be taken meanwhile. */
+  private isKnownView(turn: Quaternion | undefined): boolean {
+    const shown = this.coverage.asItLies;
+    const last = shown.at(-1);
+    return last !== undefined && isKnownView(turn, [...shown.map((picture) => this.turns[picture]), ...this.turns.slice(last + 1)]);
+  }
+
+  /** Whether this picture has to be kept, for the outline model to say if the object is still in view. `found` is whether its colours are. */
+  private asksForSight(found: boolean, mayAsk: boolean, now: number): boolean {
+    if (!this.live?.isRunning) {
+      this.sight.isThere(); // Nobody can tell.
+      return false;
+    }
+    const waits = this.frameCount > this.litFrom && this.outlined < this.frameCount - 1;
+    return this.sight.look({ found, waits, mayAsk, now });
+  }
+
+  /** A phone could not build from more pictures. */
+  private get isFull(): boolean {
+    return this.frameCount >= MAX_FRAMES;
   }
 
   /** Whoever has filmed enough and takes no more pictures is probably done. The time until that is certain is used to find the cameras. */
@@ -578,7 +608,6 @@ export class ScanSession {
     this.afterPause = false;
     save.catch((error) => void this.end(reasonOf(error)));
     this.saves.push(save);
-    if (this.frameCount >= MAX_FRAMES) void this.end(this.coverage.isEnough ? 'full' : 'cut');
   }
 
   private async save(index: number, details: Omit<CapturedFrame, 'image'>): Promise<void> {
@@ -594,9 +623,14 @@ export class ScanSession {
     phoneLog('a picture was not saved:', String(error));
     // The phone may drop what a hidden page was saving.
     await inView();
-    // From here on this scan can be built, so it matters more than the last one.
-    if (isFull(error) && index >= MIN_FRAMES) await this.store.removeOthers(this.scanId!);
-    await this.store.addFrame(this.scanId!, index, frame);
+    try {
+      // From here on this scan can be built, so it matters more than the last one.
+      if (isFull(error) && index >= MIN_FRAMES) await this.store.removeOthers(this.scanId!);
+      await this.store.addFrame(this.scanId!, index, frame);
+    } catch (again) {
+      if (again instanceof ScanGone) throw again;
+      this.store.holdFrame(this.scanId!, index, frame);
+    }
   }
 
   private updateHint(stats: FrameStats, now: number): void {

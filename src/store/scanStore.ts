@@ -89,6 +89,9 @@ export interface BuildProgress {
 }
 
 export class ScanStore {
+  /** Pictures without room in storage, by scan and number. */
+  private readonly held = new Map<number, Map<number, CapturedFrame>>();
+
   private constructor(private db: IDBDatabase) {}
 
   static async open(): Promise<ScanStore> {
@@ -106,7 +109,7 @@ export class ScanStore {
   }
 
   private static async connect(): Promise<IDBDatabase> {
-    const request = indexedDB.open('splat-scanner', 5);
+    const request = indexedDB.open('splat-scanner', 7);
     request.onupgradeneeded = (event) => {
       if (event.oldVersion < 1) {
         request.result.createObjectStore('scans', { keyPath: 'id', autoIncrement: true });
@@ -115,9 +118,8 @@ export class ScanStore {
       if (event.oldVersion < 2) request.result.createObjectStore('progress');
       if (event.oldVersion < 3) request.result.createObjectStore('sightings');
       if (event.oldVersion < 4) request.result.createObjectStore('outlines');
-      request.result.createObjectStore('readings');
-      request.result.createObjectStore('pairs');
-      request.result.createObjectStore('guides');
+      if (event.oldVersion < 5) for (const name of ['readings', 'pairs', 'guides']) request.result.createObjectStore(name);
+      if (request.result.objectStoreNames.contains('marks')) request.result.deleteObjectStore('marks'); // Only a trial of 2026-12-28 had them.
     };
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -146,6 +148,7 @@ export class ScanStore {
       for (const name of BY_PICTURE) tx.objectStore(name).delete(framesOf(id));
     }
     await finished(tx);
+    for (const id of scanIds) this.held.delete(id);
   }
 
   /** Makes room for this one. False when there was nothing to remove. */
@@ -175,6 +178,12 @@ export class ScanStore {
     const { image, ...rest } = frame;
     const stored: StoredFrame = { bytes: await image.arrayBuffer(), type: image.type, ...rest };
     await this.put('frames', scanId, index, stored);
+  }
+
+  /** Keeps a picture that found no room in storage for as long as this page is open. */
+  holdFrame(scanId: number, index: number, frame: CapturedFrame): void {
+    const held = this.held.get(scanId) ?? new Map<number, CapturedFrame>();
+    this.held.set(scanId, held.set(index, frame));
   }
 
   /** What stands out in a picture. Found while filming, to save time later. */
@@ -266,10 +275,13 @@ export class ScanStore {
 
   /** In filming order, up to the first that could not be saved: everything else goes by their numbers. */
   async frames(scanId: number): Promise<CapturedFrame[]> {
-    const all = await this.byPicture<StoredFrame>('frames', scanId);
-    const gap = all.findIndex((frame) => !frame);
-    const stored = (gap < 0 ? all : all.slice(0, gap)) as StoredFrame[];
-    return stored.map(({ bytes, type, ...rest }) => ({ image: new Blob([bytes], { type }), ...rest }));
+    const all = (await this.byPicture<StoredFrame>('frames', scanId)).map((stored): CapturedFrame | undefined => {
+      if (!stored) return undefined;
+      const { bytes, type, ...rest } = stored;
+      return { image: new Blob([bytes], { type }), ...rest };
+    });
+    this.held.get(scanId)?.forEach((frame, index) => (all[index] ??= frame));
+    return all.slice(0, untilGap((index) => !!all[index])) as CapturedFrame[];
   }
 
   async progress(scanId: number): Promise<BuildProgress> {
@@ -289,12 +301,19 @@ export class ScanStore {
   /** As many as `frames` gives. */
   async countFrames(scanId: number): Promise<number> {
     const keys = await result((await this.transaction(['frames'])).objectStore('frames').getAllKeys(framesOf(scanId)));
-    const gap = keys.findIndex((key, i) => (key as number[])[1] !== i);
-    return gap < 0 ? keys.length : gap;
+    const stored = new Set(keys.map((key) => (key as number[])[1]));
+    return untilGap((index) => stored.has(index) || !!this.held.get(scanId)?.has(index));
   }
 }
 
 export const isFull = (error: unknown): boolean => (error as Error | null)?.name === 'QuotaExceededError';
+
+/** How many there are from the first one on, without any missing. */
+function untilGap(isThere: (index: number) => boolean): number {
+  let index = 0;
+  while (isThere(index)) index++;
+  return index;
+}
 
 const framesOf = (scanId: number, from = 0) => IDBKeyRange.bound([scanId, from], [scanId, Infinity]);
 

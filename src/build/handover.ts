@@ -6,10 +6,7 @@ import type { BuildStep } from './overallProgress';
 export interface Handover {
   fraction: number;
   step: BuildStep;
-  note?: string;
   light: boolean;
-  /** The picture with the object, as it was shown. */
-  still?: string;
 }
 
 const KEY = 'splat-build-screen';

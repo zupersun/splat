@@ -6,7 +6,7 @@ import type { Turned } from '../quarters';
 import type { Shown } from './tapPlace';
 
 /** While the person decides, and while they film. Then the dots matter more. */
-const [BORDER, BORDER_PIXELS] = ['#ffd35c', 3];
+const [BORDER, BORDER_PIXELS] = ['#ffffff', 3];
 const [QUIET, QUIET_PIXELS] = ['rgb(255 255 255 / 0.55)', 1.5];
 /** Darkens everything else, while the person decides. */
 const DIM = 0.5;
