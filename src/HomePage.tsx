@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import { Backlight } from './Backlight';
 import { Mark } from './Mark';
 import { Construction } from './loading/Construction';
-import { ON_HOME_PAGE } from './loading/objects/load';
+import { LATER_ON_HOME_PAGE, ON_HOME_PAGE } from './loading/objects/load';
 import { builtByScroll } from './loading/timeline';
 import { useObjects } from './loading/useObjects';
 import { askForScan } from './permissions';
 import { tools } from './scanTools';
 import './home.css';
 
+const NOTHING_YET: string[] = [];
 const PAGES = [
   ['/scan', 'Scan'],
   ['/view', 'Open a 3D file'],
@@ -18,6 +19,9 @@ const PAGES = [
 /** The first screen leaves room at the bottom, where the next part shows. Scrolling there builds an object. */
 export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(asked?: Promise<void>): void }) {
   const objects = useObjects(ON_HOME_PAGE);
+  const [isReady, setReady] = useState(false);
+  const later = useObjects(isReady ? LATER_ON_HOME_PAGE : NOTHING_YET);
+  const atTheTop = [...objects.slice(0, 1), ...later];
   const [open, setOpen] = useState(false);
   const below = useRef<HTMLElement>(null);
   const progress = useCallback(() => {
@@ -34,7 +38,11 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(asked?:
   // What a scan needs comes while people look around here, but not before the first object is there.
   const isShown = objects.length > 0;
   useEffect(() => {
-    if (isShown && canScan) tools.fetch();
+    if (!isShown) return;
+    if (!canScan) return setReady(true);
+    tools.fetch();
+    // On a weak signal another object would hold up what somebody waits for after "Scan now".
+    void tools.settled().then(() => setReady(true));
   }, [isShown, canScan]);
   /** The iPhone's first question comes straight from this tap. If the tools did not arrive, the scan page says so. */
   const scan = (event: MouseEvent) => {
@@ -63,7 +71,7 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(asked?:
       <main inert={open}>
         <div className="home-top">
           <div className="home-object">
-            <Construction objects={objects.slice(0, 1)} share={0.74} />
+            <Construction objects={atTheTop} share={0.74} />
           </div>
           <div className="home-words">
             <h1>

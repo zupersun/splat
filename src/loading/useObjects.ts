@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { loadObject } from './objects/load';
 
-/** The objects that take turns, as far as they have arrived. The list only ever grows. `addresses` has to stay the same one. */
+/** The objects that take turns, as far as they have arrived. The list only ever grows. With other `addresses` it begins anew, so they have to stay the same list. */
 export function useObjects(addresses: string[]): Float32Array[] {
   const [objects, setObjects] = useState<Float32Array[]>([]);
   useEffect(() => {

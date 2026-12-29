@@ -3,7 +3,7 @@
 // because the 3D library arrives only after this is on the screen.
 
 import type { Quaternion } from './spin';
-import { EYE, FIELDS, LEADS, type Vector } from './splats';
+import { EYE, FIELDS, GLASS, hasGlass, LEADS, type Vector } from './splats';
 
 export interface Moment {
   rotation: Quaternion;
@@ -43,6 +43,8 @@ out float firm;
 out float square;
 out float lit;
 out float metal;
+out float clear;
+out float glassy;
 out vec2 fade;
 out vec3 facing;
 out vec3 bendA;
@@ -52,6 +54,7 @@ out vec3 lamp;
 
 const float EYE = ${EYE.toFixed(1)};
 const float LEADS = ${LEADS.toFixed(1)};
+const float GLASS = ${GLASS.toFixed(1)};
 // How far a splat is drawn, soft at first, and then firm: it hides all that is behind it
 // up to 1.3 times its reach, and has faded away at 1.7.
 const float SOFT = 3.0;
@@ -102,6 +105,7 @@ void main() {
   float whole = 0.0;
   float fine = 1.0;
   float dimmest = 0.25;
+  float grownOver = 0.0;
 
   if (order >= 0.0) {
     float now = built - (1.2 * order + 0.08 * family);
@@ -123,7 +127,7 @@ void main() {
     colour = mix(mix(lifted(f.rgb), g.rgb, grown), d.rgb, sharp);
     hard = sharp * sharp * sharp;
     cover = mix(1.0, 0.5, grown) * pow(SOLID * 2.0, hard);
-    shown = found * (e.w >= LEADS ? 1.0 : smoothstep(0.02, 0.5, split));
+    shown = found * (mod(e.w, GLASS) >= LEADS ? 1.0 : smoothstep(0.02, 0.5, split));
 
     // Around the part that a finger holds every splat shrinks to a dot of its own. So do
     // those on the far sides that are seen through the opening, wherever it has turned to.
@@ -146,6 +150,7 @@ void main() {
     fine = mix(1.0, 0.78, undone);
     dimmest = mix(0.25, 0.55, undone);
     whole = sharp * shrunk;
+    grownOver = grown * shrunk * (1.0 - sharp);
   } else {
     dot_ = 1.0;
     spreadA = spreadB = spreadC = 0.0;
@@ -178,7 +183,7 @@ void main() {
   if (square > 0.0) spot = (p.xy + vec2(xs.x, ys.x) * at.x + vec2(xs.y, ys.y) * at.y) * near;
   gl_Position = vec4(spot / size * 2.0, 0.0, 1.0);
 
-  lit = metal = 0.0;
+  lit = metal = clear = glassy = 0.0;
   // Daylight from above on the left. The cloud has no surface yet, so nothing to light.
   if (order >= 0.0) {
     eye = normalize(vec3(0.0, 0.0, EYE) - p);
@@ -190,6 +195,13 @@ void main() {
     fade = h.zw * square;
     lit = 1.0 - dot_;
     metal = mod(e.w, LEADS);
+    if (e.w >= GLASS) {
+      clear = metal;
+      metal = 0.0;
+      // The dots and blobs that it grows from are only a haze, or they would hide what is in the glass.
+      glassy = whole;
+      shown *= mix(1.0, 0.22, grownOver);
+    }
     // Nobody sees a side from behind once it is closed, only a glow of it around the edges.
     shown *= mix(1.0, smoothstep(-0.06, 0.02, dot(out_, eye)), whole);
     // The far side of the cloud is dimmer, which gives it depth.
@@ -210,13 +222,19 @@ in float firm;
 in float square;
 in float lit;
 in float metal;
+in float clear;
+in float glassy;
 in vec2 fade;
 in vec3 facing;
 in vec3 bendA;
 in vec3 bendB;
 in vec3 eye;
 in vec3 lamp;
-out vec4 colour;
+// All that is not glass. The other two are only kept for objects with glass in them: what it
+// adds, and how much it takes away from what is behind it and how far it bends that aside.
+layout(location = 0) out vec4 colour;
+layout(location = 1) out vec4 shine;
+layout(location = 2) out vec4 bent;
 
 // What a mirror sees of the room: a table, a dark wall far away, a lit ceiling, a window on
 // the right and the glow of a screen on the left. The room stays while the object turns.
@@ -232,6 +250,19 @@ vec3 room(vec3 r) {
   return mix(c, vec3(0.34, 0.42, 0.58), 0.75 * screen);
 }
 
+// The same room in a satin surface, which blurs it: a wide lamp on the left, the window, and the dark behind.
+vec3 satin(vec3 r) {
+  vec3 c = vec3(0.62, 0.62, 0.63) + 0.12 * r.y;
+  c += vec3(0.44, 0.43, 0.41) * exp(-pow((r.x + 0.5) / 0.34, 2.0));
+  c += vec3(0.30, 0.31, 0.33) * exp(-pow((r.x - 0.86) / 0.17, 2.0));
+  return c * mix(0.55, 1.0, smoothstep(-0.9, 0.35, r.z));
+}
+
+// Two lamps as tall as the room, which draw the long bright lines on glass.
+float lines(vec3 r) {
+  return 0.55 * exp(-pow((r.x + 0.52) / 0.075, 2.0)) + 0.4 * exp(-pow((r.x - 0.84) / 0.05, 2.0));
+}
+
 void main() {
   vec2 two = at * at;
   float far = mix(two.x + two.y, length(two), square);
@@ -242,31 +273,133 @@ void main() {
     float day = (0.72 + 0.42 * max(dot(way, lamp), 0.0)) * exp(dot(fade, at));
     float sheen = pow(max(dot(way, normalize(lamp + eye)), 0.0), 60.0);
     vec3 dull = seen.rgb * day + 0.14 * sheen * seen.a;
-    vec3 mirror = seen.rgb * exp(dot(fade, at)) * room(reflect(-normalize(eye), way));
+    vec3 back = reflect(-normalize(eye), way);
+    vec3 mirror = seen.rgb * exp(dot(fade, at)) * (metal > 0.99 ? room(back) : satin(back));
     seen.rgb = mix(seen.rgb, mix(dull, mirror, metal), lit);
   }
-  colour = seen * min(1.0, solid * exp(-0.5 * firm * far));
+  float covers = min(1.0, solid * exp(-0.5 * firm * far));
+  colour = seen * covers * (1.0 - glassy);
+  // What stands in front of glass takes its place.
+  shine = vec4(0.0, 0.0, 0.0, 1.0) * colour.a;
+  bent = vec4(0.0, 0.5, 0.5, 1.0) * colour.a;
+  if (glassy > 0.0) {
+    vec3 way = normalize(facing + bendA * at.x + bendB * at.y);
+    vec3 look = -normalize(eye);
+    float slant = 1.0 - max(dot(way, -look), 0.0);
+    float mirrors = 0.08 + 0.92 * slant * slant * slant * slant;
+    vec3 back = reflect(look, way);
+    vec3 glint = vec3(pow(max(dot(way, normalize(lamp - look)), 0.0), 260.0));
+    // Thick pieces also carry light from the room behind them, turned around as in a lens.
+    vec3 into = refract(look, way, 0.67);
+    vec3 carried = room(normalize(2.0 * into - look));
+    vec3 adds = room(back) * mirrors + lines(back) * (0.35 + 0.65 * mirrors) + 0.8 * glint;
+    // Around a thick round edge everything is seen squeezed into rings.
+    float rings = 0.3 * exp(-pow((slant - 0.24) / 0.07, 2.0)) + 0.42 * exp(-pow((slant - 0.66) / 0.09, 2.0));
+    adds += clear * (0.22 * carried + (0.13 + rings) * vec3(0.92, 1.0, 0.96));
+    adds += max(clear, 0.4) * 0.3 * slant * slant * slant;
+    float takes = min(0.9, 0.75 * mirrors + 0.36 * clear);
+    vec2 aside = clamp(-0.27 * clear * clear * (1.0 - 0.65 * slant) * way.xy, -0.5, 0.5);
+    float part = covers * seen.a * glassy;
+    shine += vec4(paint.rgb / max(paint.a, 1e-4) * adds, 1.0) * part;
+    bent += vec4(takes, 0.5 + aside, 1.0) * part;
+  }
+}`;
+
+const OVERALL = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }`;
+
+/** Puts the glass over what is behind it. */
+const THROUGH = `#version 300 es
+precision highp float;
+uniform sampler2D scene;
+uniform sampler2D shine;
+uniform sampler2D bent;
+uniform vec2 size;
+uniform float unit;
+out vec4 colour;
+void main() {
+  vec2 at = gl_FragCoord.xy / size;
+  vec3 glass = texture(bent, at).rgb;
+  vec2 aside = (glass.yz - 0.5) * unit;
+  // What is bent is a little blurred too, which also evens out the small steps between splats.
+  vec2 blur = min(length(aside) * 0.09, 0.012 * unit) * vec2(0.92, 0.38);
+  vec3 behind = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    behind += 0.25 * texture(scene, at + (aside + blur) / size).rgb;
+    blur = vec2(-blur.y, blur.x);
+  }
+  colour = vec4(behind * (1.0 - glass.x) + texture(shine, at).rgb, 1.0);
 }`;
 
 /** The width of the picture that carries the numbers of the splats, eight pixels for each. */
 const TEXELS = 1024;
 
-/** Nothing when the browser cannot draw this. The page then goes without. */
-export function startDrawing(canvas: HTMLCanvasElement): Drawing | null {
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
-  if (!gl) return null;
+function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram | null {
   const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     gl.attachShader(program, shader);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    if (!gl.isContextLost()) console.warn(gl.getProgramInfoLog(program), ...(gl.getAttachedShaders(program) ?? []).map((shader) => gl.getShaderInfoLog(shader)));
-    return null;
-  }
+  if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
+  if (!gl.isContextLost()) console.warn(gl.getProgramInfoLog(program), ...(gl.getAttachedShaders(program) ?? []).map((shader) => gl.getShaderInfoLog(shader)));
+  return null;
+}
+
+/** The pictures that an object with glass is drawn into first, and the way from there to the screen. */
+function startLayers(gl: WebGL2RenderingContext) {
+  const program = link(gl, OVERALL, THROUGH);
+  if (!program) return null;
+  gl.useProgram(program);
+  const pictures = ['scene', 'shine', 'bent'].map((name, i) => {
+    gl.uniform1i(gl.getUniformLocation(program, name), i + 1);
+    return gl.createTexture();
+  });
+  const [size, unit] = [gl.getUniformLocation(program, 'size'), gl.getUniformLocation(program, 'unit')];
+  const target = gl.createFramebuffer();
+  const parts = pictures.map((_, i) => gl.COLOR_ATTACHMENT0 + i);
+  return {
+    resize(width: number, height: number, unitNow: number) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      pictures.forEach((picture, i) => {
+        gl.activeTexture(gl.TEXTURE1 + i);
+        gl.bindTexture(gl.TEXTURE_2D, picture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filter, gl.LINEAR);
+        for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, parts[i]!, gl.TEXTURE_2D, picture, 0);
+      });
+      gl.drawBuffers(parts);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.useProgram(program);
+      gl.uniform2f(size, width, height);
+      gl.uniform1f(unit, unitNow);
+    },
+    begin() {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
+      gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 1]);
+      gl.clearBufferfv(gl.COLOR, 2, [0, 0.5, 0.5, 1]);
+    },
+    finish() {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(program);
+      gl.disable(gl.BLEND);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.enable(gl.BLEND);
+    },
+  };
+}
+
+/** Nothing when the browser cannot draw this. The page then goes without. */
+export function startDrawing(canvas: HTMLCanvasElement): Drawing | null {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
+  if (!gl) return null;
+  const program = link(gl, VERTEX, FRAGMENT);
+  if (!program) return null;
   gl.useProgram(program);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -284,12 +417,18 @@ export function startDrawing(canvas: HTMLCanvasElement): Drawing | null {
     turn: where('turn'), size: where('size'), unit: where('unit'), sharpness: where('sharpness'), built: where('built'), held: where('held'),
   };
   let count = 0;
+  let throughGlass = false;
+  let layers: ReturnType<typeof startLayers> = null;
+  let latest: [number, number, number] = [1, 1, 1];
 
   return {
     resize(width, height, unit, sharpness) {
       canvas.width = width;
       canvas.height = height;
       gl.viewport(0, 0, width, height);
+      latest = [width, height, unit];
+      layers?.resize(...latest);
+      gl.useProgram(program);
       gl.uniform2f(at.size, width, height);
       gl.uniform1f(at.sharpness, sharpness);
       gl.uniform1f(at.unit, unit);
@@ -300,14 +439,22 @@ export function startDrawing(canvas: HTMLCanvasElement): Drawing | null {
       all.set(splats);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TEXELS, rows, 0, gl.RGBA, gl.FLOAT, all);
       count = splats.length / FIELDS;
+      throughGlass = hasGlass(splats);
+      if (throughGlass && !layers) {
+        layers = startLayers(gl);
+        layers?.resize(...latest);
+      }
     },
     sort: (order) => gl.bufferData(gl.ARRAY_BUFFER, order, gl.DYNAMIC_DRAW),
     draw({ rotation, built, held }) {
+      if (throughGlass) layers?.begin();
+      else gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(program);
       gl.uniform4fv(at.turn, rotation);
       gl.uniform1f(at.built, built);
       gl.uniform4f(at.held, ...held.part, held.press);
-      gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+      if (throughGlass) layers?.finish();
     },
     // Safari allows only a few of these at once, and the scan needs the graphics chip next.
     stop: () => gl.getExtension('WEBGL_lose_context')?.loseContext(),

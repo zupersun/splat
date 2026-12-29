@@ -20,6 +20,8 @@ export interface Splat {
   fade: [number, number];
   /** How much it reflects its surroundings instead of showing its own colour, from 0 to 1. */
   metal: number;
+  /** 0 for what cannot be seen through. Glass has more: a little for a thin wall, 1 for a thick piece, which bends all that is behind it. */
+  clear: number;
 }
 
 /** Where in the numbers of a splat it stands when its place takes its turn in the later steps, from 0 to 1. */
@@ -29,6 +31,15 @@ export const STRAY = -1;
 
 /** Where it stands which splat starts as the point of its place: it has this much more there than how much of a mirror it is. */
 export const LEADS = 2;
+/** For glass, how clear it is stands there instead, and this much more. */
+export const GLASS = 4;
+/** Where in the numbers of a splat all that stands. */
+const MATERIAL = 19;
+/** Whether there is glass among them. */
+export function hasGlass(splats: Float32Array): boolean {
+  for (let at = MATERIAL; at < splats.length; at += FIELDS) if (splats[at]! >= GLASS) return true;
+  return false;
+}
 
 /** How far the viewer is from the object's middle, in the object's units. */
 export const EYE = 7.5;
@@ -51,8 +62,8 @@ export function construction(object: Splat[]): Float32Array {
   const patches = gather(object, PATCHES);
   const rows: number[][] = [];
   const add = (turn: number, splat: Splat, leads: boolean, found: number, point: Group = splat, first = splat.colour) => {
-    const { place, along, length, out, width, colour, bend, fade, metal } = splat;
-    rows.push([...place, random(), ...along, length, ...out, width, ...colour, turn, ...point.place, (leads ? LEADS : 0) + metal, ...point.colour, found, ...first, bend[2], bend[0], bend[1], ...fade]);
+    const { place, along, length, out, width, colour, bend, fade, metal, clear } = splat;
+    rows.push([...place, random(), ...along, length, ...out, width, ...colour, turn, ...point.place, (leads ? LEADS : 0) + (clear ? GLASS + clear : metal), ...point.colour, found, ...first, bend[2], bend[0], bend[1], ...fade]);
   };
 
   // The points turn up anywhere, the surface in chunks.
@@ -72,7 +83,7 @@ export function construction(object: Splat[]): Float32Array {
   for (let i = 0; i < STRAYS; i++) {
     const place = scale(unit([random() - 0.5, (random() - 0.5) * 0.8, random() - 0.5]), 1.5 + 1.1 * random());
     const grey = 0.25 + 0.4 * random();
-    add(STRAY, { place, out: [0, 0, 1], along: [1, 0, 0], length: 0.01, width: 0.01, colour: [grey, grey, grey], bend: [0, 0, 0], fade: [0, 0], metal: 0 }, true, random());
+    add(STRAY, { place, out: [0, 0, 1], along: [1, 0, 0], length: 0.01, width: 0.01, colour: [grey, grey, grey], bend: [0, 0, 0], fade: [0, 0], metal: 0, clear: 0 }, true, random());
   }
   return new Float32Array(rows.flat());
 }
@@ -136,7 +147,7 @@ export class Sorter {
     const { splats, order, keys, starts } = this;
     starts.fill(0);
     for (let i = 0, at = 0; i < keys.length; i++, at += FIELDS) {
-      const depth = splats[at]! * x + splats[at + 1]! * y + splats[at + 2]! * z;
+      const depth = splats[at]! * x + splats[at + 1]! * y + splats[at + 2]! * z + (splats[at + MATERIAL]! >= GLASS ? NEARER : 0);
       const key = Math.min(STEPS - 1, Math.max(0, Math.floor((depth / 8 + 0.5) * STEPS)));
       keys[i] = key;
       starts[key + 1]!++;
@@ -147,6 +158,8 @@ export class Sorter {
   }
 }
 const STEPS = 4096;
+/** What is in a glass lies so close behind it that a long splat's middle may be nearer than that of the glass before it. */
+const NEARER = 0.08;
 
 /** The same row of random numbers every time (mulberry32), below 1 also once it is stored in 32 bits. */
 export function randomRow(seed: number): () => number {

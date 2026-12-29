@@ -1,4 +1,4 @@
-// The splats of an object as a small file: 22 bytes each, one kind of number after the other,
+// The splats of an object as a small file: 23 bytes each, one kind of number after the other,
 // because gzip then finds more to save.
 
 import { cross, dot, plus, scale, unit, type Splat, type Vector } from '../splats.ts';
@@ -6,11 +6,11 @@ import { cross, dot, plus, scale, unit, type Splat, type Vector } from '../splat
 /** Places reach from -FARTHEST to FARTHEST. */
 const FARTHEST = 2;
 const [SMALLEST, LARGEST] = [0.004, 0.15];
-const BYTES = 22;
+const BYTES = 23;
 
 export function pack(splats: Splat[]): Uint8Array {
   const file = new Uint8Array(splats.length * BYTES);
-  splats.forEach(({ place, out, along, length, width, colour, bend, fade, metal }, i) => {
+  splats.forEach(({ place, out, along, length, width, colour, bend, fade, metal, clear }, i) => {
     const [first, second] = frame(out);
     const angle = Math.atan2(dot(along, second), dot(along, first));
     const size = (value: number) => (Math.log(value / SMALLEST) / Math.log(LARGEST / SMALLEST)) * 255;
@@ -27,6 +27,7 @@ export function pack(splats: Splat[]): Uint8Array {
       // Whole numbers from 0 to 254, so that no change stays no change. Their roots, because most are small.
       ...[...bend, ...fade].map((value) => (Math.sign(value) * Math.sqrt(Math.min(1, Math.abs(value))) + 1) * 127),
       metal * 255,
+      clear * 255,
     ];
     bytes.forEach((byte, at) => (file[at * splats.length + i] = Math.round(byte)));
   });
@@ -47,7 +48,7 @@ export function unpack(file: Uint8Array): Splat[] {
     return {
       place, out, along: plus(scale(first, Math.cos(angle)), scale(second, Math.sin(angle))),
       length: size(11), width: size(12), colour: [byte(13) / 255, byte(14) / 255, byte(15) / 255],
-      bend: [change(16), change(17), change(18)], fade: [change(19), change(20)], metal: byte(21) / 255,
+      bend: [change(16), change(17), change(18)], fade: [change(19), change(20)], metal: byte(21) / 255, clear: byte(22) / 255,
     };
   });
 }

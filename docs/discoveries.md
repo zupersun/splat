@@ -1304,6 +1304,8 @@ Drawing takes about 0.1 ms per picture on a Mac slowed down four times, 20 ms at
 
 Two faults in how splats are laid came up as well, and were fixed for all objects. Long splats were only checked along their middle line and at their corners, so they covered small things beside them: 275 of 741 points measured on the feet of small figures were hidden. Now the whole edge is checked. And where two parts meet in a crease, slope and light were read across it from the other part, which drew streaks around the figures.
 
+Foam needed a rule of its own. Splats are normally as large as the surface allows, and on a flat drink that made fine grain look like brush strokes. Where a texture is finer than a splat could follow, all splats there are now kept small, and each takes the colour of its middle.
+
 **Evidence.** Looked at only, not measured against a real glass: a drinking glass with ten flat sides, from six directions and enlarged, in Chrome and in Safari's engine on a Mac. The cube and the glasses case, laid again with the new rules, look the same as before.
 
 **Limits.** Only the nearest glass counts, so the back wall does not show through the front one. What is outside the picture, or hidden behind something opaque, cannot appear in the bending. It needs three pictures in place of one, and was not timed on an iPhone. This is for objects made by hand: a scan of a real glass still gets opaque splats.

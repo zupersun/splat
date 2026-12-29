@@ -1,5 +1,5 @@
 import { cross, dot, plus, randomRow, scale, unit, type Splat, type Vector } from '../splats.ts';
-import type { Shape } from './shape.ts';
+import { metalAt, type Shape } from './shape.ts';
 
 /** How far a splat may stand off the surface at its end. This decides how smooth round parts are, and how many it takes. */
 const LOOSE = 0.0035;
@@ -15,9 +15,17 @@ const SAME_WAY = 0.9;
 const TINY = 0.005;
 /** How unevenly a surface may bend, and its light change, under one splat. One that lies half on a rounded edge would hide its shine. */
 const UNEVEN = 0.12;
-/** The same for a mirror, where every unevenness bends what it reflects. */
+/** The same for a mirror and for glass, where every unevenness bends what it reflects. */
 const UNEVEN_MIRROR = 0.03;
-const uneven = (shape: Shape) => UNEVEN + (UNEVEN_MIRROR - UNEVEN) * (shape.metal ?? 0);
+const uneven = (shape: Shape, place: Vector) => UNEVEN + (UNEVEN_MIRROR - UNEVEN) * (shape.clear ? 1 : metalAt(shape, place));
+/** Light changes no more than this from the middle of a splat to its reach. In a crease it would go on to glow at the end. */
+const FADING = 0.3;
+/** The same where the tint is all fine detail, which would show as stripes. */
+const FINE_FADING = 0.06;
+/** How much the tint may change its hue under one splat, which has only one. */
+const HUES = 0.05;
+/** The same for how clear glass is. What is seen through it would jump at the edges of splats otherwise. */
+const CLEARER = 0.1;
 /** Up to here a splat hides all that is behind it. */
 const FIRM = 1.3;
 /** How close together the edge of a splat is searched for gaps next to it. */
@@ -54,7 +62,7 @@ export function cover(shape: Shape): Splat[] {
   /** Lays one near this place, if there is room and it can be seen. */
   const lay = (near: Vector) => {
     let found = onSurface(shape, near);
-    if (!found || isCovered(found.place, found.out)) return;
+    if (!found || shape.isHidden?.(found.place) || isCovered(found.place, found.out)) return;
     const light = openness(shape, found.place, found.out);
     if (light < UNSEEN) return;
     let tiny = false;
@@ -71,21 +79,35 @@ export function cover(shape: Shape): Splat[] {
     const { place, out } = found;
     let { along, length, width } = tiny ? { along: frame(out)[0], length: TINY, width: TINY } : fit(shape, place, out);
     const across = cross(out, along);
-    const shade = (at: Vector, way: Vector) => DARKEST + (1 - DARKEST) * Math.min(1, openness(shape, at, way) * 1.08);
-    const here = shade(place, out);
+    // Glass lets the light through.
+    const shade = (at: Vector, way: Vector) => shape.clear ? 1 : DARKEST + (1 - DARKEST) * Math.min(1, openness(shape, at, way) * 1.08);
+    /** The same with what the tint does to it. */
+    const bright = (at: Vector, way: Vector) => (shape.tint ? dot(shape.tint(at), [1 / 3, 1 / 3, 1 / 3]) : 1) * shade(at, way);
+    const here = bright(place, out);
+    const own = shape.colour(place, out).join();
+    // Where the tint is all fine detail, no splat could be small enough to be even. They are all small there instead.
+    const isFine = (shape.finest?.(place) ?? WIDEST) < WIDEST;
+    const fading = isFine ? FINE_FADING : FADING;
     /** How `out` and the light change up to there, or null if they do not change evenly. */
     const change = (way: Vector, far: number) => {
-      const [from, to] = [-far, far].map((step) => onSurface(shape, plus(place, scale(way, step))));
-      if (!from || !to) return far > SMALLEST ? null : { turned: [0, 0, 0] as Vector, fade: 0 };
-      const [before, after] = [shade(from.place, from.out), shade(to.place, to.out)];
-      if (far > SMALLEST && (unevenness(from.out, out, to.out) > uneven(shape) || Math.abs(Math.log((before * after) / here ** 2)) > UNEVEN)) return null;
-      return { turned: scale(plus(to.out, scale(from.out, -1)), 0.5), fade: Math.log(after / before) / 2 };
+      const ends = [-1, 1].flatMap((side) => {
+        const end = onSurface(shape, plus(place, scale(way, side * far)));
+        // Beside a crease the smallest may end on what stands there, which has a slope and light of its own.
+        if (!end || (far === SMALLEST && shape.colour(end.place, end.out).join() !== own)) return [];
+        return [{ out: end.out, tint: shape.tint?.(end.place), clear: shape.clear?.(end.place) ?? 0, turned: scale(plus(end.out, scale(out, -1)), side), fade: side * Math.min(fading, Math.max(-fading, Math.log(bright(end.place, end.out) / here))) }];
+      });
+      const [from, to] = ends;
+      if (far > SMALLEST && (!from || !to || unevenness(from.out, out, to.out) > uneven(shape, place) || (!isFine && (Math.abs(to.fade - from.fade) > (shape.uneven ?? UNEVEN) || hues(from.tint, to.tint) > HUES)) || Math.abs(from.clear - to.clear) > CLEARER)) return null;
+      const by = 1 / Math.max(1, ends.length);
+      return { turned: ends.reduce<Vector>((sum, { turned }) => plus(sum, scale(turned, by)), [0, 0, 0]), fade: ends.reduce((sum, { fade }) => sum + fade * by, 0) };
     };
     let [lengthways, sideways] = [change(along, length), change(across, width)];
     while (!lengthways) lengthways = change(along, (length = Math.max(SMALLEST, length / 1.4)));
     while (!sideways) sideways = change(across, (width = Math.max(SMALLEST, width / 1.4)));
     const bend: Vector = [dot(lengthways.turned, along), dot(sideways.turned, across), dot(lengthways.turned, across)];
-    const splat: Splat = { place, out, along, length, width, colour: scale(shape.colour(place, out), here), bend, fade: [lengthways.fade, sideways.fade], metal: shape.metal ?? 0 };
+    const tint = shape.tint?.(place) ?? [1, 1, 1];
+    const colour = scale(shape.colour(place, out), shade(place, out)).map((value, i) => value * tint[i]!) as Vector;
+    const splat: Splat = { place, out, along, length, width, colour, bend, fade: [lengthways.fade, sideways.fade], metal: metalAt(shape, place), clear: shape.clear?.(place) ?? 0 };
     laid.push(splat);
     // Into every cell that it covers a part of.
     const around = place.map((value, axis) => {
@@ -191,6 +213,12 @@ function slope(shape: Shape, [x, y, z]: Vector): Vector {
   return [(a - b - c + d) * by, (c - a - b + d) * by, (b - a - c + d) * by];
 }
 
+/** How different two tints are, apart from how bright they are. */
+function hues(a: Vector = [1, 1, 1], b: Vector = [1, 1, 1]): number {
+  const [bright, other] = [a, b].map((tint) => (tint[0] + tint[1] + tint[2]) / 3) as [number, number];
+  return Math.max(...a.map((value, i) => Math.abs(value / bright - b[i]! / other)));
+}
+
 /** How far the middle one of three directions is from halfway between the others. On an even bend that is 0. */
 function unevenness(from: Vector, middle: Vector, to: Vector): number {
   const sum = plus(from, to);
@@ -214,7 +242,7 @@ function fit(shape: Shape, place: Vector, out: Vector): { along: Vector; length:
     return shape.colour(plus(at, scale(out, -off)), there).join() === colour ? there : null;
   };
   /** Whether it can lie there and as far the other way. */
-  const lies = (step: Vector, most = uneven(shape)) => {
+  const lies = (step: Vector, most = uneven(shape, place)) => {
     const from = faces(plus(place, scale(step, -1)));
     const to = from && faces(plus(place, step));
     return !!to && unevenness(from, out, to) < most;
@@ -230,8 +258,9 @@ function fit(shape: Shape, place: Vector, out: Vector): { along: Vector; length:
   };
   // Along an edge it is long only when it points exactly that way.
   let [angle, length] = [0, 0];
+  const [longest, widest] = [LONGEST, WIDEST].map((most) => Math.min(most, shape.finest?.(place) ?? most)) as [number, number];
   const attempt = (next: number) => {
-    const size = reach(next, LONGEST);
+    const size = reach(next, longest);
     if (size > length * 1.01) [angle, length] = [next, size];
   };
   for (let i = 0; i < WAYS; i++) attempt((i / WAYS) * Math.PI);
@@ -241,11 +270,18 @@ function fit(shape: Shape, place: Vector, out: Vector): { along: Vector; length:
     attempt(from - step);
   }
   const [along, across] = [way(angle), way(angle + Math.PI / 2)];
-  let width = Math.min(length, reach(angle + Math.PI / 2, WIDEST));
+  let width = Math.min(length, reach(angle + Math.PI / 2, widest));
   // On plain parts it stays short, because every splat is a dot where a finger opens the object.
   if (width > WIDEST * 0.7) length = Math.min(length, WIDEST * 1.2);
-  // Its corners have to lie on the surface too.
-  const fits = () => [1, -1].every((side) => lies(plus(scale(along, CORNER * SEEN * length), scale(across, side * CORNER * SEEN * width)), width > SMALLEST ? uneven(shape) : NARROW));
+  // Its corners have to lie on the surface too, and all of its edge: something small may stand beside a long one.
+  const most = () => (width > SMALLEST ? uneven(shape, place) : NARROW);
+  const at = (share: number, side: number) => plus(scale(along, share * SEEN * length), scale(across, side * CORNER * SEEN * width));
+  const fits = () => {
+    if (![1, -1].every((side) => lies(at(CORNER, side), most()))) return false;
+    const steps = Math.ceil((SEEN * length) / BESIDE);
+    for (let i = 1; i < steps; i++) if (![1, -1].every((side) => lies(at(i / steps, side), most()))) return false;
+    return true;
+  };
   while (!fits()) {
     if (width > SMALLEST) width = Math.max(SMALLEST, width / 1.2);
     else if (length > SMALLEST) length = Math.max(SMALLEST, length / 1.2);
@@ -255,6 +291,8 @@ function fit(shape: Shape, place: Vector, out: Vector): { along: Vector; length:
 }
 /** How far its corners reach, as a share of its sides. */
 const CORNER = 0.68;
+/** How close together the edge of a long one is looked at. */
+const BESIDE = 0.02;
 
 /** How much light from all around gets there, from 0 to 1. */
 function openness(shape: Shape, place: Vector, out: Vector): number {
