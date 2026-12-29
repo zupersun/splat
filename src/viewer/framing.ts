@@ -24,9 +24,13 @@ const HIGHEST = 0.6;
 
 export const clampZoom = (zoom: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
 
+const slope = (radius: number) => radius / Math.sqrt(DISTANCE * DISTANCE - radius * radius);
+
+/** The same, when the object has only this share of the height for itself, and no shadow. */
+export const halfHeightIn = (share: number, aspect: number): number => Math.max(slope(HALF_WIDTH) / share, slope(HALF_WIDTH) / aspect);
+
 /** Half the height of the view, one unit from the eye. On a tall screen the width runs out first. */
 export function halfHeight(aspect: number): number {
-  const slope = (radius: number) => radius / Math.sqrt(DISTANCE * DISTANCE - radius * radius);
   return Math.max(slope(HALF_HEIGHT), slope(HALF_WIDTH) / aspect);
 }
 

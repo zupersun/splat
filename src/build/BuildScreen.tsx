@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Lack } from '../capture/guidance';
-import { hasRoom, MAX_FRAMES } from '../capture/limits';
+import { Lower, Pill, Waiting } from '../capture/Lower';
 import { upFrom } from '../capture/motion';
 import type { Outline, Tap } from '../cutout/cutOutObject';
 import type { LiveOutlines } from '../cutout/liveOutlines';
 import type { Outliner, Pick } from '../cutout/outliner';
 import { keepAwake } from '../keepAwake';
+import { HomeMark } from '../Mark';
 import { OTHER_TAB, takeTurn } from '../oneTab';
 import { phoneLog, testingOnPhone } from '../phoneLog';
 import { DownloadProblem, ScanProblem } from '../problems';
 import type { SolvedObject } from '../shape/fromScan';
 import type { BuildProgress, CapturedFrame, ScanStore } from '../store/scanStore';
-import { SaveAndShare } from '../share/SaveAndShare';
+import { isApple } from '../share/apple';
+import { Save } from '../share/Save';
 import { SplatViewer } from '../viewer/SplatViewer';
 import { buildScan, NOTHING_THERE, type BuiltSplat } from './buildScan';
 import { ChooseObject, type ShownPicture } from './ChooseObject';
@@ -20,7 +21,7 @@ import type { BuildStep } from './overallProgress';
 import { PicturesButton } from './PicturesButton';
 import { clearRestarts, freshPage, noteLeaving, restartCount, restartPage, restartPending } from './restart';
 import { BUILD_VERSION, isCurrent, outlinesOf } from './version';
-import type { RoughShape } from './Gathering';
+import { Gathering, type RoughShape } from './Gathering';
 import type { Working } from './WorkingPage';
 
 interface Chosen {
@@ -50,48 +51,35 @@ interface NewTap extends Pick {
   tap: Tap;
 }
 
-export interface FilmMore {
-  /** How many there are now. */
-  pictures: number;
-  /** What the object lacks, as far as that is known. */
-  lack?: Lack;
-  /** Settles when the build has stopped, after this screen is gone. */
-  stopped: Promise<void>;
-  /** How the build failed. */
-  failure?: State;
-}
-
 interface Props {
   store: ScanStore;
   scanId: number;
   outliner: Outliner;
   /** Outlines that were being made while filming. */
   live?: LiveOutlines;
-  /** Why nothing more could be filmed. */
-  problem?: string;
-  /** How the last build failed, when there are no other pictures since. The next one would fail in the same way. */
+  /** How the last build failed, when the next one should not start by itself. */
   failure?: State;
   /** Call from a tap. */
-  onFilmMore(more: FilmMore): void;
   onScanAgain(): void;
+  onHome(): void;
   /** How far the build is, for the screen in front of this one. Null when there is something else to see. */
   onWorking(working: Working | null): void;
-  /** To the first screen, which offers whatever else is on the phone. */
-  onLeave(): void;
 }
 
 const GONE = 'The pictures of this scan are gone. They were deleted in another tab.';
-const FULL = `No more can be filmed for this object. It has nearly as many pictures as a phone can work with, which is ${MAX_FRAMES}.`;
 const NO_TOOLS = 'Some of the tools for building did not download. Check your connection, then try again. Your pictures are safe.';
 
-export default function BuildScreen({ store, scanId, outliner, live, problem: notFilmed, failure, onFilmMore, onScanAgain, onWorking, onLeave }: Props) {
+export default function BuildScreen({ store, scanId, outliner, live, failure, onScanAgain, onHome, onWorking }: Props) {
   const [state, setState] = useState<State>({ name: 'opening' });
   /** What to build, if anything. A new plan ends the last run. */
   const [plan, setPlan] = useState<{ newTap?: NewTap; back?: boolean; failure?: State }>({ failure });
   const [choosing, setChoosing] = useState<Choosing | null>(null);
   const [pictures, setPictures] = useState<ShownPicture[]>([]);
-  /** How many pictures the scan has. Undefined while that is not known, or another tab may be changing it. */
-  const [count, setCount] = useState<number>();
+  /** The finished object is on the screen. */
+  const [isOpen, setIsOpen] = useState(false);
+  /** Somebody is touching it. */
+  const [isHeld, setIsHeld] = useState(false);
+  const [notSaved, setNotSaved] = useState(false);
   /** Settles when the last run has stopped. Until then it may still save. */
   const lastRun = useRef<Promise<void>>(Promise.resolve());
   const unsaved = useRef<Unsaved>({ splat: null });
@@ -124,7 +112,6 @@ export default function BuildScreen({ store, scanId, outliner, live, problem: no
       const leaveTurn = await takeTurn();
       if (!leaveTurn) return show({ name: 'failed', message: OTHER_TAB, canRetry: true, canGoBack: false });
       try {
-        setCount(await store.countFrames(scanId));
         if (plan.failure) {
           closeTools(outliner, live);
           return show(plan.failure);
@@ -156,13 +143,6 @@ export default function BuildScreen({ store, scanId, outliner, live, problem: no
     live?.stop(); // Or its pictures get in between those of the new scan.
     onScanAgain();
   };
-  /** Undefined when there is nothing to add to, or no room. */
-  const filmMore = count && hasRoom(count) ? (lack?: Lack) => {
-    moveOn();
-    live?.stop();
-    onFilmMore({ pictures: count, lack, stopped: lastRun.current, failure: state.name === 'failed' || state.name === 'choosing' ? state : undefined });
-  } : undefined;
-  const isFull = count !== undefined && count > 0 && !filmMore;
   useEffect(() => () => void turn.current++, []);
 
   const buildFrom = (tap: Tap, pick: Pick) => {
@@ -206,11 +186,26 @@ export default function BuildScreen({ store, scanId, outliner, live, problem: no
     if (mustChoose) void openChoice(problem);
   }, [mustChoose, problem]);
 
+  // There is an older object that did come out, so that one is shown. Once: if it cannot be, this says what is wrong.
+  const wentBack = useRef(false);
+  const goesBack = state.name === 'failed' && state.canGoBack && !wentBack.current;
+  useEffect(() => {
+    if (!goesBack) return;
+    wentBack.current = true;
+    toLast();
+  }, [goesBack]);
+
   // Before the browser draws, or whatever comes next would show for a moment.
+  const isDone = state.name === 'done';
   useLayoutEffect(() => {
+    if (!isDone) setIsOpen(false);
+  }, [isDone]);
+  useLayoutEffect(() => {
+    // The dots stay until the object is there to take their place.
+    if (isDone && !isOpen && !choosing) return;
     if (state.name === 'working' && !choosing) onWorking({ fraction: state.fraction, shape: state.shape });
     else if (state.name !== 'opening' || choosing) onWorking(null);
-  }, [state, choosing]);
+  }, [state, choosing, isOpen]);
 
   if (choosing) {
     return (
@@ -223,81 +218,65 @@ export default function BuildScreen({ store, scanId, outliner, live, problem: no
         onPicture={(picture) => setChoosing({ ...choosing, picture, problem: undefined })}
         onChoose={(place) => void choose(choosing, place)}
         onBack={state.name !== 'choosing' ? moveOn : state.canGoBack ? toLast : undefined}
-        onFilmMore={mustChoose && choosing.now?.tap.object && filmMore ? () => filmMore('object') : undefined}
         onScanAgain={scanAgain}
       />
     );
   }
 
-  if (state.name === 'working') return null;
-  if (state.name === 'opening' || state.name === 'choosing') {
-    return (
-      <p className="page" role="status">
-        Opening your scan…
-      </p>
-    );
-  }
+  if (state.name === 'working' || goesBack) return null;
+  if (state.name === 'opening' || state.name === 'choosing') return <Lower><Waiting /></Lower>;
 
+  const newScan = (isMain: boolean) => <Pill isMain={isMain} onClick={scanAgain}>New scan</Pill>;
+  const forTesting = testingOnPhone && <PicturesButton className="for-testing" store={store} scanId={scanId} />;
   if (state.name === 'failed') {
     return (
-      <section className="page">
-        <h1>That did not work</h1>
-        <p role="alert">{state.message}</p>
-        {notFilmed && <p role="alert">{notFilmed}</p>}
-        {isFull && <p>{FULL}</p>}
-        {state.canRetry && (
-          <button className="button primary" onClick={() => setPlan({})}>
-            Try again
-          </button>
-        )}
-        {filmMore && (
-          <button className={state.canRetry ? 'button' : 'button primary'} onClick={() => filmMore('object')}>
-            Film more
-          </button>
-        )}
-        {state.canGoBack && (
-          <button className="button" onClick={toLast}>
-            Back to the last object
-          </button>
-        )}
-        <button className={state.canRetry || filmMore ? 'button' : 'button primary'} onClick={scanAgain}>
-          Scan again
-        </button>
-        <button className="button" onClick={onLeave}>
-          Back to the start
-        </button>
-        {testingOnPhone && <PicturesButton className="button" store={store} scanId={scanId} />}
-      </section>
+      <>
+        <div className="gathering">
+          <Gathering progress={0} apart="lost" />
+        </div>
+        <Lower {...inShort(state)}>
+          {newScan(!state.canRetry)}
+          {state.canRetry && <Pill isMain onClick={() => setPlan({})}>Try again</Pill>}
+        </Lower>
+        <HomeMark onHome={onHome} />
+        {forTesting}
+      </>
     );
   }
 
-  const { bytes, view, stats } = state.splat;
-  const canAdd = state.kept && filmMore !== undefined;
+  const { bytes, view } = state.splat;
+  const words = notSaved ? { title: 'That didn’t work', more: 'Try saving it again' } : {};
   return (
     <>
-      <SplatViewer name="object.spz" bytes={bytes} view={view} />
-      <footer className="bar bottom">
-        {notFilmed && <p className="stats" role="alert">{notFilmed}</p>}
-        {state.canGoBack && <p className="stats">This came out worse than your last object. You can go back to that.</p>}
-        {stats.missing === 'side' && <p className="stats">A side is missing, because some of your pictures did not fit onto the rest.{canAdd && ' Film that side again, and slowly on the way to it.'}</p>}
-        {stats.missing === 'unfilmed' && <p className="stats">One side was never filmed, so it is closed with a plain colour.{canAdd && ' Film more to add it.'}</p>}
-        {stats.missing === 'back' && <p className="stats">This looks flat, so only the side you filmed most is shown.</p>}
-        {!state.kept && <p className="stats">This phone has no space to keep it or to add pictures to it, so it is gone when you scan again or close this page.</p>}
-        {state.kept && isFull && <p className="stats">{FULL}</p>}
-        {stats.gaps && <p className="stats">Very thin or see-through parts are missing.</p>}
-        <p className="stats">
-          {stats.used} of {stats.pictures} pictures used · {stats.missing === 'side' ? 'a side left out' : stats.positions === 1 ? 'not turned' : `lay ${stats.positions} ways`} ·{' '}
-          {stats.splats.toLocaleString()} splats · {Math.round(stats.seconds)} s{stats.light && ' · light'}
-        </p>
-        {canAdd && <button onClick={() => filmMore(stats.missing ?? undefined)}>Film more</button>}
-        {state.canGoBack && <button onClick={toLast}>Back to the last object</button>}
-        <SaveAndShare file={{ name: 'object.spz', bytes, view }} />
-        <button onClick={() => void openChoice()}>Wrong object?</button>
-        <button onClick={scanAgain}>Scan again</button>
-        {testingOnPhone && <PicturesButton store={store} scanId={scanId} />}
-      </footer>
+      <SplatViewer name="object.spz" bytes={bytes} view={view} onBlack onOpened={() => setIsOpen(true)} onHold={setIsHeld} />
+      <div className="around" data-held={isHeld || undefined}>
+        {isOpen ? (
+          <Lower {...words}>
+            {newScan(!isApple())}
+            <Save key={scanId} file={{ name: 'object.spz', bytes, view }} onProblem={setNotSaved} />
+          </Lower>
+        ) : (
+          <Lower><Waiting /></Lower>
+        )}
+        {isOpen && <HomeMark onHome={onHome} />}
+        {isOpen && forTesting}
+      </div>
     </>
   );
+}
+
+/** What went wrong, for the two short lines above the buttons. */
+function inShort({ message, canRetry }: { message: string; canRetry: boolean }): { title: string; more: string } {
+  switch (message) {
+    case OTHER_TAB:
+      return { title: 'Open in another tab', more: 'Go on there, or close that tab' };
+    case GONE:
+      return { title: 'This scan was deleted', more: 'It was deleted in another tab' };
+    case NO_TOOLS:
+      return { title: 'No connection', more: 'Check your signal and try again' };
+    default:
+      return { title: 'That didn’t work', more: canRetry ? 'Your scan is safe' : 'Move slowly, with some of the room in view' };
+  }
 }
 
 /** What a tap picks: a part more or less of the object, or another one. */

@@ -1,4 +1,5 @@
 import { DoubleTap } from './doubleTap';
+import { placeOn } from '../upright';
 import type { ObjectMotion } from './objectMotion';
 
 /** A tap may wander this far, in pixels, and last this long, in milliseconds. */
@@ -16,6 +17,7 @@ interface Point {
  * Turns fingers, mouse, wheel and keys on `element` into motion of the object.
  * `objectSize` gives the object's radius on screen in pixels, so its surface keeps up
  * with the finger at any zoom. `changed` runs after anything that needs a new picture.
+ * `held` hears of the first finger that touches it, and of the last one that lets go.
  * Returns a function that stops listening.
  */
 export function listenForGestures(
@@ -23,6 +25,7 @@ export function listenForGestures(
   motion: ObjectMotion,
   objectSize: () => number,
   changed: () => void,
+  held: (isHeld: boolean) => void = () => {},
 ): () => void {
   const pointers = new Map<number, Point>();
   const doubleTap = new DoubleTap();
@@ -34,16 +37,17 @@ export function listenForGestures(
   on('pointerdown', (event) => {
     if (event.button !== 0 || pointers.size === 2) return;
     element.setPointerCapture(event.pointerId);
-    tap = pointers.size === 0 ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    tap = pointers.size === 0 ? { ...placeOn(element, event), time: event.timeStamp } : null;
+    pointers.set(event.pointerId, placeOn(element, event));
     motion.grab();
+    held(true);
     changed();
   });
 
   on('pointermove', (event) => {
     const before = pointers.get(event.pointerId);
     if (!before) return;
-    const now = { x: event.clientX, y: event.clientY };
+    const now = placeOn(element, event);
     const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
     pointers.set(event.pointerId, now);
     if (tap && Math.hypot(now.x - tap.x, now.y - tap.y) > TAP_WANDER) tap = null;
@@ -59,6 +63,7 @@ export function listenForGestures(
   const lift = (event: PointerEvent) => {
     if (!pointers.delete(event.pointerId) || pointers.size > 0) return;
     motion.release();
+    held(false);
     const tapped = event.type === 'pointerup' && tap !== null && event.timeStamp - tap.time < TAP_TIME;
     if (tapped && doubleTap.tap(event.clientX, event.clientY, event.timeStamp)) motion.goBack();
     changed();

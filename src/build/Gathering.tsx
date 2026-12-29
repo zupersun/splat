@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { EYE } from '../loading/splats';
+import { roomOf } from '../room';
 
 /** Nine numbers for every point of the rough shape: where it is, which way is out, and its colour from 0 to 1. */
 export interface RoughShape {
@@ -77,13 +78,14 @@ type Numbers = Record<Exclude<(typeof UNIFORMS)[number], 'turn' | 'size' | 'unit
  */
 export function Gathering({ progress, shape, apart = 'gathered' }: { progress: number; shape?: RoughShape; apart?: keyof typeof APART }) {
   const frame = useRef<HTMLDivElement>(null);
+  const room = useRef<HTMLDivElement>(null);
   const latest = useRef({ progress, shape, apart });
   latest.current = { progress, shape, apart };
 
   useEffect(() => {
     // A new one every time: one that was let go of cannot be drawn on again.
     const canvas = frame.current!.appendChild(document.createElement('canvas'));
-    const cloud = startCloud(canvas);
+    const cloud = startCloud(canvas, room.current!);
     if (!cloud) return () => canvas.remove();
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
     const resized = new ResizeObserver(cloud.fit);
@@ -121,7 +123,11 @@ export function Gathering({ progress, shape, apart = 'gathered' }: { progress: n
     };
   }, []);
 
-  return <div ref={frame} aria-hidden="true" />;
+  return (
+    <div ref={frame} aria-hidden="true">
+      <div ref={room} className="room" />
+    </div>
+  );
 }
 
 const ease = (from: number, to: number, x: number): number => {
@@ -135,7 +141,7 @@ function leaning(yaw: number): [number, number, number, number] {
   return [a * d, b * c, a * c, b * d];
 }
 
-function startCloud(canvas: HTMLCanvasElement) {
+function startCloud(canvas: HTMLCanvasElement, room: HTMLElement) {
   const gl = canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'low-power' });
   if (!gl) return null;
   const program = gl.createProgram();
@@ -180,9 +186,9 @@ function startCloud(canvas: HTMLCanvasElement) {
       canvas.height = Math.round(height * sharpness);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(at.size, width, height);
-      gl.uniform1f(at.unit, Math.min(width * 0.215, height * 0.115));
-      // Above the middle, because the words are below.
-      gl.uniform1f(at.lift, height * 0.09);
+      const free = roomOf(room, height);
+      gl.uniform1f(at.unit, Math.min(width * 0.215, height * free.height * 0.18));
+      gl.uniform1f(at.lift, height * (0.5 - free.middle));
       gl.uniform1f(at.pixels, sharpness);
     },
     place: (shape: RoughShape) => place(fitted(shape, DOTS)),

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Backlight } from './Backlight';
-import { askForMotion } from './capture/motion';
+import { Mark } from './Mark';
 import { Construction } from './loading/Construction';
 import { ON_HOME_PAGE } from './loading/objects/load';
 import { builtByScroll } from './loading/timeline';
 import { useObjects } from './loading/useObjects';
+import { askForScan } from './permissions';
 import { tools } from './scanTools';
 import './home.css';
 
@@ -13,15 +14,6 @@ const PAGES = [
   ['/view', 'Open a 3D file'],
   ['/licenses.md', 'Software this uses'],
 ] as const;
-
-/** Stands in until Jasper has a logo. The bar and the button at the end both show it. */
-const Mark = () => (
-  <svg className="home-mark" viewBox="-12 -12 24 24" aria-hidden="true">
-    {[0, 60, 120].map((turn) => (
-      <ellipse key={turn} rx="11" ry="4.3" transform={`rotate(${turn - 90})`} />
-    ))}
-  </svg>
-);
 
 /** The first screen leaves room at the bottom, where the next part shows. Scrolling there builds an object. */
 export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(asked?: Promise<void>): void }) {
@@ -44,11 +36,11 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(asked?:
   useEffect(() => {
     if (isShown && canScan) tools.fetch();
   }, [isShown, canScan]);
-  /** The iPhone's first question comes straight from this tap. Without the tools the link does what links do, and the new page tries again. */
+  /** The iPhone's first question comes straight from this tap. If the tools did not arrive, the scan page says so. */
   const scan = (event: MouseEvent) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || tools.isMissing) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    onScan(canScan ? askForMotion() : undefined);
+    onScan(canScan ? askForScan() : undefined);
   };
   return (
     <div className="home" data-open={open || undefined}>

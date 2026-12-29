@@ -9,6 +9,7 @@ import { GLOSS_AT } from '../shape/spz';
 const LIGHT = /* glsl */ `
 uniform mat3 viewToStudio;
 uniform float gloss;
+uniform float edge;
 uniform bool daylight;
 
 // The studio as a smooth surface sees it: a large soft lamp above on the left, a narrow one on the right, a dim floor.
@@ -29,11 +30,17 @@ vec3 litColour(vec3 colour, vec3 facing, vec3 centre) {
   float mirrored = 0.04 + 0.16 * pow(slant, 5.0);
   // Dull things show the lamps weak and wide.
   float shine = mix(0.12, 1.0, gloss) * mirrored * lampsAt(reflect(-eye, outward), mix(0.4, 0.1, gloss));
+  // Something black would vanish on a black page, so there its edge catches light, as in a product photo. Light parts show by themselves.
+  float dark = 1.0 - smoothstep(0.06, 0.30, dot(colour, vec3(0.30, 0.59, 0.11)));
+  float above = smoothstep(-0.6, 0.8, outward.y + 0.35 * abs(outward.x));
+  shine += edge * dark * pow(slant, 2.2) * (0.35 + 0.65 * above);
   vec3 lit = colour * day;
   // As light adds up: nothing gets brighter than white.
   return 1.0 - (1.0 - min(lit, 1.0)) * (1.0 - min(shine, 1.0));
 }
 `;
+/** How bright the edge of something black gets, where 1 is white. */
+const EDGE_LIGHT = 0.9;
 const PLACE = 'vRgba = rgba;';
 
 /** How shiny a file says that its object is, from 0 to 1. Null when it was not made here: its splats may lie in any way. */
@@ -66,9 +73,11 @@ export function lit(vertexShader: string): string | null {
 }
 
 export class Light {
-  private readonly uniforms = { viewToStudio: { value: new THREE.Matrix3() }, gloss: { value: 0 }, daylight: { value: false } };
+  private readonly uniforms = { viewToStudio: { value: new THREE.Matrix3() }, gloss: { value: 0 }, edge: { value: 0 }, daylight: { value: false } };
 
-  constructor(material: THREE.ShaderMaterial) {
+  /** `onBlack` when nothing is behind the object. */
+  constructor(material: THREE.ShaderMaterial, onBlack = false) {
+    if (onBlack) this.uniforms.edge.value = EDGE_LIGHT;
     const shader = lit(material.vertexShader);
     if (!shader) return;
     Object.assign(material.uniforms, this.uniforms);

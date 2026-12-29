@@ -22,8 +22,8 @@ video.camera { transition: filter 0.25s, scale 0.25s; }
 
 /* What was tapped is a photo, not the camera, and looks like one: a card that ends above the words. Its size is in ScanPage.tsx too.
    With something low in the picture it is smaller, so that more of its height fits. */
-.stage[data-still] { --size: 0.96; --top: max(8px, env(safe-area-inset-top)); --room: calc(100dvh - var(--top) - 164px - max(env(safe-area-inset-bottom), 12px)); }
-.stage[data-still='small'] { --size: 0.74; }
+.stage[data-still] .upright { --size: 0.96; --top: max(8px, var(--edge-top)); --room: calc(var(--tall) - var(--top) - 164 * var(--u) - max(var(--edge-bottom), 12px)); }
+.stage[data-still='small'] .upright { --size: 0.74; }
 .stage[data-still] video.camera { opacity: 0; }
 .stage[data-still] .over {
   transform: translateY(var(--top)) scale(var(--size));
@@ -41,30 +41,30 @@ video.camera { transition: filter 0.25s, scale 0.25s; }
   inset: auto 0 0;
   display: grid;
   justify-items: center;
-  gap: 14px;
-  padding: 150px 16px calc(max(env(safe-area-inset-bottom), 12px) + 20px);
+  gap: calc(14 * var(--u));
+  padding: calc(150 * var(--u)) calc(16 * var(--u)) calc(max(var(--edge-bottom), 12px) + calc(20 * var(--u)));
   background: linear-gradient(transparent, rgb(0 0 0 / 0.42) 40%, rgb(0 0 0 / 0.86) 80%);
   color: #fff;
   letter-spacing: -0.012em;
   text-align: center;
   pointer-events: none;
 }
-.lower-words { height: 46px; }
+.lower-words { height: calc(46 * var(--u)); }
 .lower p { margin: 0; text-wrap: balance; }
-.lower-title { color: #fff; font-size: 19px; line-height: 25px; font-weight: 600; text-shadow: 0 0 10px rgb(0 0 0 / 0.55); }
-.lower-more { margin-top: 1px !important; color: rgb(255 255 255 / 0.82); font-size: 15px; line-height: 20px; }
-.lower-controls { display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; }
+.lower-title { color: #fff; font-size: calc(19 * var(--u)); line-height: calc(25 * var(--u)); font-weight: 600; text-shadow: 0 0 10px rgb(0 0 0 / 0.55); }
+.lower-more { margin-top: calc(1 * var(--u)) !important; color: rgb(255 255 255 / 0.82); font-size: calc(15 * var(--u)); line-height: calc(20 * var(--u)); }
+.lower-controls { display: flex; align-items: center; justify-content: center; gap: calc(10 * var(--u)); height: calc(56 * var(--u)); }
 .lower button { pointer-events: auto; }
 
 .pill {
-  height: 56px;
-  padding: 0 24px;
+  height: calc(56 * var(--u));
+  padding: 0 calc(24 * var(--u));
   border: 0;
-  border-radius: 28px;
+  border-radius: calc(28 * var(--u));
   background: rgb(40 40 40 / 0.85);
   color: #fff;
   font: inherit;
-  font-size: 17px;
+  font-size: calc(17 * var(--u));
   font-weight: 600;
   letter-spacing: inherit;
   white-space: nowrap;
@@ -73,30 +73,30 @@ video.camera { transition: filter 0.25s, scale 0.25s; }
 }
 .pill.main { background: #fff; color: #0a0a0a; }
 .pill:active { scale: 0.96; }
-.pill.done { width: 144px; font-size: 19px; box-shadow: 0 0 34px rgb(255 255 255 / 0.42); animation: lights-up 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pill.done { width: calc(144 * var(--u)); font-size: calc(19 * var(--u)); box-shadow: 0 0 34px rgb(255 255 255 / 0.42); animation: lights-up 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes lights-up { from { opacity: 0; scale: 1 0.3; box-shadow: 0 0 0 rgb(255 255 255 / 0); } }
 
-.line { width: 144px; height: 8px; border-radius: 4px; background: rgb(255 255 255 / 0.24); transition: opacity 0.25s; }
+.line { width: calc(144 * var(--u)); height: calc(8 * var(--u)); border-radius: calc(4 * var(--u)); background: rgb(255 255 255 / 0.24); transition: opacity 0.25s; }
 .line[data-dim] { opacity: 0.5; }
 .line div { height: 100%; border-radius: 4px; background: #fff; box-shadow: 0 0 14px rgb(255 255 255 / 0.6); transition: width 0.6s ease-out; }
 
-.waiting { display: flex; gap: 9px; }
-.waiting span { width: 11px; height: 11px; border-radius: 50%; background: #fff; animation: hop 1.1s ease-in-out infinite both; }
+.waiting { display: flex; gap: calc(9 * var(--u)); }
+.waiting span { width: calc(11 * var(--u)); height: calc(11 * var(--u)); border-radius: 50%; background: #fff; animation: hop 1.1s ease-in-out infinite both; }
 .waiting span:nth-child(2) { animation-delay: 0.16s; }
 .waiting span:nth-child(3) { animation-delay: 0.32s; }
 @keyframes hop {
   0%, 60%, 100% { opacity: 0.35; transform: none; }
-  30% { opacity: 1; transform: translateY(-9px); }
+  30% { opacity: 1; transform: translateY(calc(-9 * var(--u))); }
 }
 
 .close {
   position: fixed;
-  top: calc(max(8px, env(safe-area-inset-top)) + 8px);
-  left: max(16px, env(safe-area-inset-left));
+  top: calc(max(8px, var(--edge-top)) + 8 * var(--u));
+  left: max(16 * var(--u), var(--edge-left));
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: max(44px, 44 * var(--u));
+  height: max(44px, 44 * var(--u));
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -104,14 +104,29 @@ video.camera { transition: filter 0.25s, scale 0.25s; }
   color: #fff;
   cursor: pointer;
 }
-.close svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.close svg { width: calc(16 * var(--u)); height: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .gathering:not([data-over]) ~ .lower { background: none; }
-.sign { position: fixed; top: 38%; left: 50%; width: 72px; height: 72px; translate: -50% -50%; fill: none; stroke: #ededed; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.sign { position: fixed; inset: calc(var(--edge-top) + 60 * var(--u)) 0 calc(max(var(--edge-bottom), 12px) + 150 * var(--u)); margin: auto; width: calc(72 * var(--u)); height: calc(72 * var(--u)); fill: none; stroke: #ededed; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* On a computer, which only sends people to their phone. */
-.on-phone { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 36px; letter-spacing: -0.012em; }
+.on-phone { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: calc(36 * var(--u)); letter-spacing: -0.012em; }
 .on-phone p { margin: 0; }
-.code { width: 232px; height: 232px; border-radius: 24px; background: #fff; }
+.code { width: calc(232 * var(--u)); height: calc(232 * var(--u)); border-radius: calc(24 * var(--u)); background: #fff; }
+
+/* Around the finished object. While somebody touches it, there is nothing else on the screen. */
+.around .lower { background: none; }
+.around :is(.lower, .to-home, .for-testing) { transition: opacity 0.3s; }
+.around[data-held] :is(.lower, .to-home, .for-testing) { opacity: 0; }
+.around[data-held] :is(button, a) { pointer-events: none; }
+/* Where the home page has it (.home-start). */
+.to-home { position: fixed; top: calc(var(--edge-top) + 32 * var(--u) - max(22px, 22 * var(--u))); left: max(14 * var(--u), var(--edge-left)); display: grid; place-content: center; width: max(44px, 44 * var(--u)); height: max(44px, 44 * var(--u)); color: #ededed; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+.pill[data-waiting] { display: grid; place-items: center; cursor: default; }
+.pill[data-waiting] > * { grid-area: 1 / 1; }
+.pill[data-waiting] > :first-child { visibility: hidden; }
+.pill .waiting { gap: calc(6 * var(--u)); }
+.pill .waiting span { width: calc(8 * var(--u)); height: calc(8 * var(--u)); background: #0a0a0a; }
+/* Only in the build that Jasper tries on the phone. */
+.for-testing { position: fixed; top: calc(max(8px, var(--edge-top)) + 8px); left: 50%; translate: -50%; padding: 12px; border: 0; background: none; color: #777; font: inherit; font-size: 13px; }
 
 /* The build, over whatever comes next, which it uncovers at the end. */
 .building { position: fixed; inset: 0; z-index: 1; background: #000; }
@@ -125,12 +140,6 @@ video.camera { transition: filter 0.25s, scale 0.25s; }
 .building .lower { background: none; }
 .building .line div { transition: width 4s ease-out; }
 
-@media (orientation: landscape) and (max-height: 500px) {
-  .lower { gap: 6px; padding-top: 60px; padding-bottom: max(env(safe-area-inset-bottom), 12px); }
-  /* There is no room for words under the still. */
-  .stage[data-still] { --size: 0.94; --room: 100dvh; }
-  .stage[data-still] .lower { background: linear-gradient(transparent, rgb(0 0 0 / 0.42) 40%, rgb(0 0 0 / 0.86) 80%); }
-}
 @media (prefers-reduced-motion: reduce) {
   .pill.done { animation: none; }
   .waiting span { animation: glow 1.6s ease-in-out infinite both; }

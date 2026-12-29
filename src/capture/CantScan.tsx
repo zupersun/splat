@@ -1,15 +1,20 @@
+import { useSyncExternalStore } from 'react';
 import { encode } from 'uqr';
 import { inChrome, type Obstacle } from '../obstacle';
+import { turnedBack, watchTurns } from '../upright';
 import { Close, Lower, Sign } from './Lower';
 import { WayOut } from './WayOut';
 import './scan.css';
 
 /** Instead of the scan, on a device that cannot do it. Nothing was asked before this, and nothing was fetched. */
 export function CantScan({ why, onBack }: { why: Obstacle; onBack(): void }) {
+  const back = useSyncExternalStore(watchTurns, turnedBack);
   return (
     <main className="stage">
-      {why === 'computer' ? <OnPhone /> : <Words why={why} />}
-      <Close label="Back" onClick={onBack} />
+      <div className="upright" data-back={back || undefined}>
+        {why === 'computer' ? <OnPhone /> : <Words why={why} />}
+        <Close label="Back" onClick={onBack} />
+      </div>
     </main>
   );
 }

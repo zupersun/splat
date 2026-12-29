@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { AIM_BELOW, clampZoom, DISTANCE, fitOf, FLOOR, halfHeight, startingPose, ZOOM_MAX, ZOOM_MIN } from './framing';
+import { AIM_BELOW, clampZoom, DISTANCE, fitOf, FLOOR, halfHeight, halfHeightIn, startingPose, ZOOM_MAX, ZOOM_MIN } from './framing';
 
 describe('framing', () => {
   it.each([
@@ -59,4 +59,13 @@ it('shows more in a picture when a part sticks out, and not for a few strays', (
   const straw = (length: number) => Array.from({ length: 100 }, (_, i) => [1, 2 + (i / 100) * length, 0]);
   expect(fit(straw(1))).toBe(2);
   expect(fit(straw(900))).toBe(3);
+});
+
+it('keeps the object inside the room that the logo and the words leave, on any screen', () => {
+  for (const [aspect, share] of [[390 / 664, 0.68], [320 / 454, 0.56], [1440 / 900, 0.7]]) {
+    const across = 1 / Math.sqrt(DISTANCE * DISTANCE - 1);
+    const half = halfHeightIn(share, aspect);
+    expect(across / half).toBeLessThan(share);
+    expect(across / half).toBeLessThan(aspect);
+  }
 });

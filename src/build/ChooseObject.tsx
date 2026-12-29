@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import type { Outline } from '../cutout/cutOutObject';
 import { turnPoint, type Turned } from '../quarters';
 import type { CapturedFrame } from '../store/scanStore';
+import { turnedBack } from '../upright';
 import { CutPicture } from './CutPicture';
 
 export type ShownPicture = Pick<CapturedFrame, 'image' | 'turn' | 'turned'>;
@@ -19,8 +20,6 @@ interface Props {
   onChoose(place: { x: number; y: number }): void;
   /** Leaves everything as it was. Missing when there is nothing to go back to. */
   onBack?(): void;
-  /** Missing when that would not help. */
-  onFilmMore?(): void;
   onScanAgain(): void;
 }
 
@@ -37,9 +36,10 @@ export function placeOf({ detail, clientX, clientY, currentTarget }: MouseEvent,
 }
 
 /** For when the tap during the scan picked the wrong thing, or there was none. */
-export function ChooseObject({ pictures, picture, outline, problem, looking, onPicture, onChoose, onBack, onFilmMore, onScanAgain }: Props) {
+export function ChooseObject({ pictures, picture, outline, problem, looking, onPicture, onChoose, onBack, onScanAgain }: Props) {
   const choose = (event: MouseEvent) => {
-    const place = placeOf(event, pictures[picture]?.turned);
+    // Turned back twice: to where it is on the upright page, and from there to the picture as it is kept.
+    const place = placeOf(event, (((pictures[picture]?.turned ?? 0) + turnedBack()) % 360) as Turned);
     if (place) onChoose(place);
   };
   const step = Math.max(1, Math.round(pictures.length / 8));
@@ -58,11 +58,6 @@ export function ChooseObject({ pictures, picture, outline, problem, looking, onP
       {onBack && (
         <button className="button" onClick={onBack}>
           Back
-        </button>
-      )}
-      {onFilmMore && (
-        <button className="button" onClick={onFilmMore}>
-          Film more
         </button>
       )}
       <button className="button" onClick={onScanAgain}>

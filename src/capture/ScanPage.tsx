@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import type { FilmMore } from '../build/BuildScreen';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import type { State } from '../build/BuildScreen';
 import { handedOver } from '../build/handover';
 import { clearRestarts, lastBuilding, leftOnPurpose, noteBuilding, restartPending, takeRestart } from '../build/restart';
 import { Gathering } from '../build/Gathering';
@@ -8,14 +8,16 @@ import { checkSupport } from '../build/support';
 import type { Tap } from '../cutout/cutOutObject';
 import type { LiveOutlines } from '../cutout/liveOutlines';
 import { Outliner, type Outline, type Pick } from '../cutout/outliner';
-import { OTHER_TAB, takeTurn } from '../oneTab';
+import { takeTurn } from '../oneTab';
 import { wayOut } from '../outside';
+import { askForScan, noteCamera } from '../permissions';
 import { phoneLog } from '../phoneLog';
 import { DownloadProblem } from '../problems';
-import { tidyScans } from '../store/lastScans';
+import { isFinished, tidyScans, type KeptScan } from '../store/lastScans';
 import { ScanStore } from '../store/scanStore';
 import { loadBuildScreen, tools } from '../scanTools';
 import type { Arrival } from '../tools';
+import { boxOn, placeOn, turnedBack, watchTurns, within as turnedWithin } from '../upright';
 import { diedWhileFilming } from './filmingDied';
 import type { Doubt } from './doubt';
 import { cameraProblem, guide, GUIDE_TEXT, isBlurred, isTrouble, shareFilmed, type Guidance, type Hint, type PickHint, type Problem } from './guidance';
@@ -24,9 +26,7 @@ import { Highlight } from './highlight';
 import type { Say } from './coverage';
 import { Close, Line, Lower, Pill, Sign, Waiting } from './Lower';
 import { WayOut } from './WayOut';
-import { MIN_FRAMES } from './limits';
-import { askForMotion } from './motion';
-import { offersFor, type Offer } from './offers';
+import { hasRoom, MIN_FRAMES } from './limits';
 import type { Sight } from './sight';
 import { useSteady } from './steady';
 import './scan.css';
@@ -36,10 +36,12 @@ import { ScanSession, type EndReason } from './scanSession';
 const BuildScreen = lazy(loadBuildScreen);
 
 type Phase =
-  /** `busy` when another tab is at work. */
-  | { name: 'intro'; problem?: string; offers?: Offer[]; busy?: boolean }
-  /** Loaded again in the middle of a build, or on the way from or to the home page. Nothing shows. */
+  /** On the way to something else, such as the build of a page before this one. Nothing shows. */
   | { name: 'resuming' }
+  /** Something is wrong, and there is nothing to film or to show. Without `notice` it is the connection. */
+  | { name: 'stopped'; notice?: Notice }
+  /** The page died, or was loaded again, in the middle of this scan. */
+  | { name: 'left'; id: number; pictures: number; isLeaving?: boolean }
   /** With `waitsFor`, parts of the page were still on their way, and the dots show until there is a camera. */
   | { name: 'starting'; waitsFor?: 'parts' | 'camera' }
   | { name: 'no-camera'; problem: Problem }
@@ -52,24 +54,36 @@ type Phase =
   | { name: 'saving'; isDropped: boolean }
   | { name: 'build'; store: ScanStore; scanId: number } & BuildExtras;
 
-/** `problem` says why nothing more could be filmed. `failure` is how the build failed before that. */
-type BuildExtras = { problem?: string; failure?: FilmMore['failure']; live?: LiveOutlines };
+interface Notice {
+  title: string;
+  more: string;
+}
+
+/** `failure` is how the build failed before that. */
+type BuildExtras = { failure?: State; live?: LiveOutlines };
 
 /** A scan that is on the phone already, to go on filming. */
 interface Earlier {
   id: number;
   pictures: number;
-  /** With this, the person comes from its build, and goes back there when nothing comes of filming. */
-  build?: FilmMore;
 }
 
-const TOO_FEW: Partial<Record<EndReason, string>> = {
-  done: 'That scan was too short. Keep going around the object until Done lights up.',
-  interrupted: 'The camera stopped, because this page was out of view. Start again.',
-  changed: 'The camera changed the size of its pictures. Start again.',
-  storage: 'The pictures could not be kept. Leave private browsing, then try again.',
-  gone: 'This scan was deleted in another tab, so it cannot go on. Scan in one tab at a time.',
+const TOO_FEW: Partial<Record<EndReason, Notice>> = {
+  done: { title: 'That scan was too short', more: 'Go all the way around your object' },
+  interrupted: { title: 'The camera stopped', more: 'Keep this page open while you scan' },
+  changed: { title: 'The camera changed', more: 'Start a new scan' },
+  storage: { title: 'Scanning doesn’t work here', more: 'Leave private browsing, then try again' },
+  gone: { title: 'This scan was deleted', more: 'It was deleted in another tab' },
 };
+const OTHER_TAB: Notice = { title: 'Open in another tab', more: 'Go on there, or close that tab' };
+const NO_STORAGE: Notice = { title: 'Scanning doesn’t work here', more: 'Leave private browsing, then try again' };
+/** iPhones that cannot scan at all never get here, see obstacle.ts. */
+const NO_GRAPHICS: Notice = { title: 'Scanning isn’t possible right now', more: 'Restart your phone, then try again' };
+/** A build that died this often is not tried again without being asked. */
+const MOST_ATTEMPTS = 3;
+const DIED: State = { name: 'failed', message: 'This phone ran out of memory while building. Your pictures are safe, and the next try uses less.', canRetry: true, canGoBack: false };
+/** iPhones only let a page ask for the motion sensor straight from a tap. */
+const needsTap = () => typeof (globalThis.DeviceOrientationEvent as { requestPermission?: unknown } | undefined)?.requestPermission === 'function';
 
 /** A tap waits this long for an answer. */
 const ANSWER_WAIT_MS = 15_000;
@@ -82,7 +96,6 @@ const SLOW_MS = 3000;
 const MOST_READY = 0.92;
 /** How large the still is, as in scan.css, and how far above the words it ends. */
 const [STILL_SIZE, STILL_MARGIN] = [0.96, 24];
-const ON_ITS_SIDE = '(orientation: landscape) and (max-height: 500px)';
 /** Pixels across the picture that is shown blurred during a pause. */
 const LAST_SEEN = 48;
 /** A search in the live picture is mostly over before this. Then nothing is said about it. */
@@ -95,11 +108,8 @@ const FADE_MS = 600;
 /** Done may come where "Scan this" was, and a double tap there must not end the scan. */
 const DOUBLE_TAP_MS = 600;
 
-const NO_STORAGE =
-  'This browser would not let the page keep pictures. Close other tabs that have this page open, or leave private browsing, then try again.';
-
 interface Props {
-  /** For somebody who tapped "Scan now" on the home page. That tap has asked for the motion sensor, and this settles with the answer. */
+  /** For somebody who tapped "Scan now" on the home page. That tap has asked what the phone wants to be asked, and this settles with the answer. */
   asked?: Promise<void>;
   /** Back to the home page, when the person came from there. */
   onHome?(): void;
@@ -123,6 +133,10 @@ export function ScanPage({ asked, onHome }: Props) {
   const earlier = useRef<Earlier>(undefined);
   /** Set while this tab films, so that no other tab does. */
   const leaveTurn = useRef<(() => void) | null>(null);
+  /** The finished object that a new scan was started from. Whoever films nothing after all gets it back. */
+  const lastObject = useRef<number>(undefined);
+  /** The phone is on its side, and Safari turned the page, so all but the camera's picture is turned back. */
+  const back = useSyncExternalStore(watchTurns, turnedBack);
   const over = useRef<HTMLDivElement>(null);
   const words = useRef<HTMLDivElement>(null);
   /** The still is a smaller card than usual. */
@@ -148,7 +162,7 @@ export function ScanPage({ asked, onHome }: Props) {
   const [filmed, setFilmed] = useState({ share: 0, canFinish: false });
   /** Whether the connection is back is being found out. */
   const [isTrying, setIsTrying] = useState(false);
-  const [phase, setPhase] = useState<Phase>(() => ({ name: restartPending() || asked ? 'resuming' : 'intro' }));
+  const [phase, setPhase] = useState<Phase>({ name: 'resuming' });
 
   const openStore = () =>
     (store.current ??= ScanStore.open().catch((error) => {
@@ -162,52 +176,33 @@ export function ScanPage({ asked, onHome }: Props) {
   };
 
   /** The scans on this phone. Null while another tab may be changing them. */
-  const findScans = async () => {
+  const findScans = async (): Promise<KeptScan[] | null> => {
     const leave = await takeTurn();
     if (!leave) return null;
     try {
       const db = await openStore();
       const kept = await tidyScans(db, MIN_FRAMES);
       // Whoever closed or reloaded the page did not run out of memory.
-      const left = leftOnPurpose();
-      let died = false;
-      for (const { id, progress } of kept) {
-        if (progress.attempts > 0 && left) await db.saveProgress(id, { attempts: --progress.attempts });
-        died ||= progress.attempts > 0;
-      }
-      return { kept, died };
+      if (leftOnPurpose()) for (const { id, progress } of kept) if (progress.attempts > 0) await db.saveProgress(id, { attempts: --progress.attempts });
+      return kept;
     } finally {
       leave();
     }
   };
 
-  const introFor = (found: Awaited<ReturnType<typeof findScans>>): { problem?: string; offers?: Offer[]; busy?: boolean } => {
-    if (!found) return { problem: OTHER_TAB, busy: true };
-    const offers = offersFor(found.kept);
-    if (found.died) return { offers, problem: 'Your last object was not finished. The pictures are safe, and the next try uses less memory.' };
-    return { offers, problem: offers.some(({ does }) => does === 'film') ? 'Your last scan was not finished. The pictures are safe.' : undefined };
-  };
+  const goHome = () => (onHome ? onHome() : location.replace('/'));
 
-  /** Back to the first screen, which offers what is on the phone. */
-  const toIntro = async (problem?: string) => {
+  /** Nothing is filmed any more. Says what is wrong, or goes back to where the person came from. */
+  const end = async (notice?: Notice) => {
     outliner.close();
     setWorking(null);
-    // Whoever came from the home page only gets to see this one when it has something to say.
-    const goesHome = onHome !== undefined && !problem && !tools.isMissing;
-    setPhase(goesHome ? { name: 'resuming' } : { name: 'intro', problem });
-    const found = await findScans().then(introFor, () => ({}) as ReturnType<typeof introFor>);
-    if (goesHome && !found.problem && !found.offers?.length) return onHome();
-    setPhase((now) => (now.name === 'intro' || now.name === 'resuming' ? { name: 'intro', ...found, problem: problem ?? found.problem } : now));
+    if (notice || tools.isMissing) return setPhase({ name: 'stopped', notice: tools.isMissing ? undefined : notice });
+    setPhase({ name: 'resuming' });
+    const { current: id } = lastObject;
+    const isThere = id !== undefined && (await openStore().then((db) => db.progress(id)).then(({ result }) => result !== undefined, () => false));
+    if (isThere) void build(id);
+    else goHome();
   };
-
-  // The other tab may be done by the time the person is back here.
-  const busy = phase.name === 'intro' && phase.busy;
-  useEffect(() => {
-    if (!busy) return;
-    const look = () => { if (!document.hidden) void toIntro(); };
-    document.addEventListener('visibilitychange', look);
-    return () => document.removeEventListener('visibilitychange', look);
-  }, [busy]);
 
   useEffect(() => {
     tools.fetch();
@@ -224,34 +219,23 @@ export function ScanPage({ asked, onHome }: Props) {
 
   useEffect(() => {
     let current = true;
-    const update = (change: ReturnType<typeof introFor>) =>
-      current && setPhase((now) => (now.name === 'intro' ? { ...now, ...change, problem: change.problem ?? now.problem } : now));
-
-    const stopResuming = () =>
-      setPhase((now) => {
-        if (now.name !== 'resuming') return now;
-        setWorking(null);
-        return { name: 'intro' };
-      });
-
-    void checkSupport().then((problem) => problem && update({ problem }));
     (async () => {
-      const found = await findScans();
+      const kept = await findScans().catch(() => []); // Without storage a scan says so.
       if (!current) return;
-      const scan = found?.kept.find(({ id }) => id === lastBuilding()) ?? found?.kept[0];
-      if (scan && takeRestart()) {
-        setPhase({ name: 'build', store: await openStore(), scanId: scan.id });
-        return;
-      }
-      if (found) clearRestarts();
-      const intro = introFor(found);
-      // Straight to the camera, unless there is something on the phone to go on with.
-      if (asked && !intro.problem && !intro.offers?.length) return void start(undefined, asked);
-      stopResuming();
-      update(intro);
-    })()
-      .catch(() => {}) // Without storage there is simply no earlier scan to offer.
-      .finally(() => current && stopResuming());
+      const building = kept?.find(({ id }) => id === lastBuilding()) ?? kept?.[0];
+      if (building && takeRestart()) return void build(building.id);
+      if (kept) clearRestarts();
+      if (asked) return void start(undefined, asked);
+      if (!kept) return void end(OTHER_TAB);
+      // The page was loaded again, or opened at this address. So it shows what was there before.
+      const last = kept.find((scan) => scan.pictures >= MIN_FRAMES || isFinished(scan)) ?? kept[0];
+      if (!last) return needsTap() ? goHome() : void start();
+      const { id, pictures, progress } = last;
+      const wasFilming = progress.version === undefined && progress.tap && hasRoom(pictures);
+      if (wasFilming) return setPhase({ name: 'left', id, pictures });
+      if (pictures < MIN_FRAMES && !isFinished(last)) return goHome();
+      void build(id, { failure: progress.attempts >= MOST_ATTEMPTS ? DIED : undefined });
+    })();
     return () => {
       current = false;
       session.current?.finish();
@@ -264,16 +248,13 @@ export function ScanPage({ asked, onHome }: Props) {
   };
 
   const remove = async (scanId: number) => {
+    setPhase({ name: 'resuming' });
     const leave = await takeTurn();
-    if (!leave) return void toIntro(OTHER_TAB);
-    const problem = await openStore()
-      .then((db) => db.remove([scanId]))
-      .then(() => undefined, () => 'It could not be deleted. Close other tabs that have this page open, then try again.');
+    if (!leave) return void end(OTHER_TAB);
+    await openStore().then((db) => db.remove([scanId])).catch(() => {}); // Then it is there again next time.
     leave();
-    void toIntro(problem);
+    void end();
   };
-
-  const take = ({ id, does, pictures }: Offer) => void (does === 'open' ? build(id) : does === 'film' ? start({ id, pictures }) : remove(id));
 
   /** What becomes of a scan that has ended. */
   const settle = async (reason: EndReason, id: number | undefined, frames: number, live?: LiveOutlines) => {
@@ -283,15 +264,15 @@ export function ScanPage({ asked, onHome }: Props) {
       live?.stop();
       endTurn();
       // What was there before this visit is never deleted by leaving.
-      if (current) return void (current.build ? build(current.id, { failure: current.build.failure }) : toIntro());
+      if (current) return void end();
       if (id !== undefined) await db.remove([id]).catch(() => {}); // Then it is offered again.
-      return void toIntro();
+      return void end();
     }
     // An earlier scan may have ended again before its pictures were counted. It must not be deleted for that.
     const pictures = id === undefined ? 0 : await db.countFrames(id).catch(() => Math.max(frames, current?.pictures ?? 0));
     if (id !== undefined && reason !== 'gone' && pictures >= MIN_FRAMES) {
-      if (!current?.build || pictures > current.pictures) void build(id, { live });
-      else void build(id, { problem: reason === 'done' ? undefined : TOO_FEW[reason], failure: current.build.failure, live });
+      lastObject.current = undefined;
+      void build(id, { live });
       // There is one to build now, so older ones that never were can go.
       await tidyScans(db, MIN_FRAMES).catch(() => {});
       return endTurn();
@@ -299,50 +280,43 @@ export function ScanPage({ asked, onHome }: Props) {
     live?.stop();
     if (id !== undefined) await db.remove([id]).catch(() => {}); // Then it is offered again.
     endTurn();
-    void toIntro(id === undefined && reason === 'done' ? undefined : TOO_FEW[reason]);
+    void end(id === undefined && reason === 'done' ? undefined : TOO_FEW[reason]);
   };
 
   /** Nothing can be filmed, so back to where the person came from. */
-  const giveUp = (problem: string) => {
+  const giveUp = (problem: Notice) => {
     endTurn();
-    setWorking(null);
-    const { current } = earlier;
-    void (current?.build ? build(current.id, { problem, failure: current.build.failure }) : toIntro(problem));
+    void end(problem);
   };
 
   /** Starts a new scan, or goes on filming an earlier one. Call it from a tap, or with what an earlier tap has asked. */
-  const start = async (more?: Earlier, motion = askForMotion()) => {
+  const start = async (more?: Earlier, allowed = askForScan()) => {
     const mine = ++starts.current;
     earlier.current = more;
     sight.current = 'looking';
     setWorking(null);
-    // Whoever comes back to an object may stop whenever they like.
-    setFilmed({ share: 0, canFinish: more?.build !== undefined && more.pictures >= MIN_FRAMES });
+    setFilmed({ share: 0, canFinish: false });
     setPhase({ name: 'starting' });
     clearRestarts();
-    await motion;
+    await allowed;
     // Before the camera, so nobody scans for a minute only to find out it was for nothing.
     const unsupported = await checkSupport();
-    if (unsupported) return giveUp(unsupported);
-    // It may still save something, and uses the outline model and the graphics chip.
-    await more?.build?.stopped;
-    leaveTurn.current ??= await takeTurn();
-    if (!leaveTurn.current) {
-      if (more?.build) return void build(more.id); // That says so.
-      setPhase({ name: 'intro', problem: OTHER_TAB, busy: true });
-      return;
+    if (unsupported) {
+      phoneLog('cannot scan:', unsupported);
+      return giveUp(NO_GRAPHICS);
     }
+    leaveTurn.current ??= await takeTurn();
+    if (!leaveTurn.current) return void end(OTHER_TAB);
     let db: ScanStore;
     try {
       db = await openStore();
     } catch {
       return giveUp(NO_STORAGE);
     }
-    // Whoever comes from an object has had everything.
-    if (!more?.build && !(await partsAreHere(() => starts.current === mine && setPhase({ name: 'starting', waitsFor: 'parts' })))) {
+    if (!(await partsAreHere(() => starts.current === mine && setPhase({ name: 'starting', waitsFor: 'parts' })))) {
       if (starts.current !== mine) return;
       endTurn();
-      return void toIntro(); // It says what is wrong.
+      return void end(); // It says what is wrong.
     }
     if (starts.current !== mine) return;
     setPhase((now) => (now.name === 'starting' && now.waitsFor ? { name: 'starting', waitsFor: 'camera' } : { name: 'starting' }));
@@ -361,7 +335,7 @@ export function ScanPage({ asked, onHome }: Props) {
       const camera = more && (await db.scans()).find(({ id }) => id === more.id)?.camera;
       if (more && !camera) {
         endTurn();
-        return void toIntro(TOO_FEW.gone);
+        return void end(TOO_FEW.gone);
       }
       session.current = await ScanSession.start(video.current!, db, {
         onProgress: (frames, progress) => {
@@ -378,8 +352,9 @@ export function ScanPage({ asked, onHome }: Props) {
         },
         onDrift: (moved) => highlight?.move(moved),
         onTurned: (turned) => {
-          highlight?.turn(turned);
-          dots.current?.turn(turned);
+          const shown = turnedWithin(turned, turnedBack());
+          highlight?.turn(shown);
+          dots.current?.turn(shown);
         },
         onPause: () => {
           highlight?.clear();
@@ -392,13 +367,13 @@ export function ScanPage({ asked, onHome }: Props) {
           void settle(reason, id, frames, live);
         },
       }, camera);
+      noteCamera();
       if (!more) return setPhase({ name: 'aiming' });
       showFilming();
       void session.current.goOn(more.id, withModel.current ? outliner : undefined);
     } catch (error) {
       const problem = cameraProblem(error);
       phoneLog('the camera did not start:', String(error));
-      if (more?.build) return giveUp(`${problem.title}. ${problem.more}.`); // There is an object to go back to.
       endTurn();
       setPhase({ name: 'no-camera', problem });
     }
@@ -408,8 +383,7 @@ export function ScanPage({ asked, onHome }: Props) {
   const stopWaiting = () => {
     starts.current++;
     endTurn();
-    const { current } = earlier;
-    void (current?.build ? build(current.id, { failure: current.build.failure }) : toIntro());
+    void end();
   };
 
   const resume = async () => {
@@ -441,21 +415,24 @@ export function ScanPage({ asked, onHome }: Props) {
   /** The person is asked first, but only when something would be lost. */
   const leave = () => {
     if (earlier.current) return drop();
-    setPhase((now) => (now.name === 'scanning' || now.name === 'paused' ? { ...now, isLeaving: true } : now));
+    askToLeave(true);
   };
+  const askToLeave = (isLeaving: boolean) => setPhase((now) => (now.name === 'scanning' || now.name === 'paused' || now.name === 'left' ? { ...now, isLeaving } : now));
 
   /** Where the still was tapped, in shares of its width and height. From the keyboard there is no place, so the middle has to do. */
   /** `live` when the camera's own picture was tapped, which always fills the screen. */
   const placeOf = (event: MouseEvent, live = false) => {
     if (event.detail === 0) return { x: 0.5, y: 0.5 };
-    const box = (live ? video : over).current!.getBoundingClientRect();
-    return tapPlace(event.clientX, event.clientY, box, live ? { ...highlight!.shown, fills: true } : highlight!.shown);
+    const { x, y } = placeOn(over.current!, event);
+    const box = live ? boxOn(video.current!, over.current!) : boxOn(over.current!);
+    return tapPlace(x, y, box, live ? { ...highlight!.shown, fills: true } : highlight!.shown);
   };
-  /** Down to where the still shows. On a phone on its side the words are over it, for want of room. */
-  const stillEnd = () => (matchMedia(ON_ITS_SIDE).matches ? Infinity : words.current!.getBoundingClientRect().top - STILL_MARGIN);
-  const isOnStill = ({ clientX, clientY, detail }: MouseEvent) => {
-    const { left, right, top, bottom } = over.current!.getBoundingClientRect();
-    return detail === 0 || (clientX >= left && clientX <= right && clientY >= top && clientY <= Math.min(bottom, stillEnd()));
+  /** Down to where the still shows. */
+  const stillEnd = () => boxOn(words.current!).top - STILL_MARGIN;
+  const isOnStill = (event: MouseEvent) => {
+    const { x, y } = placeOn(over.current!, event);
+    const { left, top, width, height } = boxOn(over.current!);
+    return event.detail === 0 || (x >= left && x <= left + width && y >= top && y <= Math.min(top + height, stillEnd()));
   };
   /** Shows what was picked. The still ends above the words, so with something low in the picture it gets smaller, until all of that shows. */
   const lightUp = ({ outline }: Pick) => {
@@ -478,7 +455,7 @@ export function ScanPage({ asked, onHome }: Props) {
   const pick = async (event: MouseEvent) => {
     const image = session.current?.still();
     if (!image) return;
-    highlight?.freeze(image.canvas, image.turned);
+    highlight?.freeze(image.canvas, turnedWithin(image.turned, turnedBack()));
     setIsSmall(false);
     const place = placeOf(event, true);
     sight.current = 'looking';
@@ -551,27 +528,26 @@ export function ScanPage({ asked, onHome }: Props) {
   }, [isFilming]);
 
   /** One at a time, and each for long enough to be read. */
-  const guidance = useSteady(phase.name === 'scanning' ? guide({ ...phase, canFinish: filmed.canFinish, lack: earlier.current?.build?.lack }) : undefined) as Guidance | undefined;
+  const guidance = useSteady(phase.name === 'scanning' ? guide({ ...phase, canFinish: filmed.canFinish}) : undefined) as Guidance | undefined;
   const isLooking = useLate(phase.name === 'scanning' && phase.sight === 'looking', GLANCE_MS);
   // The camera is no use without the outline model, which may stop arriving. The first screen says what is wrong.
   const isStuck = phase.name === 'aiming' && arrival === 'missing';
   useEffect(() => {
     if (isStuck) session.current?.finish();
   }, [isStuck]);
-  const isLeaving = (phase.name === 'scanning' || phase.name === 'paused') && !!phase.isLeaving;
+  const isLeaving = (phase.name === 'scanning' || phase.name === 'paused' || phase.name === 'left') && !!phase.isLeaving;
   const isScanBlurred = phase.name === 'scanning' && (isLeaving || (guidance !== undefined && isBlurred(guidance)));
 
   /** The words and what is under them, for everything that has the camera's picture behind it. */
   const lower = (): { title?: string; more?: string; controls?: ReactNode } => {
     if (isLeaving) {
-      const stay = () => setPhase((now) => (now.name === 'scanning' || now.name === 'paused' ? { ...now, isLeaving: false } : now));
       return {
         title: 'Stop scanning?',
         more: 'This scan will be deleted',
         controls: (
           <>
-            <Pill onClick={drop}>Delete scan</Pill>
-            <Pill isMain onClick={stay}>Keep scanning</Pill>
+            <Pill onClick={phase.name === 'left' ? () => void remove(phase.id) : drop}>Delete scan</Pill>
+            <Pill isMain onClick={() => askToLeave(false)}>Keep scanning</Pill>
           </>
         ),
       };
@@ -582,7 +558,7 @@ export function ScanPage({ asked, onHome }: Props) {
       case 'no-camera':
         return {
           ...phase.problem,
-          controls: phase.problem.isInApp ? <WayOut to={wayOut(location.href)} label="Open browser" /> : <Pill isMain onClick={() => void askAgain(() => start(earlier.current))}>Try again</Pill>,
+          controls: phase.problem.isInApp ? <WayOut to={wayOut(location.href)} label="Open browser" /> : <Pill isMain onClick={() => void start(earlier.current, askForScan({ isRetry: true }))}>Try again</Pill>,
         };
       case 'aiming':
         return phase.isNothingThere ? { title: 'No object found', more: 'Try tapping it again' } : { title: 'Tap an object to scan' };
@@ -620,16 +596,22 @@ export function ScanPage({ asked, onHome }: Props) {
             <Line share={filmed.share} label="Scan" isDim={guidance !== undefined && isTrouble(guidance)} />
           ),
         };
+      case 'stopped':
+        return phase.notice ? { ...phase.notice, controls: <Pill isMain onClick={() => void start()}>Try again</Pill> } : { title: 'No connection', more: 'Check your signal and try again', controls: <LoadAgain onTrying={setIsTrying} /> };
+      case 'left':
+        return { title: 'Scan paused', controls: <Pill isMain onClick={() => void start({ id: phase.id, pictures: phase.pictures })}>Continue</Pill> };
       case 'paused':
-        return { title: 'Scan paused', ...phase.problem, controls: phase.problem ? <Pill isMain onClick={() => void askAgain(resume)}>Try again</Pill> : <Pill isMain onClick={() => void resume()}>Continue</Pill> };
+        return { title: 'Scan paused', ...phase.problem, controls: phase.problem ? <Pill isMain onClick={() => void askForScan({ isRetry: true }).then(resume)}>Try again</Pill> : <Pill isMain onClick={() => void resume()}>Continue</Pill> };
       default:
         return {};
     }
   };
   const { title, more, controls } = lower();
-  const hasNoConnection = phase.name === 'intro' && arrival === 'missing';
-  const hasLower = !['intro', 'resuming', 'saving', 'build'].includes(phase.name);
-  const onClose = { 'no-camera': () => void toIntro(), aiming: () => session.current?.finish(), picking: () => session.current?.finish(), scanning: leave, paused: leave } as Partial<Record<Phase['name'], () => void>>;
+  /** From a screen that says what is wrong. */
+  const goBack = () => (tools.isMissing ? goHome() : void end());
+  const hasNoConnection = phase.name === 'stopped' && !phase.notice;
+  const hasLower = !['resuming', 'saving', 'build'].includes(phase.name);
+  const onClose = { stopped: goBack, left: () => askToLeave(true), 'no-camera': goBack, aiming: () => session.current?.finish(), picking: () => session.current?.finish(), scanning: leave, paused: leave } as Partial<Record<Phase['name'], () => void>>;
   const waitsFor = phase.name === 'starting' ? phase.waitsFor : undefined;
   const close = isLeaving ? undefined : waitsFor === 'parts' ? stopWaiting : onClose[phase.name];
 
@@ -638,79 +620,40 @@ export function ScanPage({ asked, onHome }: Props) {
     <main className="stage" data-blurred={isScanBlurred || undefined} data-still={phase.name === 'picking' ? (isSmall ? 'small' : 'large') : undefined}>
       {/* Faded rather than removed while idle: iOS may refuse to play a video that is not laid out. */}
       <video ref={video} className={live ? 'camera' : 'camera idle'} muted playsInline />
-      <div ref={over} className="over">
-        <canvas ref={still} className="camera" />
-        <canvas ref={light} className="camera" />
-        <canvas ref={lit} className="camera" aria-hidden="true" />
-      </div>
       <canvas ref={lastSeen} className="camera last-seen" hidden={phase.name !== 'paused'} aria-hidden="true" />
-      {(phase.name === 'paused' || isLeaving) && <div className="veil" />}
+      <div className="upright" data-back={back || undefined}>
+        <div ref={over} className="over">
+          <canvas ref={still} className="camera" />
+          <canvas ref={light} className="camera" />
+          <canvas ref={lit} className="camera" aria-hidden="true" />
+        </div>
+        {(phase.name === 'paused' || isLeaving) && <div className="veil" />}
 
-      <Cloud is={waitsFor || (hasNoConnection && isTrying) ? 'gathered' : hasNoConnection ? 'lost' : undefined} />
-      {hasNoConnection && (
-        <>
-          <Lower title="No connection" more="Check your signal and try again">
-            <LoadAgain onTrying={setIsTrying} />
+        <Cloud is={waitsFor || (hasNoConnection && isTrying) ? 'gathered' : hasNoConnection ? 'lost' : undefined} />
+        {phase.name === 'aiming' && <button className="aim" aria-label="Scan what is in the middle of the picture" onClick={(event) => void pick(event)} />}
+        {phase.name === 'picking' && (
+          <button className="aim" aria-label="Correct what is lit up" disabled={!phase.now || phase.hint === 'looking'} onClick={(event) => void correct(event, phase.tap, phase.now!)} />
+        )}
+        {phase.name === 'no-camera' && <Sign of={phase.problem.isInApp ? 'app' : 'camera'} />}
+        {hasLower && (
+          <Lower words={words} title={title} more={more}>
+            {controls}
           </Lower>
-          {onHome && <Close label="Back" onClick={onHome} />}
-        </>
-      )}
-      {phase.name === 'intro' && !hasNoConnection && (
-        <section className="page">
-          <h1>Scan something</h1>
-          {phase.problem && <p role="alert">{phase.problem}</p>}
-          <ul>
-            <li>Point the camera at the object and tap it.</li>
-            <li>Move around it slowly, all the way if you can. Keep all of it in view.</li>
-            <li>To get the other sides, turn it or lay it on its side, take your hand away, and film around it again.</li>
-            <li>Tap Done when it lights up.</li>
-          </ul>
-          <button className="button primary" onClick={() => void start()}>
-            Start scanning
-          </button>
-          {phase.offers?.map((offer) =>
-            offer.does === 'delete' ? (
-              <DeleteButton key={offer.label} label={offer.label} onDelete={() => take(offer)} />
-            ) : (
-              <button key={offer.label} className="button" disabled={arrival !== 'here'} onClick={() => take(offer)}>
-                {offer.label}
-              </button>
-            ),
-          )}
-        </section>
-      )}
+        )}
+        {close && <Close label={phase.name === 'scanning' || phase.name === 'paused' || phase.name === 'left' ? 'Stop the scan' : 'Back'} onClick={close} />}
 
-      {phase.name === 'aiming' && <button className="aim" aria-label="Scan what is in the middle of the picture" onClick={(event) => void pick(event)} />}
-      {phase.name === 'picking' && (
-        <button className="aim" aria-label="Correct what is lit up" disabled={!phase.now || phase.hint === 'looking'} onClick={(event) => void correct(event, phase.tap, phase.now!)} />
-      )}
-      {phase.name === 'no-camera' && <Sign of={phase.problem.isInApp ? 'app' : 'camera'} />}
-      {hasLower && (
-        <Lower words={words} title={title} more={more}>
-          {controls}
-        </Lower>
-      )}
-      {close && <Close label={phase.name === 'scanning' || phase.name === 'paused' ? 'Stop the scan' : 'Back'} onClick={close} />}
-
-      {phase.name === 'build' && (
-        <Suspense>
-          <BuildScreen store={phase.store} scanId={phase.scanId} outliner={outliner} live={phase.live} problem={phase.problem} failure={phase.failure} onFilmMore={(more) => void start({ id: phase.scanId, pictures: more.pictures, build: more })} onScanAgain={() => void start()} onWorking={setWorking} onLeave={() => void toIntro()} />
-        </Suspense>
-      )}
-      <Fading working={working} />
+        {phase.name === 'build' && (
+          <Suspense>
+            <BuildScreen store={phase.store} scanId={phase.scanId} outliner={outliner} live={phase.live} failure={phase.failure} onScanAgain={() => {
+              lastObject.current = phase.scanId;
+              void start();
+            }} onHome={goHome} onWorking={setWorking} />
+          </Suspense>
+        )}
+        <Fading working={working} />
+      </div>
     </main>
   );
-}
-
-/**
- * Asks for the camera, and then goes on. After a refusal Safari only asks again when that comes
- * straight from a tap (WebKit, UserMediaPermissionRequestManagerProxy::getRequestAction), and
- * `next` has other things to do before it gets to the camera. Once allowed, it is not asked there.
- */
-async function askAgain(next: () => Promise<void>): Promise<void> {
-  const stream = await navigator.mediaDevices?.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' } } }).catch(() => undefined);
-  stream?.getTracks().forEach((track) => track.stop());
-  await next(); // It says what is wrong, if something still is.
 }
 
 /** Waits until everything that a scan needs is here. False when it will not come. `onWait` when that takes a moment. */
@@ -812,19 +755,4 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
     const timer = setTimeout(() => reject(new Error(`Took longer than ${ms / 1000} seconds`)), ms);
     work.then(resolve, reject).finally(() => clearTimeout(timer));
   });
-}
-
-/** It cannot be undone, so it takes two taps. */
-function DeleteButton({ label, onDelete, className = 'button quiet' }: { label: string; onDelete(): void; className?: string }) {
-  const [sure, setSure] = useState(false);
-  useEffect(() => {
-    if (!sure) return;
-    const timer = setTimeout(() => setSure(false), 4000);
-    return () => clearTimeout(timer);
-  }, [sure]);
-  return (
-    <button className={className} onClick={sure ? onDelete : () => setSure(true)}>
-      {sure ? 'Tap again to delete it for good' : label}
-    </button>
-  );
 }

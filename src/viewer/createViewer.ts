@@ -1,11 +1,13 @@
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import * as THREE from 'three';
 import { objectBounds } from './bounds';
-import { AIM_BELOW, DISTANCE, fitOf, FITS, halfHeight, startingPose } from './framing';
+import { AIM_BELOW, DISTANCE, fitOf, FITS, halfHeight, halfHeightIn, startingPose } from './framing';
+import { roomOf } from '../room';
 import { listenForGestures } from './gestures';
 import { glossIn, Light } from './light';
 import { ObjectMotion } from './objectMotion';
 import { pageAngle } from '../capture/videoTurn';
+import { turnedBack, within } from '../upright';
 import { Parallax } from './parallax';
 import { shadowOf, spreadOf } from './shadow';
 import { Studio } from './studio';
@@ -28,6 +30,13 @@ export interface SplatFile {
   view?: { start?: ArrayLike<number> };
 }
 
+interface Options {
+  /** Just the object on black, inside this element, without the studio around it. */
+  room?: HTMLElement;
+  /** Whenever fingers touch it, and when the last one is gone. */
+  onHold?(isHeld: boolean): void;
+}
+
 export interface Viewer {
   /** Settles once the object is on screen, or rejects if the file cannot be read. */
   ready: Promise<void>;
@@ -48,12 +57,12 @@ export interface Posed {
 }
 
 /**
- * Shows a splat floating in an empty studio inside `container`, turning slowly until someone
+ * Shows a splat floating in an empty studio, or on black, inside `container`, turning slowly until someone
  * touches it. `onRestored` runs when the browser took the graphics away and gave them back,
  * which phones do to pages in the background. Spark does not refill its memory by itself, so
  * the caller has to make a new viewer.
  */
-export function createViewer(container: HTMLElement, file: SplatFile, onRestored: () => void): Viewer {
+export function createViewer(container: HTMLElement, file: SplatFile, onRestored: () => void, { room, onHold }: Options = {}): Viewer {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   container.append(renderer.domElement);
@@ -67,10 +76,11 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 100);
   const studio = new Studio();
   const spark = new SparkRenderer({ renderer, onDirty: () => requestFrame() });
-  const light = new Light(spark.material);
+  const light = new Light(spark.material, room !== undefined);
   // Spark takes ownership of the bytes, so it gets its own copy.
   const mesh = new SplatMesh({ fileBytes: file.bytes.slice(0), fileName: file.name });
-  scene.add(studio, spark, mesh);
+  scene.add(spark, mesh);
+  if (!room) scene.add(studio);
 
   let spread = new THREE.Matrix3();
   let opened = false;
@@ -94,7 +104,7 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
   const drawFrom = (orientation: THREE.Quaternion, zoom: number, pitch: number, yaw: number, hover: number) => {
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch - pose.elevation, yaw, 0, 'YXZ'));
     const eye = new THREE.Vector3(0, 0, DISTANCE * zoom).applyQuaternion(turn);
-    eye.y -= AIM_BELOW * zoom;
+    if (!room) eye.y -= AIM_BELOW * zoom;
     studio.show(turn, eye, slope, shadowOf(spread, orientation), hover);
     light.lookFrom(turn);
 
@@ -121,9 +131,12 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
   };
 
   const setAspect = (aspect: number, wider = 1) => {
+    const { middle, height } = room ? roomOf(room, container.clientHeight) : { middle: 0.5, height: 1 };
+    const half = room ? halfHeightIn(height, aspect) : halfHeight(aspect);
     camera.aspect = aspect;
-    slope.set(halfHeight(aspect) * aspect, halfHeight(aspect)).multiplyScalar(wider);
+    slope.set(half * aspect, half).multiplyScalar(wider);
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(slope.y));
+    if (room) camera.setViewOffset(aspect, 1, 0, 0.5 - middle, aspect, 1);
     camera.updateProjectionMatrix();
   };
 
@@ -141,7 +154,7 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
   resize();
 
   const objectSize = () => container.clientHeight / 2 / (slope.y * DISTANCE * motion.zoom);
-  const stopGestures = listenForGestures(container, motion, objectSize, requestFrame);
+  const stopGestures = listenForGestures(container, motion, objectSize, requestFrame, onHold);
 
   const stopEvents = new AbortController();
   const { signal } = stopEvents;
@@ -163,7 +176,7 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
       ({ alpha, beta, gamma }) => {
         if (alpha === null || beta === null || gamma === null) return;
         const [a, b, c] = [alpha, beta, gamma].map(THREE.MathUtils.degToRad);
-        parallax.read(new THREE.Quaternion().setFromEuler(new THREE.Euler(b, c, a, 'ZXY')), pageAngle());
+        parallax.read(new THREE.Quaternion().setFromEuler(new THREE.Euler(b, c, a, 'ZXY')), container.closest('.upright') ? within(pageAngle(), turnedBack()) : pageAngle());
       },
       { signal },
     );

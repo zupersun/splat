@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { SaveAndShare } from '../share/SaveAndShare';
+import { Save } from '../share/Save';
 import { SplatViewer } from './SplatViewer';
 import { openFile } from './checkFile';
 import type { SplatFile } from './createViewer';
@@ -71,7 +71,7 @@ export default function ViewPage() {
             {error && <p role="alert">{error}</p>}
             <button onClick={() => picker.current?.click()}>Open a file</button>
             <button onClick={() => setBare(true)}>Fullscreen</button>
-            {file && <SaveAndShare key={shown} file={file} />}
+            {file && <Save key={shown} file={file} />}
             {/* No `accept`: iPhones grey out file types they do not recognise, including .spz. */}
             <input
               ref={picker}
