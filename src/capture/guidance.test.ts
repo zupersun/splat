@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Progress } from './coverage';
-import { cameraErrorMessage, chooseHint, DOUBT_TEXT, guide, HINT_TEXT, saysItEnds, whatNow, type HintInput, type Lack } from './guidance';
+import type { Say } from './coverage';
+import { cameraProblem, chooseHint, guide, GUIDE_TEXT, isBlurred, shareFilmed, type Guidance, type HintInput, type Moment } from './guidance';
 
 const good: HintInput = { brightness: 0.5, texturedFraction: 1, speed: 0.15 };
 
@@ -8,91 +8,97 @@ describe('chooseHint', () => {
   it('encourages a scan that is going well', () => {
     expect(chooseHint(good)).toBe('good');
   });
-  it('asks to slow down before pictures smear', () => {
-    expect(chooseHint({ ...good, speed: 0.9 })).toBe('slower');
+  it('stops whoever is too fast, but not everybody who is quick', () => {
+    expect(chooseHint({ ...good, speed: 1.3 })).toBe('slower');
+    expect(chooseHint({ ...good, speed: 0.9 })).toBe('good');
   });
   it('reports a dark room ahead of anything else, since it causes the other problems', () => {
-    expect(chooseHint({ brightness: 0.05, texturedFraction: 0, speed: 0.9 })).toBe('dark');
+    expect(chooseHint({ brightness: 0.05, texturedFraction: 0, speed: 1.3 })).toBe('dark');
   });
   it('reports a blank view, which gives the cameras nothing to go by', () => {
     expect(chooseHint({ ...good, texturedFraction: 0.1, speed: 0 })).toBe('plain');
   });
 });
 
-describe('whatNow', () => {
-  it('names what is missing', () => {
-    expect(whatNow({ say: 'missing', missing: ['back'], isGuess: false }, 30)).toBe('Still missing: the back');
-    expect(whatNow({ say: 'missing', missing: ['left', 'back', 'right'], isGuess: false }, 30)).toBe('Still missing: its left side, the back and its right side');
-  });
-  it('asks somebody who came back for what the finished object lacked, and else for sides that were not filmed', () => {
-    const more = (lack?: Lack, missing: 'back'[] = []) => whatNow({ say: 'more', missing, isGuess: false }, 30, lack);
-    expect(more('unfilmed', ['back'])).toMatch(/never filmed/);
-    expect(more('side')).toMatch(/did not fit/);
-    expect(more(undefined, ['back'])).toBe('Still missing: the back');
-    // Finish is not there yet.
-    expect(whatNow({ say: 'more', missing: [], isGuess: false }, 10)).not.toMatch(/Finish/);
-    for (const lack of [undefined, 'side', 'unfilmed', 'back', 'object'] as const) expect(more(lack)).toMatch(/tap Finish/);
-  });
-  it('names no side when nobody knows which one is missing', () => {
-    expect(whatNow({ say: 'missing', missing: [], isGuess: true }, 30)).not.toMatch(/missing|back|left|right|gaps/);
-  });
-  it('always leaves a way out when nothing new comes in, as soon as there is one', () => {
-    expect(whatNow({ say: 'nothing-new', missing: ['back'], isGuess: false }, 30)).toMatch(/Finish/);
-    expect(whatNow({ say: 'nothing-new', missing: ['back'], isGuess: false }, 10)).not.toMatch(/Finish/);
-  });
-  it('does not promise an end that cannot come yet', () => {
-    for (const say of ['enough', 'last-side', 'again', 'reached'] as const) {
-      expect(whatNow({ say, missing: [], isGuess: false }, 19)).toMatch(/few more pictures/);
-      const text = whatNow({ say, missing: [], isGuess: false }, 20);
-      expect(text).toMatch(/(hold still|wait) to finish/i);
-      expect(saysItEnds(text)).toBe(true);
-    }
-  });
-});
+const SAYS: Say[] = ['more', 'start', 'flat', 'missing', 'turning', 'hold', 'settle', 'nothing-new', 'covered', 'gone', 'reached', 'last-side', 'enough', 'again'];
 
 describe('guide', () => {
-  const at = (say: Progress['say']): Progress => ({ say, missing: [], isGuess: false, filled: [] });
+  const now = (change: Partial<Moment> = {}): Guidance => guide({ hint: 'good', doubt: null, say: 'missing', canFinish: false, ...change });
 
-  it('says what to put right first, but lets nothing small hide that the scan ends', () => {
-    expect(guide('plain', 'cut', at('missing'), 30)).toBe(HINT_TEXT.plain);
-    expect(guide('good', 'cut', at('missing'), 30)).toBe(DOUBT_TEXT.cut);
-    expect(saysItEnds(guide('plain', 'cut', at('enough'), 30))).toBe(true);
-    expect(guide('dark', null, at('enough'), 30)).toBe(HINT_TEXT.dark);
-    // Whoever films the underside has to know.
-    expect(guide('good', 'cut', at('again'), 30)).toBe(DOUBT_TEXT.cut);
+  it('says one thing for as long as all is well and there is not enough', () => {
+    for (const say of SAYS.filter((say) => say !== 'gone')) expect(now({ say }), say).toBe('move');
   });
-
-  it('says nothing that takes longer than four seconds to read, and nothing about hands that it cannot know', () => {
-    const says = ['start', 'flat', 'missing', 'turning', 'hold', 'settle', 'nothing-new', 'covered', 'gone', 'reached', 'last-side', 'enough', 'again'] as const;
-    const texts = [...says.flatMap((say) => [10, 30].map((pictures) => whatNow({ say, missing: ['left', 'back', 'right'], isGuess: false }, pictures))), ...Object.values(DOUBT_TEXT), ...Object.values(HINT_TEXT)];
-    for (const text of texts) {
-      expect(text.length, text).toBeLessThan(75);
-      expect(text).not.toMatch(/hand|arm/i);
-    }
+  it('says what to put right first', () => {
+    expect(now({ hint: 'dark', doubt: 'lost' })).toBe('dark');
+    expect(now({ hint: 'slower', doubt: 'cut' })).toBe('slow');
+    expect(now({ doubt: 'lost' })).toBe('lost');
+    expect(now({ say: 'gone' })).toBe('lost');
+    expect(now({ sight: 'gone' })).toBe('lost');
+    expect(now({ sight: 'gone', say: 'again', canFinish: true })).toBe('lost');
+    expect(now({ hint: 'plain' })).toBe('near');
+    expect(now({ doubt: 'cut' })).toBe('near');
+  });
+  it('does not call the hand that turns the object a problem', () => {
+    for (const doubt of ['grew', 'shrank'] as const) expect(now({ say: 'turning', doubt })).toBe('move');
+  });
+  it('asks for the underside only after a whole way round, and then for nothing more', () => {
+    expect(now({ say: 'enough', canFinish: true })).toBe('flip');
+    // Nobody can flip a poster, or something that they only got around halfway.
+    for (const say of ['reached', 'again', 'last-side', 'nothing-new'] as const) expect(now({ say, canFinish: true })).toBe('done');
+  });
+  it('goes on guiding whoever turned the object after there was enough', () => {
+    expect(now({ say: 'settle', canFinish: true })).toBe('move');
+  });
+  it('lets nothing small hide that there is enough', () => {
+    expect(now({ say: 'enough', canFinish: true, hint: 'plain', doubt: 'cut' })).toBe('flip');
+    expect(now({ say: 'enough', canFinish: true, hint: 'dark' })).toBe('dark');
+  });
+  it('asks somebody who came back for the side that was never filmed', () => {
+    expect(now({ say: 'more', canFinish: true, lack: 'unfilmed' })).toBe('flip');
+    expect(now({ say: 'more', canFinish: true, lack: 'side' })).toBe('move');
+  });
+  it('blurs the picture only for what nothing can be captured with', () => {
+    expect((Object.keys(GUIDE_TEXT) as Guidance[]).filter(isBlurred)).toEqual(['slow', 'lost']);
   });
 });
 
-describe('cameraErrorMessage', () => {
-  const named = (name: string) => new DOMException('x', name);
+describe('shareFilmed', () => {
+  const filled = (sides: number) => ({ filled: Array.from({ length: 16 }, (_, i) => i < sides) });
 
-  it('tells someone who refused the camera how to allow it', () => {
-    expect(cameraErrorMessage(named('NotAllowedError'))).toMatch(/allow/i);
+  it('grows with the sides, and never looks finished before Done is there', () => {
+    expect(shareFilmed(filled(8), 40)).toBeCloseTo(0.48);
+    expect(shareFilmed(filled(16), 40)).toBeLessThan(1);
+  });
+  it('is no further than the pictures are', () => {
+    expect(shareFilmed(filled(16), 5)).toBeLessThan(0.3);
+  });
+});
+
+describe('cameraProblem', () => {
+  const named = (name: string) => new DOMException('x', name);
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
+  const INSTAGRAM = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 400.0.0.0';
+
+  it('tells someone who refused the camera where to allow it', () => {
+    expect(cameraProblem(named('NotAllowedError'), SAFARI)).toEqual({ title: 'Camera is off', more: 'Allow it in your browser settings' });
+  });
+  it('sends people out of an app that keeps the camera to itself', () => {
+    for (const name of ['NotAllowedError', 'NotSupportedError']) expect(cameraProblem(named(name), INSTAGRAM)).toMatchObject({ title: 'Open in your browser', isInApp: true });
+    // There the app is not to blame.
+    expect(cameraProblem(named('NotReadableError'), INSTAGRAM).isInApp).toBeUndefined();
   });
   it('separates a missing camera from one another app is using', () => {
-    expect(cameraErrorMessage(named('NotFoundError'))).toMatch(/no camera/i);
-    expect(cameraErrorMessage(named('NotReadableError'))).toMatch(/another app/i);
+    expect(cameraProblem(named('NotFoundError'), SAFARI).title).toMatch(/no camera/i);
+    expect(cameraProblem(named('NotReadableError'), SAFARI).more).toMatch(/other apps/i);
   });
   it('still says something useful for an unknown failure', () => {
-    expect(cameraErrorMessage('odd')).toMatch(/reload/i);
+    expect(cameraProblem('odd', SAFARI).more).toMatch(/reload/i);
   });
 });
 
-it('does not call the hand that turns the object something in the way', () => {
-  const progress = { filled: [], here: undefined, missing: [], isGuess: true } as const;
-  for (const say of ['turning', 'hold'] as const) {
-    const now = { ...progress, filled: [...progress.filled], missing: [...progress.missing], say };
-    for (const doubt of ['grew', 'shrank'] as const) expect(guide('good', doubt, now, 40)).toBe(guide('good', null, now, 40));
-    // This one the person can do something about.
-    expect(guide('good', 'cut', now, 40)).toBe(DOUBT_TEXT.cut);
+it('fits every sentence on one line of a small phone', () => {
+  for (const { title, more } of Object.values(GUIDE_TEXT)) {
+    expect((title ?? '').length).toBeLessThan(34);
+    expect((more ?? '').length).toBeLessThan(44);
   }
 });

@@ -8,8 +8,8 @@ html:has(.home[data-open]) { overflow: hidden; }
 
 .home-bar { position: fixed; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: var(--bar); padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: linear-gradient(#000 78%, transparent); pointer-events: none; }
 .home-bar > * { pointer-events: auto; }
-.home-mark, .home-menu { display: grid; place-content: center; width: 44px; height: 44px; }
-.home-mark svg { width: 24px; fill: var(--bright); }
+.home-start, .home-menu { display: grid; place-content: center; width: 44px; height: 44px; }
+.home-mark { width: 24px; fill: currentColor; }
 .home-menu { gap: 7px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .home-menu span { width: 18px; height: 1.5px; border-radius: 1px; background: var(--bright); transition: transform 0.3s cubic-bezier(0.3, 0.7, 0.2, 1); }
 .home[data-open] .home-menu span:first-child { transform: translateY(4.25px) rotate(45deg); }
@@ -59,10 +59,20 @@ html:has(.home[data-open]) { overflow: hidden; }
 .home-more { padding-top: 40px; }
 .home-more > * { max-width: 27rem; }
 .home-more p { font-size: 1.4rem; line-height: 1.32; letter-spacing: -0.025em; color: #8f8f8f; }
-.home-more b { font-weight: inherit; color: var(--bright); }
+.home-more b { display: block; text-wrap: balance; font-weight: inherit; color: var(--bright); }
 .home-more ul { margin-top: 32px; padding: 0; list-style: none; font-size: 0.9375rem; line-height: 1.9; color: var(--bright); }
 .home-more li { margin: 0; }
-.home-end { display: grid; justify-items: center; padding: 32px 0 max(96px, env(safe-area-inset-bottom)); }
+.home-end { display: grid; justify-items: center; padding: 104px 0 210px; }
+/* A headline that is pressed. */
+.home-try { display: flex; align-items: center; gap: 14px; font-size: 52px; font-weight: 500; line-height: 1; letter-spacing: -0.05em; transition: transform 0.15s; }
+.home-try > span { position: relative; display: flex; align-items: center; gap: 9px; height: 72px; padding: 0 26px 4px 20px; isolation: isolate; }
+.home-try .home-mark { width: 34px; margin-top: 4px; }
+/* The button is black, so that the light (Backlight.tsx) draws its edge. */
+.home-try > span::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 999px; background: #000; }
+/* It ends where the page does, or a line would show there. */
+.home-backlight { position: absolute; inset: -210px -320px; z-index: -2; pointer-events: none; }
+.home-backlight canvas { display: block; width: 100%; height: 100%; }
+.home-try:active { transform: scale(0.97); }
 
 @media (prefers-reduced-motion: reduce) {
   .home-build { height: auto; }

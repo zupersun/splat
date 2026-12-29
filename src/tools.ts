@@ -8,7 +8,7 @@ export type Arrival = 'arriving' | 'here' | 'missing';
 
 interface Fetches {
   /** The other parts of the page. */
-  parts(): Promise<unknown>;
+  parts(onArriving: (share: number) => void): Promise<unknown>;
   /** The outline model. It is large, so filming may start once it is on its way. `onArriving` gets the share that has arrived. */
   model(onArriving: (share: number) => void): Promise<unknown>;
 }
@@ -16,15 +16,32 @@ interface Fetches {
 export class Tools {
   private state: Arrival = 'arriving';
   private started = false;
-  private readonly watchers = new Set<(state: Arrival) => void>();
+  /** How much of the parts has arrived, 0 to 1. */
+  private share = 0;
+  private readonly watchers = new Set<(state: Arrival, share: number) => void>();
 
   constructor(private readonly fetches: Fetches) {}
 
+  get isMissing(): boolean {
+    return this.state === 'missing';
+  }
+
   /** `see` is told now, and at every change until the returned function is called. */
-  watch(see: (state: Arrival) => void): () => void {
+  watch(see: (state: Arrival, share: number) => void): () => void {
     this.watchers.add(see);
-    see(this.state);
+    see(this.state, this.share);
     return () => void this.watchers.delete(see);
+  }
+
+  /** Once everything is here, or will not come. */
+  settled(): Promise<Arrival> {
+    return new Promise((resolve) => {
+      const stop = this.watch((state) => {
+        if (state === 'arriving') return;
+        resolve(state);
+        queueMicrotask(() => stop());
+      });
+    });
   }
 
   /** There is no second try: Safari does not fetch a part of a page again that failed once, so the page has to be loaded again. */
@@ -40,7 +57,10 @@ export class Tools {
         this.fail(error);
       });
     });
-    parts().then(isComing).then(() => this.become('here'), (error) => this.fail(error));
+    parts((share) => {
+      this.share = share;
+      this.tell();
+    }).then(isComing).then(() => this.become('here'), (error) => this.fail(error));
   }
 
   /** For whoever finds out later that something is not there. */
@@ -52,7 +72,11 @@ export class Tools {
   private become(state: Arrival): void {
     if (this.state === state || this.state === 'missing') return;
     this.state = state;
-    for (const see of this.watchers) see(state);
+    this.tell();
+  }
+
+  private tell(): void {
+    for (const see of this.watchers) see(this.state, this.share);
   }
 }
 
@@ -60,6 +84,8 @@ export class Tools {
 const partsOf = (page: Document): string[] => page.querySelector<HTMLMetaElement>('meta[name=parts]')?.content.split(' ').filter(Boolean) ?? [];
 
 /** Has the browser fetch every part and keep it. public/_headers says that it may, so later it is there without a connection. */
-export async function fetchParts(fetchWhole: (url: string) => Promise<unknown>): Promise<void> {
-  await Promise.all(partsOf(document).map(fetchWhole));
+export async function fetchParts(fetchWhole: (url: string) => Promise<unknown>, onArriving: (share: number) => void = () => {}): Promise<void> {
+  const parts = partsOf(document);
+  let here = 0;
+  await Promise.all(parts.map((part) => fetchWhole(part).then(() => onArriving(++here / parts.length))));
 }

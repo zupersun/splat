@@ -75,6 +75,26 @@ describe('Tools', () => {
     expect(seen).toEqual(['arriving', 'here', 'missing']);
   });
 
+  it('tells how much of the parts has arrived', () => {
+    const shares: number[] = [];
+    const tools = new Tools({ parts: async (onArriving) => onArriving(0.5), model: async () => {} });
+    tools.watch((_, share) => shares.push(share));
+    tools.fetch();
+    expect(shares).toEqual([0, 0.5]);
+  });
+
+  it('tells whoever waits when everything is here, or will not come', async () => {
+    const [good, bad] = [set(), set()];
+    const waiting = Promise.all([good.tools.settled(), bad.tools.settled()]);
+    for (const { tools } of [good, bad]) tools.fetch();
+    good.parts.resolve();
+    bad.parts.reject(new Error('no connection'));
+    await soon();
+    good.arrive(0.01);
+    expect(await waiting).toEqual(['here', 'missing']);
+    expect(await good.tools.settled()).toBe('here');
+  });
+
   it('fetches once, however often it is asked', () => {
     const parts = vi.fn(async () => {});
     const tools = new Tools({ parts, model: async () => {} });

@@ -21,7 +21,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "splat.js": "https://codeload.github.com/arrival-space/splat.js/tar.gz/9f698ab733217082e0f8b2f3929ae3a6f4cfb88a",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
