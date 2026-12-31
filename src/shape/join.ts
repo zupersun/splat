@@ -325,22 +325,28 @@ export function clearest<W extends Outlined>(ways: W[], isMirror = false, up?: V
 export const STICKS_OUT = 0.027;
 /**
  * A bag or a plush toy sinks into another shape once it is turned over. Its outlines then never fit as in one position,
- * and right ways are as far apart as wrong ones of a hard object. On a leather pouch it was 0.026, and 0.034 for the next.
+ * and right ways are as far apart as wrong ones of a hard object. On a leather pouch it was 0.026.
  */
 const ALMOST = 0.03;
 const AHEAD = 1.25;
+/** Colours fit worse then too: that pouch had 9.5 to 9.9, and 23.6 with its ends swapped, where its outlines were even closer. */
+const REFUSED = 15;
+/** Degrees. Something that was tipped by less shows no side that was hidden before. */
+const TIPPED = 45;
 
 /**
- * The way that a soft thing most likely lies, if one is clearly closer than all others. That is no proof, so its
- * pictures may only show what no other does. `shape` is how far the surfaces are apart where both have one. When several
- * are about as close, it is the one `told` by what shows in both, if that is among them.
+ * The way that a soft thing most likely lay in the second round, if one is clearly closer than all others that show
+ * another side of it. That is no proof, so those pictures may only colour what no other shows. `shape` is how far the
+ * surfaces are apart where both have one, and `misfit` as in Weight. When several ways are about as close, it is the
+ * one `told` by what shows in both, if that is among them.
  */
-export function almostProven<W extends Outlined & { shape: number }>(ways: W[], told?: W): W | undefined {
-  const [best, ...rest] = [...ways].sort((p, q) => p.apart - q.apart);
-  if (!best || best.apart > ALMOST || best.shape > STICKS_OUT) return undefined;
-  const isClose = (way: W) => way.apart < Math.min(ALMOST, best.apart * AHEAD) && way.shape < STICKS_OUT;
-  if (!rest.some((way) => way.apart < best.apart * AHEAD && differs(way, best))) return best;
-  return told && isClose(told) ? told : undefined;
+export function almostProven<W extends Outlined & { shape: number; misfit: number }>(ways: W[], up: Vec3, told?: W): W | undefined {
+  const isTipped = ({ motions }: W) => dot(turn(motions[1].R, up), up) < Math.cos((TIPPED * Math.PI) / 180);
+  const [best, ...rest] = ways.filter(({ shape, misfit }) => shape <= STICKS_OUT && misfit <= REFUSED).sort((p, q) => p.apart - q.apart);
+  if (!best || best.apart > ALMOST || !isTipped(best)) return undefined;
+  const close = rest.filter((way) => way.apart < best.apart * AHEAD && isTipped(way));
+  if (!close.some((way) => differs(way, best))) return best;
+  return told && (told === best || close.includes(told)) ? told : undefined;
 }
 
 /** How badly positions fit that are lined up exactly. */

@@ -534,9 +534,10 @@ function provenByOutlines(parts: Part[], { motions: likely, misfit, others, spar
     const lined = lineUp(positions, sides, motions, { up, floor }, false);
     const placed = inPlace(positions, lined.motions);
     const { apart, within } = outlinesApart(placed[0], placed[1], lined.middle);
-    const good = weightOf(sides, lined.motions).misfit <= UNFIT && oddOneOut(placed, sides, lined.motions, lined.middle) < 0;
+    const { misfit } = weightOf(sides, lined.motions);
+    const good = misfit <= UNFIT && oddOneOut(placed, sides, lined.motions, lined.middle) < 0;
     const { shown, shape } = judge(sides[0], sides[1], lined.motions[1]);
-    return { motions: lined.motions, apart: apart ?? Infinity, within, good, shown, shape };
+    return { motions: lined.motions, apart: apart ?? Infinity, within, good, shown, shape, misfit };
   };
   const first = line(likely);
   if (!mirrors(sides) && misfit <= UNFIT && first.good && first.shown >= SHARED) return undefined;
@@ -551,7 +552,7 @@ function provenByOutlines(parts: Part[], { motions: likely, misfit, others, spar
   const all = [...lined, ...turned];
   const proven = clearest(all, untold !== undefined, up);
   if (proven) return { motions: proven.motions, log: `its outlines prove ${proven === first ? 'it' : 'another way, once lined up'}` };
-  return untold ?? { almost: almostProven(all, misfit <= UNFIT ? first : undefined)?.motions[1] };
+  return untold ?? { almost: almostProven(all, up, misfit <= UNFIT ? first : undefined)?.motions[1] };
 }
 
 /** The positions of the bunch with the fewest pictures, of those that are unsure. When all others are, that says as much about the first. */
