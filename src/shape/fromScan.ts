@@ -118,7 +118,11 @@ async function sortPictures(
   const store = scanId === undefined ? undefined : await ScanStore.open().catch(() => undefined);
   const onSightings = (picture: number, found: Sightings) => void store?.saveSightings(scanId!, picture, found).catch(() => {}); // Then they are found again.
   const read = (wanted?: (picture: number) => boolean) => work.finish(input, signal, (share) => onProgress('reading', share), onSightings, wanted);
-  const place = (found: Work, withObject: boolean, from: number, to: number, start?: SolvedScan, placedBefore?: number) => placeCameras(found, input, withObject, signal, log, (share) => onProgress('placing', from + share * (to - from)), start, placedBefore);
+  const place = (found: Work, withObject: boolean, from: number, to: number, start?: SolvedScan, placedBefore?: number, onLens?: (scan: SolvedScan) => void) => placeCameras(found, input, withObject, signal, log, (share) => onProgress('placing', from + share * (to - from)), start, placedBefore, onLens);
+  /** What to cut out: the object in some of the pictures. */
+  const shownIn = (clean: (Outline | null)[], some?: Set<number>) => ({ ...input, outlines: clean.map((outline, i) => (!some || some.has(i) ? outline : null)) });
+  /** For the search while filming, which may take only so many pictures, this waits until filming is over. */
+  const cutEarly: typeof work.cutOut = (...order) => (most === Infinity ? work.cutOut(...order) : work.cutOutOnceOver(...order));
   /** Which pictures to look at, and the cameras of some of them. */
   let part: { wanted: Set<number>; start: SolvedScan } | undefined;
   const before = await work.before(input);
@@ -134,7 +138,7 @@ async function sortPictures(
       log(`half of the pictures were enough, ${half.positions[0].length} of ${shown.length} used`);
       half.cameras.forEach(({ picture, R, t }) => room.set(picture, { R, t }));
       work.keepCameras(half);
-      work.cutOut({ ...input, outlines: half.outlines.map((outline, i) => (inHalf(i) ? outline : null)) }, half);
+      work.cutOut(shownIn(half.outlines, new Set(shown)), half);
       return { ...half, spared };
     }
     const wanted = half?.felt ? whichToAdd(pictures.length, shown, half.positions) : undefined;
@@ -142,6 +146,8 @@ async function sortPictures(
     if (wanted) {
       work.half = half!;
       part = { wanted, start: half! };
+      // Cameras that are added to others are adjusted together with them, and then the lens has no bend, see mend.ts.
+      cutEarly(shownIn(half!.outlines, wanted), { ...half!, lens: { k1: 0, k2: 0 } });
     } else work.needsAll = true;
   }
   if (!part && pictures.length > most) throw new Error('That takes too many pictures for now');
@@ -167,9 +173,9 @@ async function sortPictures(
     const { width, height } = flat;
     return { cameras: [], focal: 0, width, height, lens: { k1: 0, k2: 0 }, points: [], outlines, features: onObject, positions: [flat.views.map((view) => view.picture)], flat };
   }
-  const byRoom = more ?? await place(all, false, TRIAL, 0.5, part?.start);
+  const byRoom = more ?? await place(all, false, TRIAL, 0.5, part?.start, undefined, (scan) => cutEarly(input, { ...scan, positions: [] }));
   if (byRoom?.felt && byRoom.cameras.length >= count * NEARLY_ALL) work.keepCameras(byRoom);
-  if (byRoom) work.cutOut({ ...input, outlines: byRoom.outlines.map((outline, i) => (!part || part.wanted.has(i) ? outline : null)) }, byRoom);
+  if (byRoom) work.cutOut(shownIn(byRoom.outlines, part?.wanted), byRoom);
   byRoom?.cameras.forEach(({ picture, R, t }) => room.set(picture, { R, t }));
   const clean = byRoom?.outlines ?? outlines;
   const longest = Math.max(first?.width ?? 0, first?.height ?? 0);
@@ -214,9 +220,12 @@ async function placeCameras(
   /** Cameras that are known already. The others are placed by those. */
   start?: SolvedScan,
   placedBefore?: number,
+  /** Told as soon as the lens is known, when it had to be found. */
+  onLens?: (scan: SolvedScan) => void,
 ): Promise<(SolvedObject & { felt: boolean }) | null> {
   const found = start ?? await solveCameras(features, withObject ? 'both' : 'room', signal, log, onProgress, pairs, placedBefore);
   if (!found) return null;
+  if (!start) onLens?.(found);
   const seen = withRefined(features, found);
   const solved = { ...await mendCameras(found, seen, pairs, log, !!start) };
   const placed = solved.cameras.length;

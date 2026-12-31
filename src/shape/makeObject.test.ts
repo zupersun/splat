@@ -4,15 +4,18 @@ import { alone } from './crew';
 import type { Side } from './fit';
 import { placeOf } from './place';
 import type { Shot, View } from './shot';
-import { lookAt, ring, shoot, trueDepths } from './testBox';
+import { lookAt, ring, shoot, trueDepths, type Looks } from './testBox';
 import type { Turned } from './turned';
 import { chain, degreesApart, multiply, STILL, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
 
 const BOX: Vec3 = [0.5, 0.3, 0.2];
 let half = BOX;
+let looks: Looks = {};
 /** How many pictures were measured, each time. */
 let measured: number[] = [];
-vi.mock('./depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => (measured.push(views.length), trueDepths(half, views)) }));
+/** Few pictures from one spot say little about how deep something is. */
+let tooDeep = false;
+vi.mock('./depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => (measured.push(views.length), trueDepths(tooDeep && views.length < 4 ? [half[0] * 0.6, half[1], half[2] * 2.5] : half, views, looks)) }));
 const { believable, lineUp, makeObject, shapeless, shareFilled, shapedFrom, withoutLoosePieces } = await import('./makeObject');
 
 const turned = (degrees: number): Motion => ({ R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] });
@@ -46,6 +49,19 @@ it('leaves a group out, and says so, when nothing solid comes out of it', async 
   const made = await make(position(ring(24, 1.4)), position(ring(5, 1.2, 0, 300), 90, 2));
   expect(made.leftOut).toBe(5);
   expect(made.onSurface).toBeGreaterThan(0.97);
+}, 60_000);
+
+it('goes on with positions that were set aside when nothing solid comes out of the others', async () => {
+  half = BOX;
+  // Only the first was filmed from several directions, but its outlines are wrong.
+  const made = await make(position(ring(5, 1.2, 0, 300), 90, 2), position(ring(8, 1.4, -8, 16)));
+  expect(made.leftOut).toBe(5);
+  expect(made.cameras.map(({ picture }) => picture)).toHaveLength(8);
+}, 60_000);
+
+it('says so when nothing solid comes out of any position', async () => {
+  half = BOX;
+  await expect(make(position(ring(5, 1.2, 0, 300), 0, 2), position(ring(5, 1.2, 0, 300), 90, 2))).rejects.toThrow('No solid shape');
 }, 60_000);
 
 it('does not call it a left out position when a picture from in between fits nowhere', async () => {
@@ -90,6 +106,30 @@ it('copes with a surface that reaches past the camera, such as a table', () => {
   const started = performance.now();
   expect(shareFilled({ grid, distance: new Float32Array(27).fill(-1) } as never, [view])).toBe(1);
   expect(performance.now() - started).toBeLessThan(500);
+});
+
+describe('a mirror that was turned over', () => {
+  const over: Motion = { R: turnAround([1, 0, 0], Math.PI), t: [0, 0, 0] };
+  const filmed = (shape: Looks, ways = [STILL, over]) => {
+    [half, looks] = [BOX, { mirror: true, ...shape }];
+    const positions = ways.map((way, n) => ring(16, 1.6, 5 * n, 360 + 5 * n).map((camera, i) => shoot(half, chain(camera, way), camera, 100 * n + i, looks)));
+    return make(positions[0], ...positions.slice(1)).finally(() => { looks = {}; });
+  };
+
+  it('is laid as its outlines say, whatever the room looks like in it', async () => {
+    const made = await filmed({ cut: { way: [1, 0.7, 0.8], at: 0.6 } });
+    expect(made.leftOut).toBe(0);
+    // Laid onto itself it would have an underside that nobody filmed.
+    expect(made.unseen).toBeLessThan(0.02);
+  }, 60_000);
+
+  it('is left out when it fits its own outlines in several ways', async () => {
+    expect((await filmed({})).leftOut).toBe(16);
+  }, 60_000);
+
+  it('is not joined by its shape alone when it was turned more than once', async () => {
+    expect((await filmed({}, [STILL, over, { R: turnAround([0, 0, 1], Math.PI / 2), t: [0, 0, 0] }])).leftOut).toBe(32);
+  }, 60_000);
 });
 
 it('joins a cube that was laid on its side, which fits its own outline standing up as well', async () => {
@@ -227,3 +267,14 @@ it('leaves out, and counts, a position that contradicts the others after joining
   expect(made.leftOut).toBe(8);
   expect(made.onSurface).toBeGreaterThan(0.95);
 }, 180_000); // Takes over a minute when the computer is busy.
+
+it('puts a box together that a hand turned in front of a phone that stayed in one spot', async () => {
+  half = BOX;
+  tooDeep = true;
+  // The motion sensor tells which way is up.
+  const spot = (degrees = 0) => position(ring(3, 1.6, -6, 12), degrees).map((shot) => ({ ...shot, up: turn(shot.camera.R, [0, 1, 0]) }));
+  const made = await make(spot(), spot(70), spot(135), spot(230), spot(300)).finally(() => { tooDeep = false; });
+  expect(made.leftOut).toBe(0);
+  // All of them together say how deep it is, though none of them does.
+  expect(Math.max(...made.at.map(([x, , z]) => Math.hypot(x, z)))).toBeCloseTo(Math.hypot(half[0], half[2]), 1);
+}, 180_000);

@@ -7,6 +7,7 @@ import { ScanGone, ScanStore } from '../store/scanStore';
 import { OtherShape } from './camera';
 import type { Coverage } from './coverage';
 import { FrameAnalyzer } from './frameAnalysis';
+import { MAX_FRAMES } from './limits';
 import { ScanSession } from './scanSession';
 import type { Look } from './sides';
 
@@ -544,6 +545,26 @@ it('takes no more pictures than a phone can build from, and goes on until the pe
   session.finish();
   await settle();
   expect(said).toEqual([expect.stringMatching(/^ended done \d+ 130$/)]);
+});
+
+it('has the cameras looked for as soon as there is no room for another picture, whatever was filmed', async () => {
+  FakeWorker.step = 0; // The guide thinks that the phone never went around.
+  await begin(new FakeOutliner());
+  const looked = () => (FakeWorker.asked as { kind?: string; turns?: unknown[] }[]).flatMap(({ kind, turns: all }) => (kind === 'perhaps all' ? [all!.length] : []));
+  await film(100);
+  expect(looked()).toEqual([]);
+  await film(260);
+  expect(looked()).toEqual([MAX_FRAMES]);
+});
+
+it('closes the outline model once no other picture can come, but not before the last one has its outline', async () => {
+  const outliner = new FakeOutliner();
+  await begin(outliner);
+  await film(100);
+  expect(outliner.calls).not.toContain('close');
+  await film(260);
+  expect(outliner.calls.slice(-2)).toEqual([`next ${MAX_FRAMES - 1}`, 'close']);
+  expect(outliner.calls.filter((call) => call === 'close')).toHaveLength(1);
 });
 
 it('takes no pictures while the phone is swung too fast to see anything', async () => {

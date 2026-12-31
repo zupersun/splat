@@ -249,18 +249,52 @@ it('uses nothing that it hurried to read about another object', async () => {
   expect(read.filter((i) => i === 0)).toHaveLength(2);
 });
 
-it('does not read on when nobody turned the object, and stops when the rest is asked for', async () => {
+it('stops reading on when the rest is asked for', async () => {
   const input = { pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 };
-  const still = new PictureWork(() => {});
-  await still.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0);
-  still.readOn(input);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(read).toEqual([0, 2, 4]);
-  still.isTurned = true;
-  still.readOn(input);
-  await still.finish(input, quit, () => {}, () => {}, (i) => i !== 1);
+  const work = new PictureWork(() => {});
+  await work.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0);
+  slow = 3;
+  work.readOn(input);
+  await vi.waitFor(() => expect(slow).toBeUndefined());
+  const finished = work.finish(input, quit, () => {}, () => {}, (i) => i !== 1);
+  letGo();
+  await finished;
   expect(read).toEqual([0, 2, 4, 3]);
-  still.end();
+  work.end();
+});
+
+it('does not wait for a picture that is of no use, and has it when it is asked for later', async () => {
+  const work = new PictureWork(() => {});
+  const input = { pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 };
+  pictures.forEach((picture, i) => work.add(i, { picture, outline: outline(), solvePixels: 960 }));
+  slow = 3;
+  work.saw(COUNT - 1, {} as never);
+  await vi.waitFor(() => expect(slow).toBeUndefined());
+  expect(await work.before(input)).toBeUndefined();
+  const half = await work.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0);
+  expect(half.features.map(Boolean)).toEqual([true, false, true, false, true]);
+  await half.pairs.match([[0, 2], [0, 4], [2, 4]]);
+  letGo();
+  const whole = await work.finish(input, quit, () => {}, () => {});
+  expect(whole.features.map((found) => found!.room.look[0])).toEqual([0, 1, 2, 3, 4]);
+  expect(await whole.pairs.match(all)).toEqual(all);
+  expect([...read].sort()).toEqual([0, 1, 2, 3, 4]);
+  expect(new Set(compared).size).toBe(compared.length);
+  expect(new Set(looked).size).toBe(looked.length);
+  work.end();
+});
+
+it('compares what is there while the last pictures are still being read', async () => {
+  const work = new PictureWork(() => {});
+  slow = 3;
+  const finished = work.finish({ pictures, sightings: [], outlines: pictures.map(() => outline()), solvePixels: 960 }, quit, () => {}, () => {});
+  await vi.waitFor(() => expect([...compared].sort()).toEqual(all.filter((pair) => !pair.includes(3)).map((pair) => pair.join('-')).sort()));
+  letGo();
+  const { pairs, compared: alike } = await finished;
+  expect(await pairs.match(all)).toEqual(all);
+  expect(compared).toHaveLength(all.length);
+  expect([...looked].sort()).toEqual(all.map((pair) => pair.join(' ')).sort());
+  expect((await alike)('object', 1, 3)).toEqual([{ a: 1, b: 3 }]);
 });
 
 it('reads every second picture first while filming, and then the newest, which show what was turned up last', async () => {

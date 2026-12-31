@@ -7,7 +7,7 @@
 import { nudge, spread, waysToMove, type Middle } from './fit';
 import { eyeOf, hullOf, planesOff } from './planes';
 import type { Shot } from './shot';
-import { solveSystem, STILL, type Motion } from './vec';
+import { dot, solveSystem, STILL, type Motion } from './vec';
 
 /** Pictures of each position, spread evenly. */
 const PICTURES = 14;
@@ -15,6 +15,8 @@ const PICTURES = 14;
 const USUAL = [0.1, 0.1, 0.07, 0.05, 0.03, 0.02, 0.015, 0.01, 0.01, 0.007, 0.007, 0.007, 0.007, 0.007, 0.007];
 /** Holds the object where joining put it, in ways that outlines say nothing about. More than this also holds back teapots. */
 const HOLD = 3e-5;
+/** Likewise for what is known to stand upright: it only turns and slides on the table. */
+const FIRM = 100;
 const LARGEST_STEP = 0.05;
 
 export interface LinedUp {
@@ -24,10 +26,13 @@ export interface LinedUp {
   sure: Float64Array;
 }
 
-export function lineUpOutlines(positions: Shot[][], middle: Middle): LinedUp {
+/** Positions that are `upright` stand on the table just like the first one. */
+export function lineUpOutlines(positions: Shot[][], middle: Middle, upright: boolean[] = []): LinedUp {
   const looks = positions.map((shots) => spread(shots.length, PICTURES).map((i) => ({ camera: shots[i].camera, hull: hullOf(shots[i]) })));
   const ways = waysToMove(middle.up);
   const n = (positions.length - 1) * ways.length;
+  const isLevel = ways.map(({ turns, axis }) => (Math.abs(dot(axis, middle.up)) > 0.5) === turns);
+  const hold = Array.from({ length: n }, (_, a) => (upright[Math.floor(a / ways.length) + 1] && !isLevel[a % ways.length] ? FIRM : HOLD));
   const H = 1e-4;
   const total = new Float64Array(n);
   let motions = positions.map(() => STILL);
@@ -66,8 +71,8 @@ export function lineUpOutlines(positions: Shot[][], middle: Middle): LinedUp {
     if (!weight) break;
     sure = A.slice();
     for (let a = 0; a < n; a++) {
-      A[a * n + a] += weight * HOLD;
-      g[a] -= weight * HOLD * total[a];
+      A[a * n + a] += weight * hold[a];
+      g[a] -= weight * hold[a] * total[a];
     }
     const by = solveSystem(A, g).map((v) => Math.max(-LARGEST_STEP, Math.min(LARGEST_STEP, v)));
     by.forEach((v, a) => { total[a] += v; });

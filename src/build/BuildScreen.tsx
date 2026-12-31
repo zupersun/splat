@@ -426,14 +426,19 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
     });
     const isWorse = before !== undefined && before.tap?.at === tap.at && cameOutWorse(splat, before.result as BuiltSplat);
     const last = { attempts: 0, result: splat, before: isWorse ? before : undefined };
-    // This object takes the place of the last one, sooner when there is no room for both.
     let kept = await save(last);
-    if ((await store.removeOthers(scanId).catch(() => false)) && !kept) kept = await save(last);
+    // This object takes the place of the last one, sooner when there is no room for both.
+    if (!kept && (await store.removeOthers(scanId).catch(() => false))) kept = await save(last);
+    // Listed before anybody can start another scan, which must stay.
+    const earlier = await store.others(scanId).catch(() => []);
     unsaved.splat = kept ? null : splat;
     outliner.keepOpen = false; // The viewer needs the memory more. A tap that is still being looked at may finish.
     clearRestarts();
     phoneLog('build finished', splat.stats);
+    over.abort(); // Whoever leaves now loses nothing.
     show({ name: 'done', splat, kept, canGoBack: isWorse });
+    // A scan is some hundred megabytes, and nobody has to wait until a phone has deleted them.
+    await store.remove(earlier).catch(() => {}); // Then they go after the next object.
   } catch (error) {
     // None of these says anything about memory.
     if (signal.aborted || error instanceof ScanProblem || error instanceof DownloadProblem) await save({ attempts });

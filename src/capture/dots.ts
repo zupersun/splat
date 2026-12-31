@@ -13,8 +13,8 @@ const GLOW = 4;
 const SPRITE = 96;
 /** Milliseconds for one light to come on, up to so many later than the first, and for all to go out. */
 const [ON, LATER, OUT] = [450, 500, 160];
-/** Milliseconds in which the dots catch up with the object. The place is only looked for about 15 times a second. */
-const CATCH_UP = 45;
+/** Milliseconds in which the dots catch up with the object. Between two looks at the camera they already go on by themselves. */
+const CATCH_UP = 20;
 /** Above this many canvas pixels for every pixel of the page, nobody sees a difference. */
 const SHARPEST = 2;
 

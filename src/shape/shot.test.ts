@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shotSize, touchesEdge, viewOf, windowAround, type Outline, type Shot } from './shot';
+import { shotSize, straighten, touchesEdge, viewOf, windowAround, type Outline, type Shot } from './shot';
 
 const [width, height] = [270, 480];
 /** Boxes of left, top, right, bottom. */
@@ -55,4 +55,15 @@ describe('viewOf', () => {
       expect(view.outline[q]).toBe(x < size / 2 ? 255 : 0);
     }
   });
+});
+
+it('takes over every pixel as it is when the lens has no bend, whatever its focal length', () => {
+  const [margin, size] = [2, 6];
+  const full = size + 2 * margin;
+  const source = Uint8ClampedArray.from({ length: full * full * 4 }, (_, i) => (i % 4 === 3 ? 255 : (i * 37) % 251));
+  const cut = (f: number) => straighten(source, margin, size, { f, cx: 2.7, cy: 3.3 }, { k1: 0, k2: 0 }, outline(carton), { x: 300, y: 800, size: 400, picture: 1080 });
+  const inside = Array.from({ length: size * size }, (_, q) => (Math.floor(q / size) + margin) * full + (q % size) + margin);
+  const colours = (of: Uint8ClampedArray, q: number) => Array.from(of.subarray(q * 4, q * 4 + 3));
+  expect(inside.map((_, q) => colours(cut(7), q))).toEqual(inside.map((q) => colours(source, q)));
+  expect(cut(761.3)).toEqual(cut(7));
 });

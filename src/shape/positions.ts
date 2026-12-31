@@ -68,9 +68,12 @@ export const SMALLEST = 5;
  * 0.026. This says yes up to the first number. With ragged outlines, as on
  * chrome, it says yes up to so many times as much as they are off within one
  * group, though never beyond the second number. Turned objects were off by 14
- * times that or more, also in real scans, and chrome that nobody touched by up to 3.
+ * times that or more, also in real scans, and chrome that nobody touched by up to 1.7. A chrome case that was set
+ * upright and laid down again beside where it had been was off by 2.4 to 2.5. With 2.5 here, that passed for lying
+ * still in 3 of 9 runs, 8 of them with a quarter of the pictures left out. With 2 it never did, and in one of 9 the
+ * chrome that nobody touched came out as two positions.
  */
-const [STILL_APART, RAGGED_APART, TIMES] = [0.012, 0.045, 2.5];
+const [STILL_APART, RAGGED_APART, TIMES] = [0.012, 0.045, 2];
 /** Outlines of something round say nothing when it is turned on the spot. Its print then says at most this for each two pictures; in the pairs of one position above, at least -6. */
 const TURNED_ON_THE_SPOT = -8;
 /** An outline this many times as far off as is usual in its group contradicts it, and one this far off, in reaches, always does. */

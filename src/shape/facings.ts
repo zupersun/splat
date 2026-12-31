@@ -2,7 +2,8 @@
 // seen in the shape, but light that glides over it shows it as a dent. Edges stay, because a
 // point only takes after others that face about the same way.
 
-import type { Points, Solid } from './surface';
+import type { Grid } from './grid';
+import type { Points } from './surface';
 
 /** Surroundings are looked at this many cubes of the grid far, and count less further out. */
 const [REACH, FADE] = [4, 9];
@@ -13,7 +14,7 @@ const ROUNDS = 4;
 const BLEND = 2;
 
 /** Gives new facings for the points. */
-export function evenFacings({ grid: { side, cell, origin } }: Solid, { count, at, facing }: Points): Float32Array {
+export function evenFacings({ side, cell, origin }: Pick<Grid, 'side' | 'cell' | 'origin'>, { count, at, facing }: Points): Float32Array {
   // One for every cube is enough to know the surroundings.
   const numbers = new Int32Array(side ** 3).fill(-1);
   const cubes: number[] = [];
@@ -101,8 +102,12 @@ export function evenFacings({ grid: { side, cell, origin } }: Solid, { count, at
     }
     from[c + 1] = next.length;
   }
+  return blend({ count, at, facing }, cubeOf, from, Int32Array.from(next), middle, now, (BLEND * cell) ** 2);
+}
+
+/** By itself, because Safari is slow to speed up a loop in the middle of a long function that runs once. */
+function blend({ count, at, facing }: Points, cubeOf: Int32Array, from: Int32Array, next: Int32Array, middle: Float32Array, now: Float32Array, far: number): Float32Array {
   const out = new Float32Array(count * 3);
-  const far = (BLEND * cell) ** 2;
   for (let i = 0; i < count; i++) {
     const c = cubeOf[i];
     const x = facing[i * 3];

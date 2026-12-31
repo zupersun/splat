@@ -187,21 +187,7 @@ function glossOf(points: Points, views: View[], shown: Int32Array[], lights: Lig
   for (let i = 0; i < points.count; i += GLINT_SAMPLE) numbers[i] = n++;
   const values = new Uint8Array(n * MOST_GLINTS);
   const counts = new Uint8Array(n);
-  views.forEach((view, s) => {
-    const from: Vec3 = positionOf(view.camera);
-    for (const i of shown[s]) {
-      const q = numbers[i];
-      if (q < 0 || counts[q] === MOST_GLINTS) continue;
-      look(points, view.camera, from, i);
-      if (here.square < SQUARE_ENOUGH) continue;
-      placeOnGrid(here.x / view.size, here.y / view.size);
-      const seen = pixelAt(view, here.x - 0.5 + onGrid(shifts[s], 0), here.y - 0.5 + onGrid(shifts[s], 1));
-      // A glint is white, so it shows most in what the colour itself has least of.
-      let least = 255;
-      for (let k = 0; k < 3; k++) least = Math.min(least, between(view.rgb, seen + k, view.size * 3) * Math.exp(bySide(lights[s].sides, points.facing, i, k)));
-      values[q * MOST_GLINTS + counts[q]++] = least;
-    }
-  });
+  views.forEach((view, s) => addGlints(points, view, shown[s], lights[s].sides, shifts[s], numbers, values, counts));
   // Neighbours together, so that a picture that is a little off at the edge of some print does not count.
   const places = new Map<string, { sum: number; count: number }>();
   for (let i = 0; i < points.count; i += GLINT_SAMPLE) {
@@ -221,6 +207,25 @@ function glossOf(points: Points, views: View[], shown: Int32Array[], lights: Lig
   const all = [...places.values()].filter(({ count }) => count >= FEWEST_POINTS).map(({ sum, count }) => sum / count).sort((a, b) => a - b);
   if (!all.length) return 0;
   return Math.max(0, Math.min(1, all[Math.floor((all.length - 1) * 0.95)] / GLARING));
+}
+
+/** Adds how bright one picture shows the points that have a number. By itself, because Safari is slow to speed up a loop in the middle of a long function that runs once. */
+function addGlints(points: Points, view: View, shown: Int32Array, sides: Float32Array, shifts: Float32Array, numbers: Int32Array, values: Uint8Array, counts: Uint8Array): void {
+  const from: Vec3 = positionOf(view.camera);
+  const row = view.size * 3;
+  for (let n = 0; n < shown.length; n++) {
+    const i = shown[n];
+    const q = numbers[i];
+    if (q < 0 || counts[q] === MOST_GLINTS) continue;
+    look(points, view.camera, from, i);
+    if (here.square < SQUARE_ENOUGH) continue;
+    placeOnGrid(here.x / view.size, here.y / view.size);
+    const seen = pixelAt(view, here.x - 0.5 + onGrid(shifts, 0), here.y - 0.5 + onGrid(shifts, 1));
+    // A glint is white, so it shows most in what the colour itself has least of.
+    let least = 255;
+    for (let k = 0; k < 3; k++) least = Math.min(least, between(view.rgb, seen + k, row) * Math.exp(bySide(sides, points.facing, i, k)));
+    values[q * MOST_GLINTS + counts[q]++] = least;
+  }
 }
 
 /** Moves what a picture shows, a little and smoothly, to where it agrees best with all of them. `reach` is in pixels. */

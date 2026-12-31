@@ -20,8 +20,8 @@ export interface Layer {
   size: Float32Array;
 }
 
-/** `paintMore` colours points the way the others were. `finer` is how these were made. */
-export function refine(solid: Solid, points: Points, paint: Paint, finer: number, paintMore: (points: Points) => Paint): { top: Layer; under: Layer } {
+/** `paintMore` colours points the way the others were, and is told where all of the upper layer will be. `finer` is how these were made. */
+export function refine(solid: Solid, points: Points, paint: Paint, finer: number, paintMore: (points: Points, top: Points) => Paint): { top: Layer; under: Layer } {
   const { side } = solid.grid;
   const cubes = cubesOf(solid, points, paint, finer);
   const { count, name, start, contrast, bent, filmed, numberOf } = cubes;
@@ -47,9 +47,6 @@ export function refine(solid: Solid, points: Points, paint: Paint, finer: number
   const wide = pointsOn(solid, PLAIN, plain);
   const large = { points: wide, colour: coloursNear(points, paint, cubes, wide), size: finer / PLAIN };
   const fine = pointsOn(solid, finer * TIMES, chosen);
-  const more = paintMore(fine);
-  // What no picture shows was filled in from around it, which has to do.
-  const small = { points: fine, colour: coloursNear(points, paint, cubes, fine, more), size: 1 / TIMES };
   const [beside, below]: number[][] = [[], []];
   for (let i = 0; i < points.count; i++) {
     const cube = name[numberOf[i]];
@@ -58,7 +55,13 @@ export function refine(solid: Solid, points: Points, paint: Paint, finer: number
     if (!chosen.has(cube)) beside.push(i);
   }
   const before = { points, colour: paint.colour, size: 1 };
-  return { top: together([{ ...before, only: beside }, large, small]), under: together([{ ...before, only: below }, large]) };
+  // The colours of the small ones come last and are put in then.
+  const small = { points: fine, colour: new Float32Array(fine.count * 3), size: 1 / TIMES };
+  const top = together([{ ...before, only: beside }, large, small]);
+  const more = paintMore(fine, top.points);
+  // What no picture shows was filled in from around it, which has to do.
+  top.colour.set(coloursNear(points, paint, cubes, fine, more), (top.points.count - fine.count) * 3);
+  return { top, under: together([{ ...before, only: below }, large]) };
 }
 
 /** The cubes of the grid that the surface passes through, and what each looks like. */

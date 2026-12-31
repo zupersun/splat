@@ -2,11 +2,14 @@
 // Each piece only depends on what it is given, so the outcome is the same as
 // doing them one after the other.
 
+import { turnedByHand, type ByHand } from './byHand';
+import { evenFacings } from './facings';
 import { improve, judge, settleTogether, type Side, type Verdict, type Worth } from './fit';
 import { checkPair, type PairToCheck } from './pairCheck';
 import { comparePictures } from './positions';
 import type { CutShot, ShotOrder } from './shot';
 import { layAll, type Known, type Stray } from './strays';
+import type { Points } from './surface';
 import type { Motion } from './vec';
 
 /** Sides are given by their number in the list the crew was briefed with. */
@@ -17,7 +20,9 @@ export type Piece =
   | { kind: 'shot'; order: ShotOrder }
   | { kind: 'compare'; pictures: Parameters<typeof comparePictures>[0]; only?: number }
   | { kind: 'check'; pairs: PairToCheck[] }
-  | { kind: 'lay'; known: Known; strays: Stray[] };
+  | { kind: 'lay'; known: Known; strays: Stray[] }
+  | { kind: 'byHand'; positions: ByHand }
+  | { kind: 'facings'; grid: Parameters<typeof evenFacings>[0]; points: Points };
 
 type Outcome<P extends Piece> = P extends { kind: 'improve' }
   ? { motion: Motion; misfit: number }
@@ -31,7 +36,11 @@ type Outcome<P extends Piece> = P extends { kind: 'improve' }
           ? ReturnType<typeof checkPair>[]
           : P extends { kind: 'lay' }
             ? ReturnType<typeof layAll>
-            : CutShot | null;
+            : P extends { kind: 'byHand' }
+              ? ReturnType<typeof turnedByHand>
+              : P extends { kind: 'facings' }
+                ? Float32Array
+                : CutShot | null;
 
 export interface Crew {
   /** What the next pieces are about. Forgets the sides before. */
@@ -48,6 +57,8 @@ export function doPiece(sides: Side[], piece: PlainPiece): Outcome<PlainPiece> {
   if (piece.kind === 'judge') return judge(sides[piece.a], sides[piece.b], piece.motion);
   if (piece.kind === 'compare') return comparePictures(piece.pictures, piece.only);
   if (piece.kind === 'check') return piece.pairs.map(checkPair);
+  if (piece.kind === 'byHand') return turnedByHand(piece.positions);
+  if (piece.kind === 'facings') return evenFacings(piece.grid, piece.points);
   if (piece.kind === 'lay') return layAll(piece.known, piece.strays);
   return settleTogether(piece.sides.map((i) => sides[i]), piece.start, piece.tries, piece.spread, piece.worth);
 }

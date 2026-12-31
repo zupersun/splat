@@ -62,3 +62,14 @@ it('takes away what is only a speck in the outlines', () => {
   const speck = { at: SMALL.at, radius: 0.03 };
   expect(kept([BIG, speck], views(() => [BIG, speck]))).toEqual([true, false]);
 });
+
+it('takes away what only lies past the edge of the pictures', () => {
+  const pictures = views(() => [BIG]);
+  // The object is close to the right edge of most pictures, and nobody knows what is beyond that.
+  for (const { outline, size, camera: { R, t, f, cx } } of pictures.slice(0, 9)) {
+    const at = SMALL.at.map((_, k) => R[3 * k] * SMALL.at[0] + R[3 * k + 1] * SMALL.at[1] + R[3 * k + 2] * SMALL.at[2] + t[k]);
+    const column = (f * at[0]) / at[2] + cx;
+    for (let q = 0; q < outline.length; q++) if (Math.abs((q % size) + 0.5 - column) < 14 && !outline[q]) outline[q] = 128;
+  }
+  expect(kept([BIG, SMALL], pictures)).toEqual([true, false]);
+});

@@ -48,9 +48,8 @@ async function scan(pictures = 12) {
   for (let i = 0; i < pictures; i++) await store.addFrame(scanId, i, { image: new Blob([String(i)]), time: i, focus: 1 });
   await store.saveProgress(scanId, { tap: { picture: 0, x: 0.5, y: 0.5 } });
   const outliner = new FakeOutliner();
-  const run = async (newTap?: Tap, signal = new AbortController().signal, live?: LiveOutlines) => {
+  const run = async (newTap?: Tap, signal = new AbortController().signal, live?: LiveOutlines, states: State[] = []) => {
     outliner.calls = [];
-    const states: State[] = [];
     const work = { store, scanId, outliner: outliner.real, live, readFrames: () => store.frames(scanId), unsaved: { splat: null }, signal, mayReload: () => mayReload, show: (state: State) => states.push(state) };
     await build(work, newTap && { tap: newTap, ...FakeOutliner.pick(newTap.picture) });
     return states;
@@ -88,6 +87,34 @@ it('forgets the last object once the new one is saved', async () => {
   const { tap, before } = await store.progress(scanId);
   expect(tap?.picture).toBe(5);
   expect(before).toBeUndefined();
+});
+
+it('shows the object before it deletes earlier scans, and ends once they are gone', async () => {
+  const { store, scanId, run } = await scan();
+  const earlier = await store.createScan({ width: 1, height: 1, label: '' });
+  const states: State[] = [];
+  const remove = store.remove.bind(store);
+  let shown: State | undefined;
+  vi.spyOn(store, 'remove').mockImplementation((ids) => { shown = states.at(-1); return remove(ids); });
+  await run(undefined, undefined, undefined, states);
+  expect(shown).toMatchObject({ name: 'done', kept: true });
+  expect(await store.has(earlier)).toBe(false);
+  expect((await store.progress(scanId)).result).toBeDefined();
+});
+
+it('keeps a scan that is started as soon as the object shows', async () => {
+  const { store, scanId, run } = await scan();
+  const earlier = await store.createScan({ width: 1, height: 1, label: '' });
+  let next: Promise<number> | undefined;
+  const states: State[] = [];
+  states.push = (state) => {
+    if (state.name === 'done') next = store.createScan({ width: 1, height: 1, label: '' });
+    return 0;
+  };
+  await run(undefined, undefined, undefined, states);
+  const started = await next!;
+  expect((await store.scans()).map(({ id }) => id)).toEqual([scanId, started]);
+  expect(started).toBeGreaterThan(earlier);
 });
 
 it('keeps the outline that a new tap picked, so that the next build knows every picture', async () => {

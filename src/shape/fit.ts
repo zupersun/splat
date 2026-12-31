@@ -5,6 +5,7 @@
 
 import type { DepthMap } from './depth';
 import { distanceToOutline } from './grid';
+import { MIRROR, ownShare } from './own';
 import type { Paint } from './paint';
 import type { Points } from './surface';
 import { add, chain, dice, levelAxes, move, multiply, positionOf, scale, solveSystem, subtract, turn, turnAround, undo, type Camera, type Motion, type Vec3 } from './vec';
@@ -23,6 +24,8 @@ export interface Side {
   /** The pattern there, with the average taken out and scaled to length 1. All 0 on plain areas. */
   pattern: Float32Array;
   looks: Look[];
+  /** How far its colours are its own and not those of the room, from 0 to 1. Null when it was filmed from too few directions to tell. */
+  own: number | null;
 }
 
 interface Look {
@@ -93,26 +96,36 @@ export function sideOf(
     setTint(tint, n * 3, colour[i * 3], colour[i * 3 + 1], colour[i * 3 + 2]);
   });
   const n = Math.min(maps.length, wantLooks);
-  const every = looksOf(points, maps, reach);
+  const { looks: every, own } = knownOf(points, filmed, maps, reach);
   const looks = Array.from({ length: n }, (_, i) => every[Math.floor(((i + 0.5) * maps.length) / n)]);
-  return { centre, reach, up, count, at, facing, tint, ...patternsOf(at, facing, every, reach), looks };
+  return { centre, reach, up, count, at, facing, tint, ...patternsOf(at, facing, every, reach), looks, own };
 }
 
-/** The pictures of a position, made ready for comparing. Kept for as long as its points are, because every position is thinned out several times. */
-const ready = new WeakMap<Points, Look[]>();
+/** The pictures of a position, made ready for comparing, and what they say of its colours. Kept for as long as its points are, because every position is thinned out several times. */
+const ready = new WeakMap<Points, Pick<Side, 'looks' | 'own'>>();
 
-function looksOf(points: Points, maps: DepthMap[], reach: number): Look[] {
-  let looks = ready.get(points);
-  if (looks) return looks;
-  looks = maps.map(({ view, depth, agree }): Look => {
+function knownOf(points: Points, filmed: Uint8Array, maps: DepthMap[], reach: number): Pick<Side, 'looks' | 'own'> {
+  const before = ready.get(points);
+  if (before) return before;
+  const looks = maps.map(({ view, depth, agree }): Look => {
     const tints = new Float32Array(view.rgb.length);
     for (let q = 0; q < tints.length; q += 3) setTint(tints, q, view.rgb[q] / 255, view.rgb[q + 1] / 255, view.rgb[q + 2] / 255);
     return { camera: view.camera, from: positionOf(view.camera), size: view.size, edge: distanceToOutline(view), depth, agree, tint: tints, light: lightOf(view) };
   });
   for (const look of looks) look.agree = trusted(look, points, reach);
-  ready.set(points, looks);
-  return looks;
+  const known = { looks, own: ownShare(points, maps, reach, filmed) };
+  ready.set(points, known);
+  return known;
 }
+
+/** What two positions of one object say together about whose its colours are. While nobody knows, they are its own. */
+function ownOf(sides: Pick<Side, 'own'>[]): number {
+  const told = sides.flatMap(({ own }) => (own === null ? [] : [own]));
+  return told.length ? told.reduce((sum, own) => sum + own, 0) / told.length : 1;
+}
+
+/** Whether what shows on it is mostly the room. Its colours then look the same in every way that its outlines allow, and prove none of them. */
+export const mirrors = (sides: Pick<Side, 'own'>[]): boolean => ownOf(sides) < MIRROR;
 
 /**
  * Depths that this position's own surface does not contradict. In a glazed mug
@@ -244,7 +257,9 @@ interface Tints {
  * through here, so it makes no lists and takes none apart (`const [a, b] = …`):
  * in Safari that took longer than the calculation.
  */
-function misfits(a: Side, b: Side, r: Motion, worth: Worth, out?: Float32Array, tints?: Tints): number {
+function misfits(a: Side, b: Side, r: Motion, whole: Worth, out?: Float32Array, tints?: Tints): number {
+  const own = whole.tint || whole.pattern ? ownOf([a, b]) : 0;
+  const worth = { tint: whole.tint * own, pattern: whole.pattern * own };
   if (!worth.tint && !worth.pattern && !tints) return misfitsInShape(a, b, r, out);
   const seen = new Float32Array(SPOTS);
   const { R, t } = r;
@@ -419,12 +434,14 @@ export interface Verdict {
 export function judge(a: Side, b: Side, r: Motion): Verdict {
   const tints: Tints = { count: 0, clashing: 0, certain: 0, unlike: 0, compared: 0, few: 0 };
   const shape = misfits(a, b, r, SHAPE_ONLY, undefined, tints) + misfits(b, a, undo(r), SHAPE_ONLY, undefined, tints);
+  // Colours of the room neither speak for a way nor against it.
+  const own = ownOf([a, b]);
   return {
     shape,
-    clash: tints.count ? tints.clashing / tints.count : 0,
-    surelyClash: tints.count ? tints.certain / tints.count : 0,
+    clash: tints.count ? (own * tints.clashing) / tints.count : 0,
+    surelyClash: tints.count ? (own * tints.certain) / tints.count : 0,
     pattern: tints.compared ? tints.unlike / tints.compared : 1,
-    alike: Math.max(0, tints.compared - tints.unlike) / (tints.compared + tints.few),
+    alike: (own * Math.max(0, tints.compared - tints.unlike)) / (tints.compared + tints.few),
     shown: tints.count / Math.max(1, a.looks.length * b.count + b.looks.length * a.count),
   };
 }

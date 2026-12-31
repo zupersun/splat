@@ -15,7 +15,7 @@ import { FrameAnalyzer, type FrameStats } from './frameAnalysis';
 import { FramePicker, typicalDistance } from './framePicker';
 import { chooseHint, type Hint } from './guidance';
 import { MAX_FRAMES, MIN_FRAMES } from './limits';
-import { Lights, type Shown } from './lights';
+import { Lights, type Glance, type Shown } from './lights';
 import { LookAhead } from './lookAhead';
 import { Coverage, type Progress } from './coverage';
 import { MotionSensor, upFrom, type Quaternion } from './motion';
@@ -106,7 +106,9 @@ export class ScanSession {
   private first: { image: Promise<Blob>; turn: Quaternion | undefined; turned?: Turned } | undefined;
   private outliner: Outliner | undefined;
   private live: LiveOutlines | undefined;
-  private seenLast: ImageData | undefined;
+  private seenLast: Glance | undefined;
+  /** When the camera's picture on the screen came, and how the phone was held then. The dots go by the same picture that people see. */
+  private shownNow: { time: number; turn: Quaternion | undefined } = { time: 0, turn: undefined };
   /** Where the object of the last outline is now. */
   private spot: Spot | undefined;
   private doubts = new Doubts();
@@ -426,6 +428,8 @@ export class ScanSession {
         // No space left, most likely. The pictures matter more, and the build has these already or makes them again.
         this.store.saveOutline(scanId, picture, outlinesOf(tap), outline).catch(() => {});
         if (this.ended) return;
+        // Nothing is left to outline, and finding the cameras takes memory as well.
+        if (this.isFull && picture === this.frameCount - 1) outliner.close();
         this.sawOutline(picture, outline);
         if (picture < this.litFrom) return;
         this.outlined = picture;
@@ -437,8 +441,8 @@ export class ScanSession {
         this.waiting.delete(picture);
         this.spot = small && new Spot(small, outline);
         // Too late to say where the object is by now. Better no border than one beside it.
-        if (!small) return this.drifted(null);
-        this.lights.found(outline, this.turns[picture]);
+        if (!small) return this.handlers.onDrift(null);
+        this.lights.found(outline, this.turns[picture], small);
         this.handlers.onOutline(picture, outline);
         // What was tapped is a still, and the phone may point elsewhere by now.
         if (picture > 0) this.sight.answered(outline.mask !== null);
@@ -474,14 +478,18 @@ export class ScanSession {
 
   /** Keeps the light on the object between one outline and the next. False when its colours are not to be found. */
   private follow(): boolean {
-    if (!this.spot || !this.seenLast) return false;
-    const moved = this.spot.find(this.seenLast);
-    this.drifted(moved);
+    if (!this.seenLast) return false;
+    if (!this.spot) {
+      this.lights.drifted(null, this.seenLast);
+      return false;
+    }
+    const moved = this.spot.find(this.seenLast.picture);
+    this.drifted(moved, this.seenLast);
     return moved !== null;
   }
 
-  private drifted(moved: { dx: number; dy: number } | null): void {
-    this.lights.drifted(moved);
+  private drifted(moved: { dx: number; dy: number } | null, seen?: Glance): void {
+    this.lights.drifted(moved, seen);
     this.handlers.onDrift(moved);
   }
 
@@ -495,7 +503,7 @@ export class ScanSession {
   get lit(): Shown | null {
     if (this.ended || this.pausedAt !== undefined || this.isTurning) return null;
     this.lights.catchUp();
-    return this.lights.now(this.motion.latest);
+    return this.lights.now(this.shownNow.turn, this.shownNow.time);
   }
 
   /** The size of the pictures as they are kept, which `lit` goes by. */
@@ -511,6 +519,7 @@ export class ScanSession {
     if (this.ended || this.pausedAt !== undefined) return;
     this.nextFrame = this.video.requestVideoFrameCallback((time) => {
       const now = this.clock(time);
+      this.shownNow = { time: now, turn: this.motion.latest };
       if (now - this.lastAnalysis >= ANALYSIS_INTERVAL_MS) this.look(now);
       this.waitForFrame();
     });
@@ -533,9 +542,9 @@ export class ScanSession {
     }
     const pixels = this.smallNow();
     const stats = this.analyzer.analyze(pixels.data);
-    this.seenLast = pixels;
+    const { turn } = this.shownNow;
+    this.seenLast = { picture: pixels, turn, time: now };
     const found = this.follow();
-    const turn = this.motion.latest;
     const { isBestSoFar, keep } = this.picker.add(stats, now, turn, this.coverage.pace(MAX_FRAMES - this.frameCount, this.frameCount - this.understood, this.isKnownView(turn)), this.place);
     const taken = this.clock() - this.startedAt;
     this.updateHint(stats, now);
@@ -586,10 +595,10 @@ export class ScanSession {
     return this.frameCount >= MAX_FRAMES;
   }
 
-  /** Whoever has filmed enough and takes no more pictures is probably done. The time until that is certain is used to find the cameras. */
+  /** Whoever has filmed enough and takes no more pictures is probably done, and a full scan gets none for certain. The time until the end is used to find the cameras. */
   private solveIfOver(now: number): void {
     const { frameCount } = this;
-    if (this.ended || frameCount < MIN_FRAMES || !this.coverage.mayEnd || now - this.keptAt < PERHAPS_DONE_MS) return;
+    if (this.ended || frameCount < MIN_FRAMES || (!this.isFull && (!this.coverage.mayEnd || now - this.keptAt < PERHAPS_DONE_MS))) return;
     if (this.perhapsAll === frameCount || this.ahead.behind || this.outlined !== frameCount - 1) return;
     this.perhapsAll = frameCount;
     this.live?.options.solving?.perhapsAll(this.turns, this.pauses);

@@ -3,7 +3,7 @@
 
 import type { DepthMap } from './depth';
 import type { Shot, View } from './shot';
-import { cross, normalize, scale, turn, undo, type Motion, type Vec3 } from './vec';
+import { cross, dot, multiply, normalize, scale, subtract, transpose, turn, undo, type Mat3, type Motion, type Vec3 } from './vec';
 
 const [WIDTH, HEIGHT, FOCAL] = [540, 960, 760];
 const COLOURS = [[0.8, 0.2, 0.2], [0.9, 0.6, 0.1], [0.9, 0.9, 0.9], [0.8, 0.8, 0.2], [0.2, 0.3, 0.8], [0.2, 0.7, 0.3]];
@@ -27,10 +27,14 @@ export interface Looks {
   pocket?: { half: number; deep: number };
   /** The front has no pattern. */
   plain?: boolean;
+  /** It has no colours of its own, and shows the room like chrome. */
+  mirror?: boolean;
+  /** A corner is cut off, across this direction and so far from the middle. */
+  cut?: { way: Vec3; at: number };
 }
 
 /** What the camera sees along a ray. */
-function hit(half: Vec3, camera: Motion, x: number, y: number, { pocket, plain }: Looks = {}): { depth: number; colour: Vec3 } | null {
+function hit(half: Vec3, camera: Motion, x: number, y: number, { pocket, plain, cut }: Looks = {}, toRoom?: Mat3): { depth: number; colour: Vec3 } | null {
   const { R, t: from } = undo(camera);
   const way = turn(R, [x, y, 1]);
   let [near, far, axis] = [-Infinity, Infinity, 0];
@@ -38,6 +42,13 @@ function hit(half: Vec3, camera: Motion, x: number, y: number, { pocket, plain }
     const [a, b] = [(-half[k] - from[k]) / way[k], (half[k] - from[k]) / way[k]].sort((p, q) => p - q);
     if (a > near) [near, axis] = [a, k];
     far = Math.min(far, b);
+  }
+  let facing = [0, 1, 2].map((k) => (k === axis ? 1 : 0)) as Vec3;
+  if (cut) {
+    const towards = dot(cut.way, way);
+    const there = (cut.at - dot(cut.way, from)) / towards;
+    if (towards > 0) far = Math.min(far, there);
+    else if (there > near) [near, facing] = [there, normalize(cut.way)];
   }
   if (near > far) return null;
   let at = from.map((v, k) => v + way[k] * near);
@@ -49,6 +60,10 @@ function hit(half: Vec3, camera: Motion, x: number, y: number, { pocket, plain }
     near = Math.min(...ends);
     axis = ends.indexOf(near);
     at = from.map((v, k) => v + way[k] * near);
+  }
+  if (toRoom) {
+    const [a, b, c] = turn(toRoom, normalize(subtract(way, scale(facing, 2 * dot(way, facing))))).map((v) => Math.floor(v / 0.12));
+    return { depth: near, colour: [0, 1, 2].map((k) => 0.1 + 0.8 * noise(a + k, b, c)) as Vec3 };
   }
   const side = axis * 2 + (at[axis] > 0 ? 1 : 0);
   const [u, v] = at.filter((_, k) => k !== axis).map((p) => Math.floor(p / 0.08));
@@ -66,9 +81,10 @@ export function shoot(half: Vec3, truth: Motion, believed: Motion, picture: numb
   const k = size / across;
   const camera: TrueCamera = { ...believed, truth, f: FOCAL * k, cx: (WIDTH / 2 - x) * k, cy: (HEIGHT / 2 - y) * k };
   const rgba = new Uint8ClampedArray(size * size * 4);
+  const toRoom = looks.mirror ? multiply(transpose(believed.R), truth.R) : undefined;
   for (let q = 0; q < size * size; q++) {
     const [u, v] = [(q % size) + 0.5, Math.floor(q / size) + 0.5];
-    const seen = hit(half, truth, (u - camera.cx) / camera.f, (v - camera.cy) / camera.f, looks);
+    const seen = hit(half, truth, (u - camera.cx) / camera.f, (v - camera.cy) / camera.f, looks, toRoom);
     const on = wrong ? Math.hypot(u / size - 0.5, v / size - 0.5) < 0.4 : seen;
     rgba.set([...(seen?.colour ?? [0.3, 0.3, 0.3]).map((c) => c * 255), on ? 255 : 0], q * 4);
   }

@@ -10,6 +10,13 @@ import { add, chain, cross, dot, length, nearestTo, normalize, percentile, posit
 const WIDEST = 1.3;
 /** Pixels. An outline this close to the end of the picture may be cut off. */
 const CUT_OFF = 3;
+/**
+ * Where the picture cuts the object off, its outline is rounded over up to so much of the picture's width, and the
+ * outermost corner there is not one of the object. On a chrome case it was up to 12 of 270 pixels from the edge.
+ * Only for telling whether the object was turned: with it, positions of a white case were lined up a little otherwise,
+ * and the gap below its lid was filled.
+ */
+const ROUNDED = 0.05;
 /** Outline values above this are on the object. Exactly this much means unknown, see shot.ts. */
 const HALF = 128;
 /** Reaches are counted with this much room around the object, see place.ts. */
@@ -118,7 +125,14 @@ function readHull({ rgba, size, camera, edge }: Shot): Hull {
 export function cornersOf({ mask, width, height }: Outline, wide: number): { n: number; x: Float32Array; y: Float32Array; cutOff: boolean[] } {
   const hull = outermost(edgeOf((x, y) => mask[y * width + x], width, height));
   const [x, y] = [0, 1].map((k) => Float32Array.from(hull, (point) => (point[k] * wide) / width));
-  return { n: hull.length, x, y, cutOff: hull.map(([u, v]) => u < 1 || v < 1 || u > width - 1 || v > height - 1) };
+  return { n: hull.length, x, y, cutOff: cutFrom(hull, width, height) };
+}
+
+/** Which corners may be cut off: those at the picture's edge, and those near an edge that the outline touches. */
+function cutFrom(hull: [number, number][], width: number, height: number): boolean[] {
+  const inside = hull.map(([u, v]) => [u, v, width - u, height - v]);
+  const touched = [0, 1, 2, 3].map((side) => inside.some((far) => far[side] < 1));
+  return inside.map((far) => far.some((d, side) => touched[side] && d < Math.max(1, ROUNDED * width)));
 }
 
 /** Where the outline starts and ends in every row and column. */

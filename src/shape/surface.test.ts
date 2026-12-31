@@ -1,8 +1,8 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { carve } from './grid';
 import { placeOf } from './place';
 import { viewOf } from './shot';
-import { isInside, joinDepths, pointsOn, strandsIn } from './surface';
+import { finishIf, inSteps, isInside, joinDepths, joinInSteps, pointsOn, prepareToJoin, strandsIn } from './surface';
 import { ring, shoot, trueDepths, type Looks } from './testBox';
 import type { Vec3 } from './vec';
 
@@ -29,6 +29,27 @@ it('fills the outlines, even where the depths say that something is missing', ()
   expect(inside / all).toBeGreaterThan(0.8);
   // And not more than that.
   for (const p of [[0.56, 0, 0], [0, 0.36, 0], [0, 0, 0.26]]) expect(isInside(solid, p[0], p[1], p[2])).toBe(false);
+});
+
+it('puts nothing where the pictures end', () => {
+  const level = ring(12, 0).map((camera, i) => shoot(HALF, camera, camera, i));
+  const above = ring(8, 12).map((camera, i) => shoot(HALF, camera, camera, 12 + i));
+  // The level ones end right above the box. From above, what is over it hides in front of it.
+  for (const shot of level) {
+    const { camera: { R, t, f, cy }, size, rgba, edge } = shot;
+    const top = Math.floor(Math.min(...[-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => {
+      const at = [a * HALF[0], b * HALF[1], c * HALF[2]];
+      const [y, z] = [1, 2].map((k) => R[3 * k] * at[0] + R[3 * k + 1] * at[1] + R[3 * k + 2] * at[2] + t[k]);
+      return (f * y) / z + cy;
+    }))))) - 1;
+    for (let q = 0; q < top * size; q++) rgba[4 * q + 3] = 128;
+    edge.top = top;
+  }
+  const shots = [...level, ...above];
+  const place = placeOf(shots, []);
+  const solid = joinDepths(trueDepths(HALF, shots.map((shot) => viewOf(shot, 96))), place, carve(shots, place, 64));
+  expect(isInside(solid, 0, 0.27, 0)).toBe(true);
+  for (const y of [0.36, 0.42, 0.48]) for (const side of [-1, 1]) expect(isInside(solid, 0, side * y, 0)).toBe(false);
 });
 
 it('pushes out a shallow dent that many pictures see close to their outlines', () => {
@@ -101,8 +122,8 @@ it('closes a wide hole that a highlight bored into a plain side, though all pict
   expect(inside(0, 0, 0.25)).toBe(false);
 });
 
-it.each([true, false])('leaves a real hollow open, as wide and as deep as that (in a plain side: %s)', (plain) => {
-  const inside = filmed({ plain, pocket: { half: 0.12, deep: 0.15 } });
+it.each<[string, Looks]>([['a plain side', { plain: true }], ['a printed side', {}], ['a mirror', { mirror: true }]])('leaves a real hollow open, as wide and as deep as that, in %s', (_, looks) => {
+  const inside = filmed({ ...looks, pocket: { half: 0.12, deep: 0.15 } });
   for (const [x, y] of [[0, 0], [0.05, 0], [0, -0.05]]) expect(inside(x, y, 0.12)).toBe(false);
   expect(inside(0, 0, 0)).toBe(true);
 });
@@ -157,4 +178,29 @@ it('does not sink in where a plain side looks too deep to every picture', () => 
   expect(sunk[Math.floor(sunk.length * 0.9)]).toBeLessThan(0.02);
   // And it does not bulge by more than a cube.
   expect(sunk[0]).toBeGreaterThan(-0.027);
+});
+
+describe('joinInSteps', () => {
+  const shots = [...ring(12, 0.6), ...ring(8, 2, 10)].map((camera, i) => shoot(HALF, camera, camera, i));
+  const place = placeOf(shots, []);
+  const grid = carve(shots, place, 48);
+  // With a dent, so that every step has something to do.
+  const maps = trueDepths(HALF, shots.map((shot) => viewOf(shot, 96))).map((map) => ({ ...map, depth: map.depth.map((d, q) => (d && Math.abs(Math.floor(q / 96) - 48) < 12 ? d + 0.12 : d)) }));
+  const prepared = () => inSteps(prepareToJoin(maps.map(({ view }) => view), place, grid));
+
+  it('gives the same as all at once, however much of it was prepared', () => {
+    const { distance } = joinDepths(maps, place, grid);
+    for (const steps of [0, 5, 1000]) {
+      const some = prepared();
+      for (let k = 0; k < steps; k++) some.step();
+      expect(inSteps(joinInSteps(maps, place, grid, some.finish())).finish().distance).toEqual(distance);
+    }
+  });
+
+  it('stops soon after nobody wants it any more', async () => {
+    let asked = 0;
+    expect(await finishIf(() => ++asked < 3, joinInSteps(maps, place, grid, prepared().finish()))).toBeNull();
+    expect(asked).toBe(3);
+    expect((await finishIf(() => true, joinInSteps(maps, place, grid, prepared().finish())))!.distance).toEqual(joinDepths(maps, place, grid).distance);
+  });
 });

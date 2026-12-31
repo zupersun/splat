@@ -59,8 +59,8 @@ const MOST_STRETCH = 1.4;
 const ROOM = 1.2;
 /** Smaller than this, in pixels, says too little. */
 const SMALLEST = 24;
-/** Outline value where there is no picture: neither object nor not. */
-const UNKNOWN = 128;
+/** Outline value where there is no picture: neither object nor not. Whoever asks where the object is for sure looks for more than this. */
+export const UNKNOWN = 128;
 /** Extra pixels to sample from when straightening. */
 const LENS_MARGIN = 0.08;
 
@@ -112,7 +112,16 @@ export interface ShotOrder {
   pixels: number;
 }
 /** A shot without what is known already. */
-export type CutShot = Omit<Shot, 'picture' | 'features' | 'rays'>;
+export interface CutShot extends Omit<Shot, 'picture' | 'features' | 'rays'> {
+  /** How wide the picture is that it was cut out of, and how many of the shot's pixels go on one of those. */
+  from: { wide: number; shrink: number };
+}
+
+/** In pixels of the shot, for a focal length in those of a picture `width` wide. */
+const focalIn = ({ wide, shrink }: CutShot['from'], focal: number, width: number) => ((focal * wide) / width) * shrink;
+
+/** The same, taken through a lens with another focal length. Only for one that does not bend the picture, or the pixels would change. */
+export const withFocal = (shot: CutShot, focal: number, width: number): CutShot => ({ ...shot, camera: { ...shot.camera, f: focalIn(shot.from, focal, width) } });
 
 /** The object cut out of the pictures. Where each was taken from is not in it yet. */
 export interface CutOut {
@@ -129,14 +138,13 @@ export const pixelsOf = (cut?: CutOut) => cut?.shots.flatMap((shot) => (shot ? [
 export async function cutShot({ image, outline, pose, focal, width, lens, pixels }: ShotOrder): Promise<CutShot | null> {
   const picture = await createImageBitmap(image);
   try {
-    return cutWindow(picture, outline, pose, (focal * picture.width) / width, lens, pixels);
+    return cutWindow(picture, outline, pose, focal, width, lens, pixels);
   } finally {
     picture.close();
   }
 }
 
-/** `focal` is in pixels of the whole picture. */
-function cutWindow(image: ImageBitmap, outline: Outline, pose: Motion, focal: number, lens: Lens, pixels: number): CutShot | null {
+function cutWindow(image: ImageBitmap, outline: Outline, pose: Motion, focal: number, width: number, lens: Lens, pixels: number): CutShot | null {
   const window = windowAround(outline, image.width);
   if (!window) return null;
   const { size, stretch } = shotSize(outline, window, pixels);
@@ -153,9 +161,11 @@ function cutWindow(image: ImageBitmap, outline: Outline, pose: Motion, focal: nu
   const source = context.getImageData(0, 0, full, full).data;
   canvas.width = canvas.height = 0; // iOS frees canvas memory late otherwise.
 
-  const camera: Camera = { R: pose.R, t: pose.t, f: focal * shrink, cx: (image.width / 2 - window.x) * shrink, cy: (image.height / 2 - window.y) * shrink };
-  const at = (v: number, from: number) => (v - from) * shrink;
+  const from = { wide: image.width, shrink };
+  const camera: Camera = { R: pose.R, t: pose.t, f: focalIn(from, focal, width), cx: (image.width / 2 - window.x) * shrink, cy: (image.height / 2 - window.y) * shrink };
+  const at = (v: number, start: number) => (v - start) * shrink;
   return {
+    from,
     camera,
     size,
     stretch,
@@ -179,14 +189,16 @@ export function straighten(
   const out = new Uint8ClampedArray(size * size * 4);
   const grow = window.size / size;
   const shrink = outline.width / window.picture;
+  const isStraight = !k1 && !k2;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const nx = (x + 0.5 - cx) / f;
       const ny = (y + 0.5 - cy) / f;
       const r2 = nx * nx + ny * ny;
       const bend = 1 + k1 * r2 + k2 * r2 * r2;
-      const u = nx * bend * f + cx;
-      const v = ny * bend * f + cy;
+      // Without a bend, exactly where it is, whatever the focal length.
+      const u = isStraight ? x + 0.5 : nx * bend * f + cx;
+      const v = isStraight ? y + 0.5 : ny * bend * f + cy;
       const to = (y * size + x) * 4;
       if (blend(source, full, u - 0.5 + margin, v - 0.5 + margin, out, to)) {
         out[to + 3] = sample(outline, (window.x + u * grow) * shrink - 0.5, (window.y + v * grow) * shrink - 0.5);

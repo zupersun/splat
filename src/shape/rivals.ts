@@ -3,7 +3,7 @@
 // outlines is tried here, and what is on the surface decides. When that says
 // too little, it is better to know than to guess.
 
-import { judge, type Middle, type Side, type Verdict } from './fit';
+import { judge, mirrors, type Middle, type Side, type Verdict } from './fit';
 import type { Paint } from './paint';
 import type { Axis } from './spin';
 import type { Points } from './surface';
@@ -155,8 +155,8 @@ export function tryTurns({ motions, bunches }: Pick<Given, 'motions' | 'bunches'
 /** Lays every bunch on any other side of a box. */
 export function trySides({ motions, bunches, middle }: Given, sides: Side[], possible: Possible): Choice {
   const list = [...new Set(bunches)];
-  // Something plain looks the same either way, so there is nothing to doubt.
-  const plain = sides.every(isPlain);
+  // Something plain looks the same either way, and so does a mirror, so there is nothing to doubt.
+  const plain = sides.every(isPlain) || mirrors(sides);
   let now = motions;
   const unsure = new Set<number>();
   for (const bunch of list.slice(1)) {

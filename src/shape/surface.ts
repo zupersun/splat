@@ -7,7 +7,7 @@ import { iron } from './iron';
 import { keepPieces } from './pieces';
 import type { Place } from './place';
 import { refused } from './refused';
-import type { View } from './shot';
+import { UNKNOWN, type View } from './shot';
 import { smoothShape, type SmoothShape } from './smoothShape';
 import { normalize, positionOf, type Vec3 } from './vec';
 
@@ -109,13 +109,64 @@ const OUTLINES_AGAINST = 0.12;
  * rough shapes that are joined: what joining takes for a match was measured without it.
  */
 export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = true): Solid {
-  const { side, allowed } = grid;
+  return inSteps(joinInSteps(maps, place, grid, inSteps(prepareToJoin(maps.map((m) => m.view), place, grid, fill)).finish())).finish();
+}
+
+/** What joining needs to know of the pictures besides their depths. */
+export interface Outlined {
+  /** Cubes in and right around what the outlines allow. */
+  near: Uint8Array;
+  /** For every picture, how far each pixel is from the outline. */
+  edges: Float32Array[];
+  /** See outlineDistance. */
+  limit: Float32Array;
+  /** See emptyVote. Null without `fill`. */
+  emptyVotes: Float32Array[] | null;
+}
+
+/** In steps of a few milliseconds, for while the graphics chip measures the depths. */
+export function* prepareToJoin(views: View[], place: Place, grid: Grid, fill = true): Generator<void, Outlined> {
+  const near = grow(grid.allowed, grid.side, 2);
+  const edges: Float32Array[] = [];
+  const emptyVotes: Float32Array[] = [];
+  for (const view of views) {
+    edges.push(distanceToOutline(view));
+    if (fill) emptyVotes.push(emptyVote(view));
+    yield;
+  }
+  const limit = yield* outlineDistance(views, edges, place, grid, near, place.reach * CUT_OFF);
+  return { near, edges, limit, emptyVotes: fill ? emptyVotes : null };
+}
+
+/** Work in steps that can be begun early. `finish` does all that is left at once. */
+export function inSteps<T>(steps: Generator<void, T>): { step(): void; finish(): T } {
+  let last: IteratorResult<void, T> | undefined;
+  const step = () => { if (!last?.done) last = steps.next(); };
+  return {
+    step,
+    finish() {
+      while (!last?.done) step();
+      return last.value;
+    },
+  };
+}
+
+/** Stops between two steps, with null, once `isWanted` says no. Others in this worker get their turn there. */
+export async function finishIf<T>(isWanted: () => boolean, steps: Generator<void, T>): Promise<T | null> {
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+    await new Promise((resolve) => setTimeout(resolve));
+    if (!isWanted()) return null;
+  }
+}
+
+/** The same as joinDepths, bit by bit, for when it may turn out to be of no use. */
+export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near, edges, limit, emptyVotes }: Outlined): Generator<void, Solid> {
+  const { side } = grid;
+  const fill = !!emptyVotes;
   const cutOff = place.reach * CUT_OFF;
-  const near = grow(allowed, side, 2);
-  const edges = maps.map((m) => distanceToOutline(m.view));
-  const limit = outlineDistance(maps.map((m) => m.view), edges, place, grid, near, cutOff);
   const views = maps.map((m) => m.view);
-  const emptyVotes = fill ? views.map(emptyVote) : null;
   const { voted, held } = vote(maps, limit, grid, near, cutOff, emptyVotes);
   const inner = within(near, side);
   const box = boxAround(near, side, 1);
@@ -126,14 +177,18 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
     return { followed, distance };
   };
   let { followed, distance } = settle(voted, FOLLOW_ROUNDS);
+  if (fill) yield;
   if (emptyVotes) {
     // The same again, with the smooth shape having a say where there is no print, and that wherever the pictures do not mind.
     const measured = distance;
     const [depthsSay, depthsHold] = [voted.slice(), held.slice()];
-    const again = vote(maps, limit, grid, near, cutOff, emptyVotes, smoothShape(maps, emptyVotes, edges, grid));
+    const shape = smoothShape(maps, emptyVotes, edges, grid);
+    yield;
+    const again = vote(maps, limit, grid, near, cutOff, emptyVotes, shape);
     voted.set(again.voted);
     held.set(again.held);
     ({ followed, distance } = settle(voted, FOLLOW_ROUNDS));
+    yield;
     const back = refused(measured, distance, views, grid, grid.cell / cutOff);
     let any = false;
     for (let j = 0; j < back.length; j++) {
@@ -143,6 +198,7 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
       held[j] = depthsHold[j];
     }
     if (any) ({ followed, distance } = settle(voted, FOLLOW_ROUNDS));
+    yield;
   }
   for (let round = 0; fill && round < LID_ROUNDS; round++) {
     const lids = lidsOn(distance, limit, views, grid, grid.cell / cutOff);
@@ -152,10 +208,11 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
       held[j] = LID_HELD;
     });
     ({ followed, distance } = settle(followed, FILL_FOLLOW));
+    yield;
   }
   const hits = views.map(({ size }) => new Int32Array(size * size).fill(-1));
   const putBack = new Set<number>();
-  const inside = edges.map((away) => pixelsWithin(away, WELL_INSIDE));
+  const inside = edges.map((away, j) => pixelsWithin(away, WELL_INSIDE, views[j]));
   for (let round = 0; fill && round < FILL_ROUNDS; round++) {
     const missed = missedBy(distance, limit, views, inside.map((list) => list.slice()), hits, grid, 1);
     if (!round) for (const j of pitsIn(distance, limit, held, side)) missed.add(j);
@@ -173,9 +230,10 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
     for (const j of missed) putBack.add(j);
     for (const j of putBack) held[j] = 1;
     ({ followed, distance } = settle(followed, FILL_FOLLOW));
+    yield;
   }
   // A push only ever adds to the object, so a line that hits it once is not looked at again.
-  const open = edges.map((away) => pixelsWithin(away, NEARLY_INSIDE));
+  const open = edges.map((away, j) => pixelsWithin(away, NEARLY_INSIDE, views[j]));
   for (let round = 0; fill && round < PUSHES; round++) {
     const missed = missedBy(distance, limit, views, open, hits, grid, AGREE_MISSING);
     if (!missed.size) break;
@@ -183,6 +241,7 @@ export function joinDepths(maps: DepthMap[], place: Place, grid: Grid, fill = tr
     for (const j of missed) push[j] = PUSH * (Math.max(0, distance[j]) + FILL_STEP);
     evenOut(push, side, boxAround(push, side, 3 * SPREAD));
     for (let j = 0; j < push.length; j++) if (push[j]) distance[j] = Math.max(limit[j], distance[j] - push[j]);
+    yield;
   }
   if (fill) {
     // Ironing takes strands away. They stay as they are.
@@ -322,10 +381,13 @@ function insert(says: Float64Array, worths: Float64Array, n: number, say: number
   return n + 1;
 }
 
-/** The pixels at most `most` away from the outline. Inside it, that is below zero. */
-function pixelsWithin(away: Float32Array, most: number): Int32Array {
+/**
+ * The pixels at most `most` away from the outline. Inside it, that is below zero. Not those past the
+ * end of the picture: nobody knows of an object there, and filling them put scraps beside a bottle.
+ */
+function pixelsWithin(away: Float32Array, most: number, { outline }: View): Int32Array {
   const out: number[] = [];
-  away.forEach((d, q) => d <= most && out.push(q));
+  away.forEach((d, q) => d <= most && outline[q] !== UNKNOWN && out.push(q));
   return Int32Array.from(out);
 }
 
@@ -540,15 +602,19 @@ export function grow(marked: Uint8Array, side: number, steps: number): Uint8Arra
   return out;
 }
 
+/** Layers of cubes that are looked at in one step. */
+const LAYERS = 8;
+
 /** How far each cube is from where the outlines and the table end the object. */
-function outlineDistance(views: View[], edges: Float32Array[], { up, floor }: Place, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number): Float32Array {
+function* outlineDistance(views: View[], edges: Float32Array[], { up, floor }: Place, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number): Generator<void, Float32Array> {
   const out = new Float32Array(side ** 3).fill(1);
   /** The largest so far, largest first. No more are needed to tell what most of them allow. */
   const largest = new Float64Array(views.length + 1);
   const most = overlooked(views.length) + 1;
   const mayBeAgainst = Math.max(views.length > ENOUGH_OTHERS ? 1 : 0, views.length * OUTLINES_AGAINST);
-  let i = 0;
-  for (let c = 0; c < side; c++) {
+  // Not a part of the steps themselves, because browsers are slower at going through millions of cubes there.
+  const look = (c: number) => {
+    let i = c * side * side;
     const z = origin[2] + (c + 0.5) * cell;
     for (let b = 0; b < side; b++) {
       const y = origin[1] + (b + 0.5) * cell;
@@ -574,6 +640,10 @@ function outlineDistance(views: View[], edges: Float32Array[], { up, floor }: Pl
         if (floor !== null) out[i] = Math.max(out[i], Math.min(1, (floor - up[0] * x - up[1] * y - up[2] * z) / cutOff));
       }
     }
+  };
+  for (let c = 0; c < side; c++) {
+    look(c);
+    if (c % LAYERS === LAYERS - 1) yield;
   }
   return out;
 }

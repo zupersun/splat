@@ -67,6 +67,8 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 45 | Dots that light up on the object itself while it is filmed | Known idea, new combination |
 | 46 | A side that was shown from one spot only | Known idea, new combination |
 | 47 | Glass made of splats, without the mosaic | Known idea, new combination |
+| 48 | What a mirror shows is not its colour | Known physics, our own use of it |
+| 49 | A phone that stands still while a hand turns the object | Known idea, new combination |
 
 **Words used below**
 
@@ -323,7 +325,7 @@ The second and third row also contain other speed work.
 **Limits.**
 
 - On the iPhone the wait is still about a minute: 65.5 s for 108 pictures. In that scan the guide left out 37 pictures to keep up, so the build had to find their landmarks [P].
-- The rehearsal looks at no more than 64 pictures. It begins with every second one of a long scan (entry 23), and since version 33 it goes on with those around a turn. One more picture no longer ends it for good: it begins again. The cube that is flipped while filming, played as a live camera in Safari's engine on the Mac, was then finished 10.3 to 10.8 s after filming in three of four runs, against 14.7 s in one run before. In the fourth it needed all 82 pictures, which is over the limit, and took 21.9 s. Since version 34 the cameras of the half are kept then, and only the rest is added: 14.2 and 15.4 s in two runs that were forced into that case, against 20.4 and 21.9 s [D].
+- The rehearsal looks at no more than 65 pictures. It begins with every second one of a long scan (entry 23), and since version 33 it goes on with those around a turn. One more picture no longer ends it for good: it begins again. The cube that is flipped while filming, played as a live camera in Safari's engine on the Mac, was then finished 10.3 to 10.8 s after filming in three of four runs, against 14.7 s in one run before. In the fourth it needed all 82 pictures, which is over the limit, and took 21.9 s. Since version 34 the cameras of the half are kept then, and only the rest is added: 14.2 and 15.4 s in two runs that were forced into that case, against 20.4 and 21.9 s [D].
 - It only helps whoever holds still at the end. After a tap on Finish the build does all of it.
 - "The same" holds for an uninterrupted scan. After a pause, outlines go on from the last 16 pictures only and differ by 1 to 3% of their area [D].
 
@@ -1247,7 +1249,7 @@ A teapot, a mug, a shoe and a cat figure stay as good as they were. A real earbu
 1. *A rough shape from outlines.* A ball is cut down by the outline of the object in every picture. The motion sensor says how the phone was turned, the outline where the object was. Where no picture shows the profile yet, a depth of 0.6 times half the width is assumed.
 2. *A dot is lit when the build can use that spot:* three useful pictures, from places at least 18 degrees apart, none more slanted than 60 degrees. So the dots do not mean "seen", they mean "done".
 3. *Every way the object lies has a shape of its own.* After a turn by hand it starts dark, until the phone went about 35 degrees around it.
-4. *Outlines are about half a second old when they arrive.* The dots are moved on by how the picture moved since, less what the turning of the phone alone does to the surface.
+4. *A dot stays where it came on* ([`pins.ts`](../src/capture/pins.ts)). The rough shape and the place that an outline gives are both off by some percent, and by something else every time. A dot that is placed anew with every outline therefore jumps. So each goes along with the 9 by 9 pixels around it, from one look at the camera to the next (15 a second), and with the other dots where there is nothing to see. The motion sensor says beforehand how far everything goes across the picture. Outlines are about half a second old when they arrive. They change only where the shape is thought to be. Between two looks a dot goes on by itself, but only as fast as it went at both of the last two: going on after a sudden move put up to 6% of the dots beside the cube. A dot comes back to that within seconds where there is nothing to hold on to. A dot that cannot be trusted goes out: one that an outline has beside the object, until the next outline has it on the object again, and all of them for a moment when they were lost and have to be placed anew.
 5. *In doubt nothing is shown:* not while something moves at the object, and not when the outline does not fit the shape.
 
 **Attempts that failed.** Telling by outline and colours that an object only looks turned (a shoe, seen past its end) undid most of those false alarms, from 9 to 2 over three runs of the same film. But it missed one real turn of a garden gnome, and filed pictures of a mug under the wrong way of lying. It was taken out.
@@ -1262,7 +1264,25 @@ A teapot, a mug, a shoe and a cat figure stay as good as they were. A real earbu
 
 Drawing takes about 0.1 ms per picture on a Mac slowed down four times, 20 ms at worst.
 
-**Limits.** One film each, so small differences mean little, and the mug got no better. Not tried on an iPhone when this was written. Dots slide a little early on, while the depth is only assumed. Eyeglasses got no dots, because the outline model loses the wire. A long object can go dark for a moment when somebody walks past its end.
+Whether dots stay on their spot was measured on real recordings, against the cameras and the surface of the finished build. A distance is from the spot of the surface on which a dot last came on, in shares of the object's size: the median, and what one in ten is beyond. The tissue box was filmed at 15 pictures a second. The cube and the white earbud case, which has no print, were only recorded at each kept picture, with a fifth of the object's size between two, so they are a harder test than filming.
+
+| | dots placed anew with every outline | dots that stay (step 4) |
+|---|---|---|
+| Tissue box, distance | 12.6 and 24.1% | 2.3 and 13.5% |
+| Tissue box, sliding in a second | 33 and 83% | 11 and 30% |
+| Tissue box, jumps of more than 2% from one picture on the screen to the next | 21% | 6% |
+| Tissue box, dots beside the object | 4.4% | 0.5% |
+| Tissue box, share of the time with dots | 53% | 67% |
+| Cube, distance | 8.3 and 18.2% | 2.6 and 6.7% |
+| White case, distance | 10.5 and 29.2% | 6.1 and 16.0% |
+| White case, dots beside the object | 1.8% | 0.2% |
+| Jar with a lid, distance (3.7 seconds, and its cameras are only roughly known) | 13.5 and 34.9% | 10.9 and 36.7% |
+
+Measured from where a dot came on for the very first time, also after it was out for a while, the worst tenth got worse on the cube (17.2 to 24.5%) and on the case (28.3 to 34.3%): a dot that was lost comes on again where the shape has it by then.
+
+Each look costs 1.4 ms more on the Mac, on top of about 2 ms for judging the picture and finding the colours. When following took more than 12 ms three times in a row, the phone is slow. Then it is left out, and the dots are placed by outline and colours as before.
+
+**Limits.** With only 7 looks a second and later outlines, one dot in ten still slides by more than 47% in a second (87% before). On things without print a dot is only as good as the outline. One film each, so small differences mean little, and the mug got no better. Not tried on an iPhone when this was written. Dots slide a little early on, while the depth is only assumed. Eyeglasses got no dots, because the outline model loses the wire. A long object can go dark for a moment when somebody walks past its end.
 
 **How new.** *Known idea, new combination.* Shapes cut from outlines are decades old, and showing coverage on the object is common where there is a depth sensor. We have not searched for whether it was done in a web page from outlines and the motion sensor alone.
 
@@ -1284,7 +1304,7 @@ Drawing takes about 0.1 ms per picture on a Mac slowed down four times, 20 ms at
 
 **Evidence.** Real scans only, each recorded once and built with and without this from the same pictures. One cube with a grey underside came out with all six sides. Another had all six already, and 15 more of its pictures were used. A bottle looks the same. An earbud case and two chrome glasses cases gave the same file. So it is one side gained in six scans, and none lost.
 
-**Limits.** An object that is turned by hand from the start, in front of a phone that stands still, has no finished part to lay the rest over. A chrome case shows the room and not itself, so nothing on it says for sure how it lay. The last step of the build takes longer when something is found, because the surface is measured again.
+**Limits.** An object that is turned by hand from the start, in front of a phone that stands still, has no finished part to lay the rest over. That case is number 49. A chrome case shows the room and not itself, so nothing on it says for sure how it lay. The last step of the build takes longer when something is found, because the surface is measured again.
 
 **How new.** *Known idea, new combination.* Finding how a known object lies in one picture is common. We have not searched for its use to finish a scan.
 
@@ -1311,3 +1331,74 @@ Foam needed a rule of its own. Splats are normally as large as the surface allow
 **Limits.** Only the nearest glass counts, so the back wall does not show through the front one. What is outside the picture, or hidden behind something opaque, cannot appear in the bending. It needs three pictures in place of one, and was not timed on an iPhone. This is for objects made by hand: a scan of a real glass still gets opaque splats.
 
 **How new.** *Known idea, new combination.* Bending the finished picture behind glass is common in games. We have not searched for whether it was done with splats.
+
+## 48. What a mirror shows is not its colour
+
+**The problem.** A chrome glasses case was filmed all round, turned over by hand, and filmed again. The second position was laid onto the first instead of turned over, so the underside that had been filmed was thrown away and made up.
+
+**What we found.** Sides are put together by their shape, their outlines and their colours. On chrome the colours are those of the room. In the right way the two positions show different parts of the room at the same spot, so the right way was punished for it: 19% of the places that were compared seemed to be surely of another colour. By the outlines alone it was clearly the best of all ways: 1.3% of the object's reach apart, and the chosen one 1.9%.
+
+**What we do instead** ([`fit.ts`](../src/shape/fit.ts), [`makeObject.ts`](../src/shape/makeObject.ts)).
+
+1. *Ask each position whether its colours are its own.* Print stays where it is when the phone goes round the object. A reflection slides. So the colours of up to 600 places are compared between pictures taken 30 to 60 degrees apart, and we look at which share of the differences between places is gone.
+2. *Colours count as much as they are the object's own.* On chrome that is not at all.
+3. *A mirror is only put together when its outlines prove the way.* They have to fit as well as within one position, and clearly better than in any other way. Otherwise the side is left out, and the person is asked to film more. A missing side is better than a wrong one.
+4. *When a position has been left out, the outlines are asked again about the others.* This holds for all objects. Before, one bad position could take a good one with it.
+
+| Share of the differences that is gone | |
+|---|---|
+| Two chrome cases, three scans | 0.62 to 0.68 |
+| Two cubes, two white cases, a carton, a car key, six scans of bottles, a glass jar | 0.10 to 0.28 |
+
+**Attempts that failed.** How much the brightness of a spot changes does not tell chrome from a bottle with a glossy label. Comparing small patterns spot by spot did, but a printed cube came out close to chrome: near its edges the surface is measured a little wrong, and small spots then miss each other. Larger places, all taken together, do not have that weakness.
+
+A case that looks the same from both ends fits nearly as well laid onto itself as turned over. People turn a thing over to show another side, so for a while we took the way that shows more. In a second film the case had been set upright and then put back the same way up. The rule laid that on as an underside nobody had filmed, and the object looked fuller for it.
+
+The depths measured on chrome are wrong too, because they are partly those of what is seen in it. They bore holes and leave ragged edges. The smooth shape that closes such holes on plain sides is held back on chrome, because the room looks like print and the pictures never agree about it. Letting it work on anything that mirrors gave clean surfaces in all three scans of chrome. It also filled every real hollow of a computer-made mirror to the rim, so a chrome bowl would have come out solid. How well the depths agree from different directions does not tell the two apart: 18 to 24% of the picture pairs agreed at the false holes in chrome, and 14 to 63% where the same step wanted to change other objects. We took it out again.
+
+**Evidence.** Ten of our recordings, built in the browser with and without the change. Eight came out as the same file to the last bit: the second film of the chrome case, a third scan of chrome, a white case, two glossy cubes, a glass jar and two bottles.
+
+| | Before | Now |
+|---|---|---|
+| Chrome case, turned over | laid onto itself, 37% of it not seen | turned over, 9% not seen |
+| Bottle, one of three positions fits nowhere | 30% not seen | 25% not seen, but the label in front is more blurred |
+
+With 30% of the pictures of the first chrome film taken away at random, eight times, the way was wrong eight times before. Now it is right once, and the side is left out seven times. The second film never came out wrong. A foreign position added to ten real pairs never changed how the pair was put together. Before, it cost the white case its second side.
+
+**Limits.** Glass keeps its colours by this measure when something is in it, as in the jar that was tested. An empty glass was not tested. A position of few pictures, or filmed from one spot, cannot tell, and then its colours are believed as before. A mirror that fits its own outlines in several ways loses the sides that were shown by turning it. With three positions or more, the outlines are only asked once two are left. The proof is rarely clear: with the whole page filming the two chrome films, once each, neither was proven, and one position was left out both times. In the second film that was a position that would have been right, and 30 pictures were used instead of about 60. None of this was timed on an iPhone.
+
+**How new.** *Known physics, our own use of it.* That reflections move over a surface while its paint does not is used to separate the two. We have not searched for its use in joining scans.
+
+## 49. A phone that stands still while a hand turns the object
+
+**The problem.** Some people do not walk round an object. They hold the phone still and turn the object with a hand, a bit at a time. The room then shows every picture from about the same spot, so no resting position has a shape of its own. Two pictures of a cube from one spot do not say how deep it is. A cube filmed like that came out torn, with sides missing: 49 of its 57 placed pictures were not used.
+
+**What is normally done.** We have not surveyed this. Turntable scanners know the turn, or have a pattern under the object. The common advice is to walk round it.
+
+**What we do instead** ([`byHand.ts`](../src/shape/byHand.ts)). This runs only when every position was seen from one spot.
+
+1. *All positions together say what none of them says.* Once it is known how the object was turned in between, the phone might as well have gone round.
+2. *Turns are tried, not calculated.* The known outlines leave a space for the object. A further position is tried at 24 turns on the table. Its own outlines cut that space, and where nothing is left although a picture shows the object, the turn is wrong. Colours that both see have to match.
+3. *Small pictures find, finer ones finish.* The search runs on pictures some 20 to 60 pixels wide. How far a side was tipped over is then settled by finer colours, and the place by the outlines of all.
+4. *Only outlines and colours of these pictures count, not their depth.* They lie some degrees off, and depth measured between them tore the surface.
+5. *Nothing is believed before all are together.* The outlines of a position have to agree with the others, and it has to fit better than turned otherwise. What does not is left out. If too little remains, the scan is built as before.
+6. *Every position that has a shape is tried as the start.* The start is judged as strictly as the rest, over a shape made from the outlines of the others alone.
+
+**Attempts that failed.** The first version compared everything at one size and took 62.6 s for the last step instead of 8.1. Checking with small pictures only let a position through that lay half a turn wrong: a white side in warm light looked just like the yellow one. Finer colours told them apart, with the wrong way behind by 0.27 and more, and right ones ahead by 0.10 and more. Then two halves of the cube, each right in itself, were put together half a turn apart, and each vouched for its own. How well they fitted did not show it. What did was that nearly all of them were only a little ahead of their rivals: the one in the middle by 0.13 at most, against 0.21 to 0.35 when all was right.
+
+The third mistake only showed in whole builds. The step was tried 19 times on one recorded set of measurements, with other pictures each time, and always found the right way. Eight whole builds, each with other random numbers, used it three times. In four of them the usual joining had already put two positions together wrongly, with the red side twice, and everything else was laid over that. Starting with the position that was seen from the widest angle was worse: refused six times of six, because that start itself ended up half a turn wrong. All others were right among themselves and vouched for each other, and once it was believed. The start had only been checked roughly, as its depths are its own. Without them it can be looked at like the others: in eight series a wrong start was behind by 0.16 to 0.25, and a right one ahead by 0.15 to 0.23.
+
+**Evidence.** The film of the cube, built eight times in the browser on a Mac, with other random numbers each time.
+
+| | Without | With |
+|---|---|---|
+| Builds that used the step | | 8 of 8 |
+| Pictures not used, of 57 | 49 (one build) | 8 |
+| Surface that no picture shows | 60% (one build) | 0.1 to 1.4% |
+| Last step | 5.2 s (one build) | 16.1 to 18.9 s |
+
+All six sides had their own colour in the five results that were looked at. Edges are still smeared in places, and in one build a yellow side has blue patches. Three bottles and a chrome case never get as far as this step, and are refused when it is tried on them.
+
+**Limits.** One real film of one cube, taken apart in many ways, is no proof for other objects. Something round tells nothing by its outline, so bottles are refused and come out as before. So is anything that is turned while held in the hand. In a few runs the side that was tipped over last lay 20 to 26 degrees off. It costs 11 to 14 s on a Mac, more than we want. Not timed on an iPhone.
+
+**How new.** *Known idea, new combination.* Finding shapes and turns from outlines is decades old. We have not searched for its use on a scan where a hand did the turning.

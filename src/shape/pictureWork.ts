@@ -5,6 +5,7 @@
 
 import { ask, PHONE_LENS, readFeatures, startReader, type RoomPairs, type SolvedScan } from './cameras';
 import type { LookAlike, PictureFeatures, Sightings } from './features';
+import type { FeatureAnswer } from './features.worker';
 import type { Piece } from './crew';
 import { inHalf, isLong } from './half';
 import { Helpers } from './helpers';
@@ -13,7 +14,7 @@ import { Matcher } from './match';
 import { FEWEST, pairToCheck, type PairToCheck } from './pairCheck';
 import { within } from './patience';
 import { nearInTime, type Compared } from './positions';
-import type { CutOut, CutShot, Lens, Outline } from './shot';
+import { withFocal, type CutOut, type CutShot, type Lens, type Outline } from './shot';
 import type { SolvedObject, SolveInput } from './fromScan';
 import { STILL } from './vec';
 
@@ -80,6 +81,19 @@ const restOf = (input: WorkInput, wanted: Rest['wanted']): Rest => ({ count: inp
 /** How many read what is left, when nothing else goes on. */
 const SPARE = 2;
 
+/** Pictures that are being cut out for the shape. */
+interface Cutting {
+  cut: CutOut;
+  /** By number of the picture, as it is cut out. */
+  outlines: (Outline | null)[];
+  /** Those to cut out yet, and those that a helper is busy with. */
+  left: Set<number>;
+  busy: Set<number>;
+  /** Those that somebody waits for. */
+  needed: number[] | undefined;
+  done: Promise<void>;
+}
+
 const aborted = (signal: AbortSignal) => new Promise<never>((_, reject) => {
   if (signal.aborted) reject(signal.reason);
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -96,6 +110,12 @@ export class PictureWork {
   private compared: Promise<Map<string, ReturnType<Compared>>>[] = [];
   private working: Promise<void> | undefined;
   private reader: Worker | undefined;
+  /** The picture that it is busy with. */
+  private reading: number | undefined;
+  /** The newest comparing. One begins when the one before is done. */
+  private relating: Promise<unknown> = Promise.resolve();
+  /** Until it is known what an earlier build left. */
+  private opening: Promise<void> | undefined;
   private helper: Helpers | undefined;
   private helping: Promise<unknown> = Promise.resolve();
   /** What was found in pictures that came without sightings. */
@@ -106,8 +126,13 @@ export class PictureWork {
   private filming = true;
   /** Milliseconds while filming, for the log. */
   private readonly spent = { reading: 0, comparing: 0 };
-  /** `left` are the pictures to cut out yet, and `needed` those that somebody waits for. */
-  private cutting: { cut: CutOut; left: Set<number>; needed: number[] | undefined; done: Promise<void> } | undefined;
+  private cutting: Cutting | undefined;
+  /** Begins cutting out for a lens that was known while the person still filmed. */
+  private cutLater: (() => void) | undefined;
+  /** Filming has ended. */
+  private isOver = false;
+  /** So many wait for the helpers, or have them. */
+  private asked = 0;
   /** Half of the pictures were tried and were not enough. */
   needsAll = false;
   /** The object was turned, as far as the guide can tell. */
@@ -131,6 +156,7 @@ export class PictureWork {
   private readonly spare = new Set<{ reader: Worker; done: Promise<void> }>();
   private spareFailed = false;
   private onRead = () => {};
+  private onNext = () => {};
   /** Pictures that somebody is reading just now. */
   private readonly taken = new Map<number, Given>();
   /** Those that could not be read at the first try. */
@@ -141,7 +167,7 @@ export class PictureWork {
   /** Where earlier builds of this scan left what they found, and where this one does. Comes before the pictures. */
   keepIn(keeper: Keeper): void {
     this.keeper = keeper;
-    this.working = this.fromKeeper(() => keeper.pairs()).then((left) => {
+    this.opening = this.working = this.fromKeeper(() => keeper.pairs()).then((left) => {
       this.left = left;
       this.working = undefined;
       if (this.filming && this.next() !== undefined) this.goOn();
@@ -196,9 +222,11 @@ export class PictureWork {
 
   /** The finished build of the first pictures, if it was about the same object. It is read from storage. */
   async before(input: WorkInput): Promise<Before | undefined> {
-    await this.stopFilming(input);
+    await this.opening;
     const { left } = this;
-    if (!left || left.ids.length > input.pictures.length) return undefined;
+    if (!left) return undefined; // Without waiting for a picture that is still being read: it may be one that nobody needs.
+    await this.stopFilming(input);
+    if (this.left !== left || left.ids.length > input.pictures.length) return undefined;
     const used = left.ids.flatMap((id, i) => (id === undefined ? [] : [i]));
     for (const i of used) {
       if (this.features[i] === undefined) await this.recall(i, givenIn(input, i));
@@ -247,7 +275,8 @@ export class PictureWork {
       .catch((error) => {
         this.log(`working ahead failed: ${error}`);
         this.filming = false;
-        this.reader?.terminate(); // It may be what stopped answering.
+        this.relating = Promise.resolve();
+        this.closeReader(); // It may be what stopped answering.
         this.close();
       })
       .finally(() => {
@@ -258,7 +287,6 @@ export class PictureWork {
 
   /** One is read while the one before is compared. No more at once, to leave the phone enough for the camera. */
   private async takeAll(): Promise<void> {
-    const relating: Promise<void>[] = [];
     try {
       for (let index: number | undefined; this.filming && (index = this.next()) !== undefined; ) {
         const given = this.given.get(index)!;
@@ -267,27 +295,42 @@ export class PictureWork {
         if (await this.recall(index, given)) {
           this.taken.delete(index);
           this.sightings[index] = undefined;
-          await relating.at(-1);
-          relating.push(this.relate(index));
-          relating.at(-1)?.catch(() => {});
+          await this.relateNext(index);
           continue;
         }
         this.reader ??= startReader();
+        this.reading = index;
         const began = performance.now();
-        const answer = await within(ask(this.reader, { kind: 'features', picture, outline, solvePixels, ahead: this.sightings[index] }));
+        let answer: FeatureAnswer;
+        try {
+          answer = await within(ask(this.reader, { kind: 'features', picture, outline, solvePixels, ahead: this.sightings[index] }));
+        } catch (error) {
+          if (this.filming) throw error;
+          this.taken.delete(index);
+          return this.log(`the last picture was not read: ${error}`); // `finish` may be long past it.
+        }
+        this.reading = undefined;
         this.spent.reading += performance.now() - began;
         this.features[index] = 'features' in answer ? answer.features : null;
         this.taken.delete(index);
         this.keepPicture(index, given);
         if ('features' in answer && answer.whole) this.unsaved.set(index, answer.whole);
         this.sightings[index] = undefined; // Now part of the features. `finish` is given them again.
-        await relating.at(-1);
-        if (this.features[index]) relating.push(this.relate(index));
-        relating.at(-1)?.catch(() => {}); // Heard of when it is waited for.
+        if (this.features[index]) await this.relateNext(index);
       }
     } finally {
-      await relating.at(-1);
+      this.reading = undefined;
+      await this.relating;
+      if (!this.filming) this.closeReader();
     }
+  }
+
+  /** Waits for the comparing before, and not for this one. Once filming is over `finish` sees to it, since the solver may be at work by then. */
+  private async relateNext(index: number): Promise<void> {
+    await this.relating;
+    if (!this.filming) return;
+    this.relating = this.relate(index);
+    this.relating.catch(() => {}); // Heard of when it is waited for.
   }
 
   /** Compares a picture with those that were read before it. */
@@ -323,10 +366,10 @@ export class PictureWork {
     return this.features.flatMap((found, i) => (found ? [i] : []));
   }
 
-  /** With those just before and after it that were read already. */
+  /** With those just before and after it that this was done for already, so that every two are compared once. */
   private compare(index: number): Promise<unknown> {
     this.beside.add(index);
-    const pictures = this.features.map((found, i) => (found && nearInTime(i, index) ? { object: found.object, room: found.room } : null));
+    const pictures = this.features.map((found, i) => (found && this.beside.has(i) && nearInTime(i, index) ? { object: found.object, room: found.room } : null));
     const piece = { kind: 'compare', pictures: Array.from(pictures, (p) => p ?? null), only: index } as const;
     const found = this.help([piece]).then(([all]) => all);
     found.catch(() => {}); // Heard of in `finish`.
@@ -335,7 +378,14 @@ export class PictureWork {
   }
 
   private help<P extends Piece>(pieces: P[]): ReturnType<typeof Helpers.prototype.all<P>> {
-    return this.withHelper((helper) => helper.all(pieces));
+    this.asked++;
+    return this.withHelper(async (helper) => {
+      try {
+        return await helper.all(pieces);
+      } finally {
+        this.asked--;
+      }
+    });
   }
 
   private withHelper<T>(ask: (helper: Helpers) => Promise<T>): Promise<T> {
@@ -382,14 +432,14 @@ export class PictureWork {
 
   /** After `finish`, when there are more pictures after all. */
   goOnFilming(): void {
-    const isReading = this.filming && this.working;
     this.filming = true;
     this.half = undefined;
     this.onlyHalf = false;
+    this.cutting = this.cutLater = undefined; // The phone needs its power for the camera.
+    this.isOver = false;
     void this.stopReadingOn();
-    if (isReading) return;
-    this.reader?.terminate();
-    this.reader = undefined;
+    if (this.working) return;
+    this.closeReader();
     this.goOn();
   }
 
@@ -398,6 +448,8 @@ export class PictureWork {
    * nobody read yet are read, beside the one it is busy with.
    */
   hurry(): void {
+    this.isOver = true;
+    this.cutLater?.();
     if (!this.filming || this.left) return; // The build before may have needed others.
     const { given } = this;
     const onlyHalf = !this.needsAll && isLong(given.size, this.isTurned);
@@ -406,11 +458,12 @@ export class PictureWork {
 
   /**
    * Reads on while the cameras of half the pictures are looked for. Of the others, the build mostly asks for those
-   * around a turn, and in a scan that has just ended the newest are the ones that nobody has read yet. Only saves
+   * around a turn, and in a scan that has just ended the newest are the ones that nobody has read yet. Also when the
+   * guide saw no turn: in 5 scans on an iPhone and 67 on a Mac, half was never enough. Only saves
    * time: `finish` reads what is still missing, and gives out nothing that was not asked for.
    */
   readOn(input: WorkInput): void {
-    if (this.isTurned) this.readRest(restOf(input, (i) => !inHalf(i)), 1);
+    this.readRest(restOf(input, (i) => !inHalf(i)), 1);
   }
 
   /** Lets up to `count` readers go through the pictures that are wanted and that nobody has read or is reading. */
@@ -450,6 +503,7 @@ export class PictureWork {
         this.taken.delete(i);
       }
       this.onRead();
+      this.onNext();
     }
   }
 
@@ -468,10 +522,11 @@ export class PictureWork {
     await Promise.all([...this.spare].map(({ done }) => done));
   }
 
-  /** The pictures that are wanted are read meanwhile, if it is known which. */
+  /** The pictures that are wanted are read meanwhile, if it is known which. One that is not is read to the end beside whatever comes next, and nobody waits for it. */
   private async stopFilming(input: WorkInput, wanted?: (picture: number) => boolean): Promise<void> {
     this.filming = false;
     if (wanted && this.isAbout(input)) this.readRest(restOf(input, wanted), 1);
+    if (wanted && this.reading !== undefined && !wanted(this.reading) && this.isAbout(input)) return void await this.relating.catch(() => {});
     await this.working;
     if (this.isAbout(input)) return;
     await this.stopReadingOn();
@@ -483,38 +538,54 @@ export class PictureWork {
     await this.stopFilming(input, wanted);
     const { log } = this;
     const count = input.pictures.filter((_, i) => wanted(i)).length;
+    const ahead = this.read().filter((i) => !this.asBefore.has(i)).length;
     this.onRead = () => onProgress(input.pictures.filter((_, i) => wanted(i) && this.features[i] !== undefined).length / count);
     this.readRest(restOf(input, wanted), SPARE);
-    await Promise.race([Promise.all([...this.spare].map(({ done }) => done)), aborted(signal)]);
+    await Promise.race([this.relateRest(wanted, signal), aborted(signal)]);
     this.onRead = () => {};
     this.tooHard.clear();
     if (this.keeper) for (let i = 0; i < input.pictures.length; i++) if (wanted(i) && this.features[i] === undefined) await this.recall(i, givenIn(input, i));
     const known = this.features.slice();
     const ready = new Set(this.read().filter((i) => this.beside.has(i)));
     if (this.asBefore.size) log(`${this.asBefore.size} pictures are known from the build before`);
-    const ahead = [...ready].filter((i) => !this.asBefore.has(i)).length;
     if (ahead) log(`${ahead} of ${input.pictures.length} pictures were read ahead, in ${(this.spent.reading / 1000).toFixed(1)}, and ${this.matches.size} pairs compared, in ${(this.spent.comparing / 1000).toFixed(1)}`);
     const { pictures, sightings, outlines, solvePixels } = input;
     const found = await readFeatures(pictures, sightings, outlines, solvePixels, signal, log, onProgress, onSightings, pictures.map((_, i) => (wanted(i) ? known[i] : null)));
     this.features = pictures.map((_, i) => (wanted(i) ? found[i] : this.features[i]));
-    this.reader?.terminate();
+    if (this.reading === undefined) this.closeReader();
     this.unsaved.forEach((found, i) => onSightings(i, found));
     const all = this.features;
     const late = all.map((_, i) => i).filter((i) => !ready.has(i) && wanted(i));
     for (const i of late) if (!known[i]) this.keepPicture(i, givenIn(input, i));
-    // Each with those before it, so that every two are compared once.
-    this.features = all.map((found, i) => (ready.has(i) ? found : undefined));
-    for (const i of late) {
-      this.features[i] = all[i];
-      if (all[i]) this.compare(i);
-    }
-    this.features = all;
+    for (const i of late) if (all[i]) this.compare(i);
     // Without an answer, findPositions compares them itself.
     const compared = Promise.all(this.compared).then((parts): Compared => {
       const known = new Map(parts.flatMap((part) => [...part]));
       return (kind, a, b) => known.get(`${kind} ${a} ${b}`);
     }).catch((): Compared => () => undefined);
     return { features: all.map((one, i) => (wanted(i) && one) || null), compared, pairs: this.pairs };
+  }
+
+  /** Waits for the spare readers, and compares what they have read meanwhile. In the end every two pictures are asked about, see mend.ts. */
+  private async relateRest(wanted: (picture: number) => boolean, signal: AbortSignal): Promise<void> {
+    const done = () => Promise.all([...this.spare].map((one) => one.done));
+    const comparing = async () => {
+      for (;;) {
+        const reading = [...this.spare].map((one) => one.done);
+        const read = this.read().filter(wanted);
+        const late = new Set(read.filter((i) => !this.beside.has(i)));
+        if (!late.size && !reading.length) return;
+        if (!late.size) await Promise.race([...reading, new Promise<void>((resolve) => { this.onNext = resolve; })]);
+        else {
+          for (const i of late) this.compare(i);
+          await within(this.match(read.flatMap((b, k) => read.slice(0, k).flatMap((a): [number, number][] => ((late.has(a) || late.has(b)) && !this.matches.has(keyOf(a, b)) ? [[a, b]] : [])))));
+        }
+        signal.throwIfAborted();
+      }
+    };
+    this.relating = comparing().catch((error) => { if (!signal.aborted) this.log(`comparing ahead failed: ${error}`); });
+    await this.relating;
+    await done();
   }
 
   private readonly pairs: RoomPairs = {
@@ -543,20 +614,50 @@ export class PictureWork {
   /**
    * Cuts the object out of the pictures, for the shape. Only the lens has to be
    * known for that, so it is done beside sorting them by how the object lay. The
-   * ones in `positions` come first, as they are needed first.
+   * ones in `positions` come first, as they are needed first. Called again when
+   * more is known, it keeps what still holds. Whoever else needs the helpers comes first.
    */
   cutOut({ pictures, outlines, solvePixels }: WorkInput, { focal, width, lens, positions }: { focal: number; width: number; lens: Lens; positions: number[][] }): void {
-    const shown = outlines.flatMap((outline, i) => (outline ? [i] : []));
-    const cut: CutOut = { focal, lens, shots: outlines.map((outline) => (outline ? undefined : null)) };
-    const left = new Set([...positions.flat().filter((i) => outlines[i]), ...shown].slice(0, MOST_CUT));
-    const cutting = (this.cutting = { cut, left, needed: undefined as number[] | undefined, done: Promise.resolve() });
-    const next = (): [Piece, (outcome: unknown) => void] | undefined => {
-      const [i] = cutting.needed ? cutting.needed.filter((picture) => left.has(picture)) : left;
-      if (i === undefined || this.cutting !== cutting) return undefined;
-      left.delete(i);
-      return [{ kind: 'shot', order: { image: pictures[i], outline: outlines[i]!, pose: STILL, focal, width, lens, pixels: solvePixels * SHARP } }, (shot) => { cut.shots[i] = shot as CutShot | null; }];
+    const before = this.cutting && inFocus(this.cutting.cut, focal, lens) ? this.cutting : undefined;
+    const isKept = (i: number) => !!before && sameOutline(before.outlines[i], outlines[i]) && (before.cut.shots[i] !== undefined || before.busy.has(i));
+    const shown = [...new Set([...positions.flat(), ...outlines.keys()])].filter((i) => outlines[i]);
+    const kept = shown.filter(isKept).slice(0, MOST_CUT);
+    const shots = outlines.map((outline): CutShot | null | undefined => (outline ? undefined : null));
+    for (const i of kept) shots[i] = before!.cut.shots[i];
+    const cutting: Cutting = {
+      cut: { focal, lens, shots },
+      outlines,
+      left: new Set(shown.filter((i) => !isKept(i)).slice(0, MOST_CUT - kept.length)),
+      busy: new Set(kept.filter((i) => shots[i] === undefined)),
+      needed: undefined,
+      done: Promise.resolve(),
     };
-    cutting.done = this.withHelper((helper) => helper.each(next)).catch((error) => this.log(`cutting out failed: ${error}`));
+    this.cutting = cutting;
+    this.cutLater = undefined;
+    const next = (): [Piece, (outcome: unknown) => void] | undefined => {
+      const i = cutting.needed ? cutting.needed.find((picture) => cutting.left.has(picture)) : cutting.left.values().next().value;
+      if (i === undefined || this.asked || this.cutting !== cutting) return undefined;
+      cutting.left.delete(i);
+      cutting.busy.add(i);
+      return [{ kind: 'shot', order: { image: pictures[i], outline: outlines[i]!, pose: STILL, focal, width, lens, pixels: solvePixels * SHARP } }, (shot) => {
+        for (const one of [cutting, this.cutting]) if (one?.busy.delete(i)) one.cut.shots[i] = shot as CutShot | null;
+      }];
+    };
+    const isDone = () => this.cutting !== cutting || !(cutting.needed ?? [...cutting.left]).some((i) => cutting.left.has(i));
+    const cutAll = async () => {
+      await before?.done;
+      while (!isDone()) await this.withHelper((helper) => helper.each(next));
+    };
+    cutting.done = cutAll().catch((error) => this.log(`cutting out failed: ${error}`));
+  }
+
+  /**
+   * The same for a lens that is known early, which saves time only when somebody waits for the object. While the person
+   * still films, the outline model is open, and cutting out beside the search made the peak higher (`docs/research.md`).
+   */
+  cutOutOnceOver(...order: Parameters<PictureWork['cutOut']>): void {
+    this.cutLater = () => this.cutOut(...order);
+    if (this.isOver) this.cutLater();
   }
 
   /** Whether every second picture may do. Not without the motion sensor, which tells whether the cameras are right. After a pause it may: an object that was moved meanwhile shows in the half too. */
@@ -565,13 +666,14 @@ export class PictureWork {
   }
 
   /** What was cut out, if it goes with these cameras. Waits only for the pictures in `positions`: the build cuts out the others while it measures those. */
-  async cutFor({ focal, lens, positions }: { focal: number; lens: Lens; positions: number[][] }): Promise<CutOut | undefined> {
+  async cutFor({ focal, width, lens, positions }: { focal: number; width: number; lens: Lens; positions: number[][] }): Promise<CutOut | undefined> {
     const { cutting } = this;
     if (!cutting) return undefined;
     cutting.needed = positions.flat();
     await cutting.done;
     const { cut } = cutting;
-    return cut.focal === focal && cut.lens.k1 === lens.k1 && cut.lens.k2 === lens.k2 ? cut : undefined;
+    if (!inFocus(cut, focal, lens)) return undefined;
+    return cut.focal === focal ? cut : { focal, lens, shots: cut.shots.map((shot) => shot && withFocal(shot, focal, width)) };
   }
 
   /** Another tap gives other outlines, and a rougher build smaller pictures. */
@@ -597,6 +699,11 @@ export class PictureWork {
     this.close();
   }
 
+  private closeReader(): void {
+    this.reader?.terminate();
+    this.reader = undefined;
+  }
+
   /** Gives back the graphics chip. */
   private close(): void {
     void this.matcher?.then((matcher) => matcher.close(), () => {});
@@ -607,8 +714,9 @@ export class PictureWork {
   end(): void {
     this.filming = false;
     this.rest = undefined;
+    this.cutting = this.cutLater = undefined;
     for (const { reader } of this.spare) reader.terminate();
-    this.reader?.terminate();
+    this.closeReader();
     this.helper?.end();
     this.close();
   }
@@ -619,6 +727,9 @@ const inPairs = (numbers: Int32Array): LookAlike[] => Array.from({ length: numbe
 
 const inLots = (pairs: PairToCheck[]) =>
   Array.from({ length: Math.ceil(pairs.length / LOT) }, (_, i) => ({ kind: 'check', pairs: pairs.slice(i * LOT, (i + 1) * LOT) }) as const);
+
+/** Whether something cut out for one lens does for another. Without a bend to take out, the focal length changes no pixel. */
+const inFocus = (cut: CutOut, focal: number, lens: Lens) => cut.lens.k1 === lens.k1 && cut.lens.k2 === lens.k2 && (cut.focal === focal || (!lens.k1 && !lens.k2));
 
 function sameOutline(a: Outline | null, b: Outline | null): boolean {
   if (!a || !b) return a === b;

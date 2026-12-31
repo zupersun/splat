@@ -4,7 +4,7 @@
 // where the object was, so no landmarks are needed. It only has to be good
 // enough for dots that stay on the object. The build measures its own shape.
 
-import { cross, degreesApart, dot, normalize, scale, subtract, transpose, turn, type Mat3, type Vec3 } from '../shape/vec';
+import { cross, degreesApart, dot, normalize, scale, solveSystem, subtract, transpose, turn, type Mat3, type Vec3 } from '../shape/vec';
 import type { Outline } from '../cutout/outliner';
 import { INSIDE } from '../cutout/masks';
 import { LENS, type Quaternion } from './motion';
@@ -62,6 +62,8 @@ interface View extends Filmed {
   box: Box;
   /** Half as wide as a disc with the area of the outline, for every step forward. */
   wide: number;
+  /** How far the outline reaches in each of `EDGES` directions, in pixels. */
+  edge: Float64Array;
   /** Where the middle of the object is, across and down for every step forward, and how far away. */
   at: { u: number; v: number; far: number };
 }
@@ -115,6 +117,11 @@ const STEEPEST = Math.cos((SLANTED * Math.PI) / 180);
 const AT_EDGE = 0.12;
 /** Squares across, to compare an outline with the shape. */
 const SQUARES = 26;
+
+/** Directions in the picture in which an outline and the shape are lined up in the end. */
+const EDGES: [number, number][] = Array.from({ length: 32 }, (_, k) => [Math.cos((k * Math.PI) / 16), Math.sin((k * Math.PI) / 16)]);
+/** An outline that reaches this share of its size further than the shape does count for half: a part is missing, or something else is in it. */
+const BESIDE = 0.03;
 
 const RADIANS = Math.PI / 180;
 
@@ -179,23 +186,31 @@ export class Surface {
   }
 
   /** The lit dots as the camera sees them now, with the middle of the object at `place`. */
-  view(lay: number, turned: Quaternion, offset: number, place: { x: number; y: number }, width: number, height: number, far?: number): SurfaceView | undefined {
+  view(lay: number, turned: Quaternion, offset: number, place: { x: number; y: number }, width: number, height: number, far = this.lays.get(lay)?.views.at(-1)!.at.far): SurfaceView | undefined {
     const known = this.lays.get(lay);
-    if (!known) return undefined;
+    if (!known || far === undefined) return undefined;
+    const spots = this.places(lay, turned, offset, { ...place, far }, width, height).filter(({ id }) => known.lit[id]);
+    return { spots, far, apart: this.apart(lay) / far };
+  }
+
+  /** Between two dots, where the object is one step away. */
+  apart(lay: number): number {
+    return LENS * (this.lays.get(lay)?.apart ?? 0);
+  }
+
+  /** Those that are not lit as well. */
+  places(lay: number, turned: Quaternion, offset: number, { x: across, y: down, far }: Omit<Place, 'off'>, width: number, height: number): (LitSpot & { isLit: boolean })[] {
+    const known = this.lays.get(lay);
+    if (!known) return [];
     const R = cameraOf(turned, offset);
     const focal = LENS * Math.max(width, height);
-    far ??= known.views.at(-1)!.at.far;
-    const middle: Vec3 = [((place.x - 0.5) * width * far) / focal, ((place.y - 0.5) * height * far) / focal, far];
-    const spots: LitSpot[] = [];
-    for (const i of known.chosen) {
-      if (!known.lit[i]) continue;
+    const middle: Vec3 = [((across - 0.5) * width * far) / focal, ((down - 0.5) * height * far) / focal, far];
+    return known.chosen.flatMap((i) => {
       const [a, b, c] = turn(R, scale(WAYS[i], known.reach[i]));
       const [x, y, z] = [a + middle[0], b + middle[1], c + middle[2]];
       const facing = -dot(turn(R, known.normals[i]), normalize([x, y, z]));
-      if (facing < AT_EDGE || z <= 0) continue;
-      spots.push({ id: i, x: 0.5 + (focal * x) / z / width, y: 0.5 + (focal * y) / z / height, facing });
-    }
-    return { spots, far, apart: (focal * known.apart) / far / Math.max(width, height) };
+      return facing < AT_EDGE || z <= 0 ? [] : [{ id: i, x: 0.5 + (focal * x) / z / width, y: 0.5 + (focal * y) / z / height, facing, isLit: !!known.lit[i] }];
+    });
   }
 
   /** Where the object is in a picture that is not added, if it still lies this way, and how badly that fits. */
@@ -290,7 +305,7 @@ export class Surface {
         }
       }
     }
-    view.at = at;
+    view.at = lineUp(view, turned, at);
     return least;
   }
 
@@ -385,7 +400,57 @@ function viewOf(filmed: Filmed): View | undefined {
   const focal = LENS * Math.max(width, height);
   const area = mask!.reduce((sum, value) => sum + (value >= INSIDE ? 1 : 0), 0);
   const at = { u: (box.left + box.right - width) / 2 / focal, v: (box.top + box.bottom - height) / 2 / focal, far: 1 };
-  return { ...filmed, R: cameraOf(filmed.turn, filmed.offset), box, wide: Math.sqrt(area / Math.PI) / focal, at };
+  return { ...filmed, R: cameraOf(filmed.turn, filmed.offset), box, edge: edgeOf(filmed.outline), wide: Math.sqrt(area / Math.PI) / focal, at };
+}
+
+/** How far the outline reaches in each direction. Where the picture cuts it off, nobody knows. */
+function edgeOf({ mask, width, height }: Filmed['outline']): Float64Array {
+  const edge = new Float64Array(EDGES.length).fill(-Infinity);
+  const isCut = new Uint8Array(EDGES.length);
+  for (let y = 0; y < height; y++) {
+    let [left, right] = [0, width - 1];
+    while (left < width && mask![y * width + left] < INSIDE) left++;
+    if (left === width) continue;
+    while (mask![y * width + right] < INSIDE) right--;
+    for (const x of [left, right]) {
+      const isAtBorder = !x || !y || x === width - 1 || y === height - 1;
+      EDGES.forEach(([c, s], k) => {
+        const reach = c * (x + 0.5) + s * (y + 0.5);
+        if (reach <= edge[k]) return;
+        edge[k] = reach;
+        isCut[k] = isAtBorder ? 1 : 0;
+      });
+    }
+  }
+  return edge.map((reach, k) => (isCut[k] ? NaN : reach));
+}
+
+/** Moves the shape until it reaches as far as the outline on all sides. That tells its place to a fraction of what comparing squares does. */
+function lineUp({ edge, box, outline: { width, height } }: View, turned: Vec3[], at: View['at']): View['at'] {
+  const focal = LENS * Math.max(width, height);
+  const loose = BESIDE * Math.max(box.right - box.left, box.bottom - box.top);
+  for (let round = 0; round < 4; round++) {
+    const { u, v, far } = at;
+    const places = turned.map(([a, b, c]) => [(focal * (a + u * far)) / (c + far) + width / 2, (focal * (b + v * far)) / (c + far) + height / 2]);
+    const [middleX, middleY] = [focal * u + width / 2, focal * v + height / 2];
+    const [A, b] = [new Float64Array(9), new Float64Array(3)];
+    EDGES.forEach(([c, s], k) => {
+      if (Number.isNaN(edge[k])) return;
+      let reach = -Infinity;
+      for (const [x, y] of places) reach = Math.max(reach, c * x + s * y);
+      const off = edge[k] - reach;
+      const weight = 1 / (1 + (off / loose) ** 2);
+      const row = [c, s, reach - c * middleX - s * middleY];
+      row.forEach((p, i) => {
+        b[i] += weight * p * off;
+        row.forEach((q, j) => { A[i * 3 + j] += weight * p * q; });
+      });
+    });
+    const [dx, dy, larger] = solveSystem(A, b);
+    if (![dx, dy, larger].every(Number.isFinite) || Math.abs(larger) > 0.3) return at;
+    at = { u: u + dx / focal, v: v + dy / focal, far: far / (1 + larger) };
+  }
+  return at;
 }
 
 function placeOf({ at: { u, v, far }, outline: { width, height } }: View): Omit<Place, 'off'> {

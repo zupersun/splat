@@ -151,9 +151,14 @@ export class ScanStore {
     for (const id of scanIds) this.held.delete(id);
   }
 
+  /** Every scan but this one. */
+  async others(scanId: number): Promise<number[]> {
+    return (await this.scans()).map(({ id }) => id).filter((id) => id !== scanId);
+  }
+
   /** Makes room for this one. False when there was nothing to remove. */
   async removeOthers(scanId: number): Promise<boolean> {
-    const others = (await this.scans()).map(({ id }) => id).filter((id) => id !== scanId);
+    const others = await this.others(scanId);
     await this.remove(others);
     return others.length > 0;
   }

@@ -119,6 +119,20 @@ function surest(ways: Way[]): Laid | null {
   return best ? { pose: best.pose, misfit: best.misfit, lead: second ? second.misfit - best.misfit : Infinity } : null;
 }
 
+/** All the ways in which a picture fits, the best first. */
+export const waysOver = (known: Known): ((view: View) => Way[]) => over(known).ways;
+
+/** Where pictures between which only the phone moved fit best, all as one, close to where the first of them is said to be. */
+export function closeBy(known: Known): (views: View[], steps: Motion[], near: Motion) => Way | null {
+  const { ways, asOne } = over(known);
+  return (views, steps, near) => {
+    const [first] = ways(views[0], near);
+    if (!first) return null;
+    const { poses, misfit } = asOne(views, steps, first.pose);
+    return { pose: poses[0], misfit };
+  };
+}
+
 /** Lays pictures over the object. Null when nothing fits at all. */
 export function layer(known: Known): (view: View, near?: Motion) => Laid | null {
   const { ways } = over(known);

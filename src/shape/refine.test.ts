@@ -52,6 +52,16 @@ it('uses the colour around it where no picture shows the small ones', () => {
   expect(Math.max(...blind.top.colour)).toBeLessThan(0.81);
 });
 
+it('says where the upper layer will be before the small ones are painted', () => {
+  let told: Points | undefined;
+  const { top: made } = refine(solid, points, paintOf(points), FINER, (fine, all) => {
+    told = { count: all.count, at: all.at.slice(), facing: all.facing.slice() };
+    return paintOf(fine);
+  });
+  expect(told).toEqual(made.points);
+  expect(made).toEqual(top);
+});
+
 it('puts what lies under the surface after what lies on it', () => {
   const { splats } = layTiles(top, under, solid, CELL / FINER, [0, 1, 0], 1);
   expect(splats.count).toBe(top.points.count + under.points.count);
@@ -69,10 +79,10 @@ it('evens out dents in how a side faces, and leaves its edges alone', () => {
     }
     return Math.sqrt(sum / count);
   };
-  const even = evenFacings(solid, { ...points, facing: dented });
+  const even = evenFacings(solid.grid, { ...points, facing: dented });
   expect(roughness(even)).toBeLessThan(roughness(dented) / 3);
   // Right up to the edge, the front still faces forwards and the side sideways.
-  const clean = evenFacings(solid, points);
+  const clean = evenFacings(solid.grid, points);
   for (let i = 0; i < points.count; i++) {
     const sides = [0, 1, 2].filter((k) => Math.abs(points.at[i * 3 + k]) > HALF - 1.5 * CELL);
     if (sides.length === 1) expect(Math.abs(clean[i * 3 + sides[0]])).toBeGreaterThan(0.98);
@@ -84,7 +94,7 @@ it('lets the facing change without jumps, which a reflection would show', () => 
   const ball: Solid = { ...solid, distance: solid.distance.map((_, i) => Math.max(-1, Math.min(1, (Math.hypot(...[i % SIDE, Math.floor(i / SIDE) % SIDE, Math.floor(i / SIDE / SIDE)].map((v, k) => -1 + (v + 0.5) * CELL - MIDDLE[k])) - HALF) / CELL / 4))) };
   const dots = pointsOn(ball, FINER);
   for (let i = 0; i < dots.facing.length; i++) dots.facing[i] += 0.05 * Math.sin(dots.at[i] * 90);
-  const even = evenFacings(ball, dots);
+  const even = evenFacings(ball.grid, dots);
   // Neighbours on a ball differ by as much as they lie apart. What is more than that is a jump.
   let worst = 0;
   for (let i = 0; i < dots.count; i += 7) {

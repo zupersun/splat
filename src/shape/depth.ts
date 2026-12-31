@@ -59,7 +59,7 @@ const OUTSIDE = 0.03;
 /** What rounding may do to a camera. */
 const UNMOVED = 1e-4;
 
-/** `groups` says which resting position each view belongs to. What is `measured` is not measured again, and what is new is added there. Gives nothing once `isWanted` says no, which it is asked after every picture. */
+/** `groups` says which resting position each view belongs to. What is `measured` is not measured again, and what is new is added there. Gives nothing once `isWanted` says no, which it is asked after every picture. `meanwhile` is called while the graphics chip is busy with one, and must take less time than that. */
 export async function measureDepths(
   device: GPUDevice,
   views: View[],
@@ -68,7 +68,7 @@ export async function measureDepths(
   grid: Grid,
   neighbours: number,
   isWanted: () => boolean = () => true,
-  { pictures: named, measured, log }: { pictures: number[]; measured: Measured; log?: (line: string) => void } = { pictures: views.map((_, i) => i), measured: new Map() },
+  { pictures: named, measured, log, meanwhile }: { pictures: number[]; measured: Measured; log?: (line: string) => void; meanwhile?: () => void } = { pictures: views.map((_, i) => i), measured: new Map() },
 ): Promise<DepthMap[]> {
   const { size } = views[0];
   const chosen = chooseNeighbours(views, groups, centre, neighbours);
@@ -167,7 +167,9 @@ export async function measureDepths(
         p.dispatchWorkgroups(tiles, tiles);
       }, true);
       // One picture at a time: iPhones give up on a graphics chip with a long queue.
-      await device.queue.onSubmittedWorkDone();
+      const isMeasured = device.queue.onSubmittedWorkDone();
+      meanwhile?.();
+      await isMeasured;
       if (!isWanted()) break;
     }
     for (const _ of watched) {

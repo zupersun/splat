@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { Outline } from '../cutout/outliner';
 import { Lights } from './lights';
 import type { Quaternion } from './motion';
@@ -96,4 +96,106 @@ test('nothing is shown before anything is known', () => {
   const lights = new Lights();
   lights.found(ball(), lookFrom(0));
   expect(lights.now(lookFrom(0))).toBeNull();
+});
+
+/** What the camera sees of a ball with print, at this place. */
+function printed(x = 0.5) {
+  const data = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
+  for (let i = 0; i < WIDTH * HEIGHT; i++) data.fill(120 + 60 * Math.sin(((i % WIDTH) - x * WIDTH) * 0.6) * Math.cos(Math.floor(i / WIDTH) * 0.5), i * 4, i * 4 + 3);
+  return { data, width: WIDTH, height: HEIGHT };
+}
+const places = (lights: Lights, turn: Quaternion | undefined, time: number) => new Map(lights.now(turn, time)!.spots.map(({ id, x, y }) => [id, { x: x * WIDTH, y: y * HEIGHT }]));
+/** The furthest that a dot went, in pixels. */
+const most = (from: ReturnType<typeof places>, to: ReturnType<typeof places>, dx = 0) => Math.max(...[...from].filter(([id]) => to.has(id)).map(([id, { x, y }]) => Math.hypot(to.get(id)!.x - x - dx, to.get(id)!.y - y)));
+
+test('a dot stays on its spot when the next outline is a little beside the last one', () => {
+  const { lights, last } = film(SIDES);
+  const seen = { picture: printed(), turn: last, time: 0 };
+  lights.drifted({ dx: 0, dy: 0 }, seen);
+  const before = places(lights, last, 0);
+  lights.found(ball(0.53), last);
+  lights.drifted({ dx: 0, dy: 0 }, seen);
+  expect(most(before, places(lights, last, 0))).toBeLessThan(0.01);
+  lights.drifted({ dx: 0, dy: 0 }, { picture: printed(), turn: last, time: 60 });
+  expect(most(before, places(lights, last, 60))).toBeLessThan(0.3);
+});
+
+test('between two looks the dots go on as fast as before, and not for long', () => {
+  const { lights, last } = film(SIDES);
+  for (const [time, x] of [[0, 0.5], [60, 0.52], [120, 0.54]]) lights.drifted({ dx: x - 0.5, dy: 0 }, { picture: printed(x), turn: last, time });
+  const at = (time: number) => places(lights, last, time);
+  expect(most(at(120), at(150), 0.01 * WIDTH)).toBeLessThan(0.3);
+  expect(most(at(400), at(5000))).toBe(0);
+});
+
+test('after a sudden move they do not go on', () => {
+  const { lights, last } = film(SIDES);
+  for (const [time, x] of [[0, 0.5], [60, 0.5], [120, 0.56]]) lights.drifted({ dx: x - 0.5, dy: 0 }, { picture: printed(x), turn: last, time });
+  expect(most(places(lights, last, 120), places(lights, last, 170))).toBeLessThan(0.3);
+});
+
+test('found again after they were out, they are where the outline is', () => {
+  const { lights, last } = film(SIDES);
+  lights.drifted({ dx: 0, dy: 0 }, { picture: printed(), turn: last, time: 0 });
+  lights.drifted(null, { picture: { ...printed(), data: new Uint8ClampedArray(WIDTH * HEIGHT * 4) }, turn: last, time: 60 });
+  expect(lights.now(last, 60)).toBeNull();
+  lights.found(ball(0.6), last);
+  lights.drifted({ dx: 0, dy: 0 }, { picture: printed(0.6), turn: last, time: 300 });
+  const shown = [...places(lights, last, 300).values()];
+  expect(Math.max(...shown.map(({ x, y }) => Math.hypot(x - 0.6 * WIDTH, y - HEIGHT / 2)))).toBeLessThan(27);
+});
+
+/** The furthest from the middle of a ball that is here, in pixels. */
+const furthest = (lights: Lights, turn: Quaternion | undefined, time: number, x: number) => Math.max(...[...places(lights, turn, time).values()].map((dot) => Math.hypot(dot.x - x * WIDTH, dot.y - HEIGHT / 2)));
+
+test('dots that an outline has beside the object go out, and come on where they belong', () => {
+  const { lights, last } = film(SIDES);
+  const look = (time: number) => {
+    const glance = { picture: printed(), turn: last, time };
+    lights.drifted({ dx: 0, dy: 0 }, glance);
+    return glance.picture;
+  };
+  look(0);
+  const all = places(lights, last, 400).size;
+  expect(furthest(lights, last, 400, 0.45)).toBeGreaterThan(27);
+  lights.found(ball(0.45), last, look(400));
+  look(460);
+  expect(furthest(lights, last, 460, 0.45)).toBeLessThan(26);
+  const fewer = places(lights, last, 460).size;
+  expect(fewer).toBeLessThan(all);
+  lights.found(ball(0.45), last, look(800));
+  look(860);
+  expect(furthest(lights, last, 860, 0.45)).toBeLessThan(26);
+  expect(places(lights, last, 860).size).toBeGreaterThan(fewer);
+});
+
+test('after they were lost they go out before they come on in another place', () => {
+  const { lights, last } = film(SIDES);
+  lights.drifted({ dx: 0, dy: 0 }, { picture: printed(), turn: last, time: 0 });
+  expect(lights.now(last, 400)).not.toBeNull();
+  // By its colours it is somewhere else, but it looks different there.
+  const other = printed();
+  other.data.forEach((_, i) => { other.data[i] = (i * 7919) % 256; });
+  lights.drifted({ dx: 0.05, dy: 0 }, { picture: other, turn: last, time: 460 });
+  expect(lights.now(last, 460)).toBeNull();
+  expect(lights.now(last, 600)).toBeNull();
+  expect(lights.now(last, 700)).not.toBeNull();
+});
+
+test('on a slow phone it soon stops looking at the picture, and the dots go by outline and colours', () => {
+  const { lights, last } = film(SIDES);
+  let [clock, reads] = [0, 0];
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 30));
+  /** Counts who reads the picture. */
+  const look = (time: number, x: number) => {
+    const { data, width, height } = printed(x);
+    lights.drifted({ dx: x - 0.5, dy: 0 }, { picture: { get data() { reads++; return data; }, width, height }, turn: last, time });
+  };
+  for (let time = 0; time <= 240; time += 60) look(time, 0.5);
+  const [before, readBefore] = [places(lights, last, 500), reads];
+  look(500, 0.55);
+  expect(reads).toBe(readBefore);
+  expect(before.size).toBeGreaterThan(25);
+  expect(most(before, places(lights, last, 500), 0.05 * WIDTH)).toBeLessThan(1.5);
+  now.mockRestore();
 });

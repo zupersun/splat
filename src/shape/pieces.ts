@@ -5,17 +5,16 @@
 
 import { A_PART } from './body';
 import type { Grid } from './grid';
-import type { View } from './shot';
+import { UNKNOWN, type View } from './shot';
 
 /** A piece is real when this share of the pictures need it. In the others it may be hidden. */
 const NEEDED_BY = 0.5;
-const ON = 128;
 
 /** Turns every piece that the outlines do not need into empty space. The largest always stays. */
 export function keepPieces(distance: Float32Array, views: View[], { side, cell, origin }: Grid): void {
   const pieces = piecesOf(distance, side).sort((a, b) => b.length - a.length);
   if (pieces.length < 2) return;
-  const areas = views.map(({ outline }) => outline.reduce((sum, v) => sum + (v >= ON ? 1 : 0), 0));
+  const areas = views.map(({ outline }) => outline.reduce((sum, v) => sum + (v > UNKNOWN ? 1 : 0), 0));
   const filled = views.map(({ outline }) => new Uint8Array(outline.length));
   /** In how many pictures the piece fills enough that is still open. */
   const neededBy = (piece: Int32Array) => views.reduce((count, view, v) => count + (cover(piece, view, filled[v], false) >= A_PART * areas[v] && areas[v] ? 1 : 0), 0);
@@ -52,7 +51,7 @@ export function keepPieces(distance: Float32Array, views: View[], { side, cell, 
         for (let a = Math.max(0, Math.floor(u - half)); a <= right; a++) {
           const q = b * size + a;
           // Two marks what was counted just now.
-          if (done[q] || outline[q] < ON) continue;
+          if (done[q] || outline[q] <= UNKNOWN) continue;
           done[q] = fill ? 1 : 2;
           count++;
         }
