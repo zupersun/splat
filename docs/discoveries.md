@@ -81,6 +81,7 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 59 | The guide fell silent right after the flip | An ordinary mistake, and what we measured on the way |
 | 60 | How sure the outlines of a mirror have to be | Our own use of known physics, measured anew |
 | 61 | The torn line around an object that was turned over | Known ideas, new setting |
+| 62 | A toy that lost its hood when it was turned over | Known idea, new setting |
 
 **Words used below**
 
@@ -1748,3 +1749,30 @@ Everywhere else on these the colours moved by 0.001 to 0.004 on average.
 **Limits.** Chrome hardly gains. Its line is mostly another one: each half mirrors another room, and where both show a place, their colours are 0.23 apart (0.03 to 0.12 on the others). A dark charging port that lies right in the band had been a ragged black slit, and is now a faint grey smudge. Half of it is in no picture, and the rest cannot be told from the shadow under the case. A faint trace of the old line is still there on the scrambled cube.
 
 **How new.** *Known ideas, new setting.* Counting pictures for less near their edge, and shortening lines by asking the neighbours, are both old. We use them for the rim of something that was turned over.
+
+## 62. A toy that lost its hood when it was turned over
+
+**The problem.** A furry toy in a cloth hood was filmed all around, turned over, and filmed all around again. The object that came out was a scrap that nobody recognised. Everything filmed after the turn was unusable.
+
+**What we found.** The outline model follows an object by what it has seen of it before. While a hand turned the toy over, the model held on to the fur and dropped the hood, which is half of the toy. It stayed that sure of itself for the rest of the film. The two rounds then showed two different things, and could not be joined.
+
+**What is normally done.** A person looks at the video and corrects the outline with a click. While filming, nobody should have to.
+
+**What we do instead** ([`secondLook.ts`](../src/cutout/secondLook.ts)).
+
+1. *Notice the turn.* The object suddenly looks unlike itself in the picture before.
+2. *Wait until it lies still,* and only go on if it is now less than 0.7 times its size before the turn. Something that kept its size has lost nothing.
+3. *Ask the model afresh,* without its memory, with boxes that are larger than what is being followed.
+4. *Believe the answer only when all of this holds:* it contains what was followed, it is not much larger than the object was before the turn, and two pictures in a row give the same size and the same look.
+5. *Follow that from then on.*
+
+**Evidence.** Of the toy, the model followed 6 to 7% of the picture after the turn, and 13% before it. With the second look it is 12 to 13% again from the third still picture on, to the end of the film. All 98 pictures of the two rounds are used, and the object has its face, hood and print. On four other recordings, a pouch, a cube, a chrome case and an earbud case, nothing is changed.
+
+**Attempts that failed.**
+
+- *Asking after every turn, whatever the size.* A piece of the table was added to a pouch in one picture, and the laptop behind it in another. The laptop gave the same answer twice, and looked the same twice. Only the size told that nothing was missing.
+- *Asking for one very sure answer.* On the whole toy the model was 0.82 to 0.91 sure, below what a tap has to reach. Two answers that agree say more than one that is sure.
+
+**Limits.** A part that is less than 30% of the picture of an object goes missing as before. A phone that moves far back during the turn makes the object smaller too, and leads to needless questions. What those cost on an iPhone is not measured. The size was chosen on these few films. It has not run on an iPhone yet.
+
+**How new.** *Known idea, new setting.* That such models drift when something changes its look is well known, and others prompt them again by themselves, for example [ReCue](https://arxiv.org/pdf/2612.06839), which also checks the answer before it believes it, and [an entry to the MOSE contest with SAM 3](https://arxiv.org/pdf/2603.23788). We read only what a search showed of them (2026-12-30). Ours is triggered by the size before and after a turn by hand, and runs in the phone's browser while filming.
