@@ -58,6 +58,8 @@ const ON = 200;
  * phone goes round, that slides over it. So the colours of many places are
  * compared between pictures from clearly different directions. How bright or
  * tinted a whole picture is does not count, because each is exposed by itself.
+ * Only pictures of one round are compared: once the object was turned over, the
+ * room lies another way round for it.
  */
 export function ownShare({ count: points, at, facing }: Points, maps: DepthMap[], reach: number, filmed?: Uint8Array): number | null {
   const seen: number[] = [];
@@ -68,6 +70,7 @@ export function ownShare({ count: points, at, facing }: Points, maps: DepthMap[]
   let [gone, all, count] = [0, 0, 0];
   looks.forEach((a, n) => {
     for (const b of looks.slice(n + 1)) {
+      if (a.round !== b.round) continue;
       const both = places.flatMap((_, i) => {
         if (!a.shown[i] || !b.shown[i]) return [];
         const turned = a.way[i * 3] * b.way[i * 3] + a.way[i * 3 + 1] * b.way[i * 3 + 1] + a.way[i * 3 + 2] * b.way[i * 3 + 2];
@@ -97,7 +100,7 @@ export function ownShare({ count: points, at, facing }: Points, maps: DepthMap[]
 }
 
 /** The colours of the places that a picture shows, as logarithms, and from which way it sees them. */
-function coloursOf({ view: { camera: k, size, rgb, outline }, depth }: DepthMap, places: number[], at: Float32Array, facing: Float32Array, reach: number) {
+function coloursOf({ view: { camera: k, size, rgb, outline }, depth, round }: DepthMap, places: number[], at: Float32Array, facing: Float32Array, reach: number) {
   const from = positionOf(k);
   const [colour, way, shown] = [new Float32Array(places.length * 3), new Float32Array(places.length * 3), new Uint8Array(places.length)];
   const spot = (p: Vec3) => {
@@ -126,7 +129,7 @@ function coloursOf({ view: { camera: k, size, rgb, outline }, depth }: DepthMap,
     way.set(to, n * 3);
     shown[n] = 1;
   });
-  return { colour, way, shown };
+  return { colour, way, shown, round };
 }
 
 type Colours = ReturnType<typeof coloursOf>;
@@ -152,7 +155,7 @@ function showsTheRoom(looks: Colours[], facings: Vec3[]): boolean {
       if (!way || !room) continue;
       const [itself, others] = [new Mean(), new Mean()];
       looks.forEach((from, b) => {
-        if (b === a) return;
+        if (b === a || from.round !== look.round) return;
         const again = ways[b][n];
         const turned = again ? dot(way, again) : 1;
         if (turned < low && turned > high) itself.add(apart(look, n, from, n));

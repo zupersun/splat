@@ -197,7 +197,7 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
     // The surface lies right at the edge of what the outlines allow. Without a cube more, depth can only be wrong to the inside.
     const deep = await measureDepths(device, those(views), those(groups), place, { ...grid, allowed: grow(grid.allowed, detail, 1) }, NEIGHBOURS, isWanted, { pictures: those(shots).map(({ picture }) => picture), measured, log: options.log, meanwhile: preparing.step });
     if (!isWanted()) return null;
-    const maps = views.map((view, i) => ({ ...(tells[i] ? deep.shift()! : withoutDepth(view)), loose: loose.has(shots[i].picture) }));
+    const maps = views.map((view, i) => ({ ...(tells[i] ? deep.shift()! : withoutDepth(view)), loose: loose.has(shots[i].picture), round: groups[i] }));
     if (!found.length) await report(0.25);
     return { shots, groups, views, place, grid, maps, preparing };
   };
