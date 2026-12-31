@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, it } from 'vitest';
-import { tidyScans } from './lastScans';
+import { hasLastObject, tidyScans } from './lastScans';
 import { ScanStore } from './scanStore';
 
 const camera = { width: 1080, height: 1920, label: '' };
@@ -44,4 +44,15 @@ it('keeps an object that is being made again', async () => {
   await store.saveProgress(old, { before: { result: 'an object' } });
   const [, fresh] = [await scan(6), await scan(7)];
   expect(await tidy()).toEqual([fresh, old]);
+});
+
+it('offers the last object only when opening the scan page would show it', async () => {
+  expect(await hasLastObject(store)).toBe(false);
+  await scan(6, true);
+  expect(await hasLastObject(store)).toBe(true);
+  await scan(0);
+  expect(await hasLastObject(store)).toBe(true);
+  // The scan page would go on with this one.
+  await scan(6);
+  expect(await hasLastObject(store)).toBe(false);
 });

@@ -25,3 +25,12 @@ export async function tidyScans(store: ScanStore, enough: number): Promise<KeptS
 
 /** Also while its object is being made again. */
 export const isFinished = ({ progress: { result, before } }: KeptScan): boolean => (result ?? before?.result) !== undefined;
+
+/** Whether opening the scan page shows a finished object, and not a newer scan that has yet to become one. */
+export async function hasLastObject(store: ScanStore): Promise<boolean> {
+  for (const { id } of (await store.scans()).reverse()) {
+    const pictures = await store.countFrames(id);
+    if (pictures) return isFinished({ id, pictures, progress: await store.progress(id) });
+  }
+  return false;
+}

@@ -46,10 +46,12 @@ bench/out
 cutout-files/
 *.task
 
-# Screenshots and test pictures. Pictures for the site belong in public/.
+# Screenshots and test pictures. Pictures for the site belong in public/ or next to the code that shows them.
 *.png
 *.jpg
 *.jpeg
 *.heic
 !public/**/*.png
 !public/**/*.jpg
+!src/**/*.png
+!src/**/*.jpg

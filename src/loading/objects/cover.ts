@@ -80,7 +80,11 @@ export function cover(shape: Shape): Splat[] {
     let { along, length, width } = tiny ? { along: frame(out)[0], length: TINY, width: TINY } : fit(shape, place, out);
     const across = cross(out, along);
     // Glass lets the light through.
-    const shade = (at: Vector, way: Vector) => shape.clear ? 1 : DARKEST + (1 - DARKEST) * Math.min(1, openness(shape, at, way) * 1.08);
+    const shade = (at: Vector, way: Vector) => {
+      if (shape.clear) return 1;
+      const direct = DARKEST + (1 - DARKEST) * Math.min(1, openness(shape, at, way) * 1.08);
+      return direct + (1 - direct) * (shape.bounce?.(at) ?? 0);
+    };
     /** The same with what the tint does to it. */
     const bright = (at: Vector, way: Vector) => (shape.tint ? dot(shape.tint(at), [1 / 3, 1 / 3, 1 / 3]) : 1) * shade(at, way);
     const here = bright(place, out);

@@ -4,9 +4,15 @@ The current plan. Evidence and sources are in [research.md](research.md). Items 
 
 ## 1. User flow
 
-Start page (carousel of example objects, Start button) → guided scan → build progress → final page with the rotatable object, Save and a distraction-free fullscreen view.
+Home page → three drawings that say how to scan (`src/guide`) → guided scan → the object comes together from dots while it is built → final page with the rotatable object, "New scan" and "Save".
 
-Routes: `/scan`, `/view` (drag-and-drop viewer; the file stays local).
+Routes: `/`, `/scan`, `/about`, `/privacy`, and in every build but the published one `/view` (drag-and-drop viewer; the file stays local) and `/loading` (the objects of the home page).
+
+**The home page** (`src/HomePage.tsx`, 2026-12-31) shows an object that builds itself, the title and "Scan now". Further down, scrolling builds a cube, and a short text leads to About. On a device that cannot scan, "Scan now" says why. On a computer it gives a QR code that comes together from dots (`src/capture/DotCode.tsx`).
+
+**The menu** (`src/SiteFrame.tsx`) is the same on the home page, About and Privacy. "Open last object" is only in it when opening `/scan` would show a finished object (`hasLastObject`).
+
+**About and Privacy** (`src/about`) take all their words from `words.ts`. They say how the page works and what it keeps, so they change together with that. There is no way to write to Jasper on them (decided 2026-12-31).
 
 **Before the camera is asked for** (`src/tools.ts`), every part of the page has to be here and the outline model on its way. Until then the button says "Getting ready…". If something does not arrive, the page says so and offers to load itself again, since Safari does not fetch a failed part a second time. `public/_headers` lets the browser keep all parts, so a connection that goes away while filming does no harm.
 

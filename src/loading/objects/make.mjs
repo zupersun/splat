@@ -7,12 +7,13 @@ import { cover } from './cover.ts';
 import { duck } from './duck.ts';
 import { pack } from './file.ts';
 import { glassesCase } from './glassesCase.ts';
+import { glassesCaseOpen } from './glassesCaseOpen.ts';
 import { mug } from './mug.ts';
 import { puzzleCube } from './puzzleCube.ts';
 import { sheepMatcha } from './sheepMatcha.ts';
 import { sheepMatchaGlass } from './sheepMatchaGlass.ts';
 
-for (const [name, shape] of Object.entries({ puzzleCube, glassesCase, sheepMatcha, sheepMatchaGlass, mug, duck })) {
+for (const [name, shape] of Object.entries({ puzzleCube, glassesCase, glassesCaseOpen, sheepMatcha, sheepMatchaGlass, mug, duck })) {
   if (process.argv[2] && process.argv[2] !== name) continue;
   const start = Date.now();
   // Glass is a shape of its own, around what is in it.

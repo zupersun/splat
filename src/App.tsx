@@ -6,14 +6,15 @@ import { Guide } from './guide/Guide';
 import { useObstacle } from './obstacle';
 import { askForScan } from './permissions';
 
-// The 3D library is large, so only the viewer page downloads it.
-const ViewPage = lazy(() => import('./viewer/ViewPage'));
-
-// A design to look at, which the published site leaves out.
-const LoadingDesign = import.meta.env.MODE === 'production' ? null : lazy(() => import('./loading/LoadingDesign'));
+const AboutPage = lazy(() => import('./about/AboutPage'));
+const PrivacyPage = lazy(() => import('./about/PrivacyPage'));
 
 /** A computer can film too, which helps to try things out. So there only "Scan now" shows what everybody gets on one. */
 const isPublished = import.meta.env.MODE === 'production';
+
+// For trying things out: any 3D file, and the objects of the home page. The published site leaves them out.
+const ViewPage = import.meta.env.MODE === 'production' ? null : lazy(() => import('./viewer/ViewPage'));
+const LoadingDesign = import.meta.env.MODE === 'production' ? null : lazy(() => import('./loading/LoadingDesign'));
 
 const pathNow = () => window.location.pathname.replace(/\/+$/, '');
 
@@ -53,23 +54,26 @@ export function App() {
       if (obstacle && (obstacle !== 'computer' || isWithin || isPublished)) return <CantScan why={obstacle} onBack={isWithin ? toHome : () => window.location.assign('/')} />;
       if (isWithin && !asked) return <Guide onBegin={begin} onBack={toHome} />;
       return <ScanPage asked={asked} onHome={isWithin ? toHome : undefined} />;
+    case '/about':
+      return <Suspense><AboutPage canScan={!obstacle} /></Suspense>;
+    case '/privacy':
+      return <Suspense><PrivacyPage canScan={!obstacle} /></Suspense>;
     case '/view':
-      return (
-        <Suspense fallback={<main className="page">Loading viewer…</main>}>
-          <ViewPage />
-        </Suspense>
-      );
+      if (ViewPage) return <Suspense><ViewPage /></Suspense>;
+      return <NotFound />;
     case '/loading':
       if (LoadingDesign) return <Suspense><LoadingDesign /></Suspense>;
-    // falls through
+      return <NotFound />;
     default:
-      return (
-        <main className="page">
-          <h1>Page not found</h1>
-          <a className="button" href="/">
-            Go to the start
-          </a>
-        </main>
-      );
+      return <NotFound />;
   }
 }
+
+const NotFound = () => (
+  <main className="page">
+    <h1>Page not found</h1>
+    <a className="button" href="/">
+      Go to the start
+    </a>
+  </main>
+);

@@ -2,7 +2,7 @@
 // on a phone. The published site does not get this page.
 import { useState } from 'react';
 import { Construction } from './Construction';
-import { OBJECTS } from './objects/load';
+import { OBJECTS } from './objects/all';
 import { useObjects } from './useObjects';
 import './design.css';
 

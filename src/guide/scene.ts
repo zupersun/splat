@@ -12,8 +12,8 @@ export const WIDE = 390;
 export const TALL = 330;
 const MIDDLE = 348;
 /** Where the table's own middle is, the pixels of one length, and how far away the eye is. */
-const CENTER_X = 195;
-const CENTER_Y = 338;
+export const CENTER_X = 195;
+export const CENTER_Y = 338;
 const UNIT = 53;
 const EYE = 9;
 /** The eye looks down by this much. */
@@ -22,8 +22,8 @@ const COS = Math.cos(LEAN);
 const SIN = Math.sin(LEAN);
 const BALL = 0.8;
 /** The phone's distance from the ball, and its height. */
-const FAR = 2.25;
-const HIGH = 0.42;
+export const FAR = 2.25;
+export const HIGH = 0.42;
 const DOTS = 260;
 const DOT = 1.25;
 const FLOOR_TOP = 230;
@@ -46,7 +46,7 @@ const sheet = (width: number, height: number) => {
 };
 
 /** Where a point shows, and how much larger than in the middle. */
-function spot([x, y, z]: Point): Point {
+export function spot([x, y, z]: Point): Point {
   const near = y * SIN + z * COS;
   const size = EYE / (EYE - near);
   return [CENTER_X + x * size * UNIT, CENTER_Y - (y * COS - z * SIN) * size * UNIT, size];
@@ -107,6 +107,40 @@ function seen(x: number, y: number, z: number, from: number, turned: number): nu
   const past = (((Math.atan2(x, z) - from) % TAU) + TAU) % TAU;
   const off = past <= turned ? 0 : Math.min(past - turned, TAU - past);
   return (y * 0.42 + Math.hypot(x, z) * 0.907 * Math.cos(off)) * Math.min(1, turned * 3);
+}
+
+/** Looks at the middle of the table, from where it is on its way around. */
+export function drawPhone(g: CanvasRenderingContext2D, { from, turned, phone }: Trip) {
+  if (phone <= 0) return;
+  const at = from + turned;
+  const middle: Point = [Math.sin(at) * FAR, HIGH, Math.cos(at) * FAR];
+  const ahead = unit([-middle[0], -middle[1] * 0.75, -middle[2]]);
+  const right = unit(cross(ahead, [0, 1, 0]));
+  const up = cross(right, ahead);
+  const isBack = dot(add([0, EYE * SIN, EYE * COS], middle, -1), ahead) > 0;
+  const fill = (center: Point, wide: number, tall: number, round: number, colour: string) => {
+    g.beginPath();
+    for (let corner = 0; corner < 4; corner++) {
+      for (let n = 0; n <= 8; n++) {
+        const turn = ((corner + n / 8) * Math.PI) / 2;
+        const x = (corner === 0 || corner === 3 ? 1 : -1) * (wide - round) + Math.cos(turn) * round;
+        const y = (corner < 2 ? 1 : -1) * (tall - round) + Math.sin(turn) * round;
+        const [left, top] = spot(add(add(center, right, x), up, y));
+        g.lineTo(left, top);
+      }
+    }
+    g.fillStyle = colour;
+    g.fill();
+  };
+  g.save();
+  g.globalAlpha = phone;
+  const front = isBack ? 0.045 : -0.045;
+  // From its far side to its near one, which gives it an edge.
+  for (let i = 0; i <= 8; i++) fill(add(middle, ahead, front * (i / 4 - 1)), 0.32, 0.64, 0.11, i < 8 ? '#8e8e8e' : isBack ? '#e4e4e4' : '#f0f0f0');
+  const face = add(middle, ahead, front);
+  if (isBack) fill(add(add(face, right, -0.165), up, 0.47), 0.1, 0.1, 0.099, '#0c0c0c');
+  else fill(face, 0.275, 0.595, 0.08, '#0c0c0c');
+  g.restore();
 }
 
 export function startScene(canvas: HTMLCanvasElement) {
@@ -176,39 +210,6 @@ export function startScene(canvas: HTMLCanvasElement) {
     g.restore();
   };
 
-  const drawPhone = ({ from, turned, phone }: Trip) => {
-    if (phone <= 0) return;
-    const at = from + turned;
-    const middle: Point = [Math.sin(at) * FAR, HIGH, Math.cos(at) * FAR];
-    const ahead = unit([-middle[0], -middle[1] * 0.75, -middle[2]]);
-    const right = unit(cross(ahead, [0, 1, 0]));
-    const up = cross(right, ahead);
-    const isBack = dot(add([0, EYE * SIN, EYE * COS], middle, -1), ahead) > 0;
-    const fill = (center: Point, wide: number, tall: number, round: number, colour: string) => {
-      g.beginPath();
-      for (let corner = 0; corner < 4; corner++) {
-        for (let n = 0; n <= 8; n++) {
-          const turn = ((corner + n / 8) * Math.PI) / 2;
-          const x = (corner === 0 || corner === 3 ? 1 : -1) * (wide - round) + Math.cos(turn) * round;
-          const y = (corner < 2 ? 1 : -1) * (tall - round) + Math.sin(turn) * round;
-          const [left, top] = spot(add(add(center, right, x), up, y));
-          g.lineTo(left, top);
-        }
-      }
-      g.fillStyle = colour;
-      g.fill();
-    };
-    g.save();
-    g.globalAlpha = phone;
-    const front = isBack ? 0.045 : -0.045;
-    // From its far side to its near one, which gives it an edge.
-    for (let i = 0; i <= 8; i++) fill(add(middle, ahead, front * (i / 4 - 1)), 0.32, 0.64, 0.11, i < 8 ? '#8e8e8e' : isBack ? '#e4e4e4' : '#f0f0f0');
-    const face = add(middle, ahead, front);
-    if (isBack) fill(add(add(face, right, -0.165), up, 0.47), 0.1, 0.1, 0.099, '#0c0c0c');
-    else fill(face, 0.275, 0.595, 0.08, '#0c0c0c');
-    g.restore();
-  };
-
   /** The way the phone has come, either the part behind the ball or the one in front of it. */
   const drawLine = ({ from, turned, line }: Trip, behind: boolean) => {
     if (turned <= 0 || line <= 0) return;
@@ -247,10 +248,10 @@ export function startScene(canvas: HTMLCanvasElement) {
       drawShadow(pose);
       g.globalAlpha = 1;
       for (const trip of pose.trips) drawLine(trip, true);
-      for (const trip of pose.trips) if (isBehind(trip)) drawPhone(trip);
+      for (const trip of pose.trips) if (isBehind(trip)) drawPhone(g, trip);
       drawBall(pose);
       for (const trip of pose.trips) drawLine(trip, false);
-      for (const trip of pose.trips) if (!isBehind(trip)) drawPhone(trip);
+      for (const trip of pose.trips) if (!isBehind(trip)) drawPhone(g, trip);
     },
   };
 }

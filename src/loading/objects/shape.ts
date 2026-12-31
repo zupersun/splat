@@ -19,6 +19,8 @@ export interface Shape {
   colour(place: Vector, out: Vector): Vector;
   /** What the colour is multiplied with there. Unlike the colour itself this may change softly. */
   tint?(place: Vector): Vector;
+  /** How much of the light that is missing in a shadow there comes back from pale walls around it, from 0 to 1. */
+  bounce?(place: Vector): number;
   /** The largest reach of a splat there, if the tint has finer detail than a splat could follow. */
   finest?(place: Vector): number;
   /** How unevenly light may change under one splat, if the usual is too rough: small things on a plain surface cast small shadows. */

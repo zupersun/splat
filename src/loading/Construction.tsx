@@ -3,7 +3,7 @@ import { startDrawing } from './draw';
 import { partUnder } from './grab';
 import { rotate, Spin } from './spin';
 import { Sorter, type Vector } from './splats';
-import { BUILT, builtAt, roundAt } from './timeline';
+import { BUILT, builtAt, justBuilt, roundAt } from './timeline';
 
 const BALL = Math.sqrt(3);
 
@@ -68,8 +68,9 @@ export function Construction({ objects, share = 0.68, progress }: { objects: Flo
       last = now;
       if (!onScreen) return;
       const touched = finger.id !== -1;
-      // It does not come apart by itself while somebody holds it.
-      if (!asked.current && (!touched || builtAt(time) < BUILT)) time += seconds;
+      // It does not come apart while somebody holds it, nor right after they let go.
+      if (touched && builtAt(time) === BUILT) time = justBuilt(time);
+      else if (!asked.current) time += seconds;
       spin.step(seconds);
       if (roundAt(time) !== round) {
         // Nothing of the last one is left on the screen by now.

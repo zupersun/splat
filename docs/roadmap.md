@@ -2,7 +2,7 @@
 
 Target: shipped end to end by 2026-12-29.
 
-**Status:** agreed with Jasper 2026-12-22. This is an MVP, so every decision below can be revisited. As of 2026-12-24 scanning, outlining, building and viewing work on the Mac, and wait for a test on the iPhone. Saving is built. Share links were built and then dropped (2026-12-25).
+**Status:** agreed with Jasper 2026-12-22. This is an MVP, so every decision below can be revisited. As of 2026-12-24 scanning, outlining, building and viewing work on the Mac, and wait for a test on the iPhone. Saving is built. Share links were built and then dropped (2026-12-25). As of 2026-12-31 the screens, the home page, About and Privacy are designed and built. Left before launch: a full check of the code, the address, and putting it online.
 
 ## Decisions
 

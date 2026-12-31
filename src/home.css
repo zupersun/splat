@@ -1,6 +1,6 @@
 /* Safari colours what lies around the page by the body. */
 body:has(.home) { background: #000; }
-.home { --bright: #ededed; --dim: #a1a1a1; --line: rgb(255 255 255 / 0.17); --bar: calc(64 * var(--u) + var(--edge-top)); --side: calc(24 * var(--u)); overflow: clip; --headline: clamp(2.2rem, 10.6vw, 4rem); background: #000; color: var(--bright); -webkit-font-smoothing: antialiased; }
+.home { --bright: #ededed; --line: rgb(255 255 255 / 0.17); --bar: calc(64 * var(--u) + var(--edge-top)); --side: calc(24 * var(--u)); overflow: clip; --headline: min(12.4vw, 7.4svh, 4.75rem); --next-headline: calc(0.88 * var(--headline)); background: #000; color: var(--bright); -webkit-font-smoothing: antialiased; }
 /* The page stays where it is while the menu is open. */
 html:has(.home[data-open]) { overflow: hidden; }
 .home a { text-decoration: none; -webkit-tap-highlight-color: transparent; }
@@ -8,12 +8,16 @@ html:has(.home[data-open]) { overflow: hidden; }
 
 .home-bar { position: fixed; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; justify-content: space-between; height: var(--bar); padding: var(--edge-top) max(14 * var(--u), env(safe-area-inset-right)) 0 max(14 * var(--u), env(safe-area-inset-left)); background: linear-gradient(#000 78%, transparent); pointer-events: none; }
 .home-bar > * { pointer-events: auto; }
-.home-start, .home-menu { display: grid; place-content: center; width: max(44px, 44 * var(--u)); height: max(44px, 44 * var(--u)); }
+.home-start, .home-menu { height: max(44px, 44 * var(--u)); }
+/* The logo is where HomeMark shows it on the other pages. */
+.home-start { display: flex; align-items: center; gap: calc(9 * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc((max(44px, 44 * var(--u)) - 24 * var(--u)) / 2); font-size: calc(19 * var(--u)); font-weight: 500; letter-spacing: -0.03em; }
+.home-menu { display: grid; place-content: center; width: max(44px, 44 * var(--u)); }
 .home-mark { width: calc(24 * var(--u)); fill: currentColor; }
-.home-menu { gap: 7px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.home-menu { gap: 4.5px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .home-menu span { width: 18px; height: 1.5px; border-radius: 1px; background: var(--bright); transition: transform 0.3s cubic-bezier(0.3, 0.7, 0.2, 1); }
-.home[data-open] .home-menu span:first-child { transform: translateY(4.25px) rotate(45deg); }
-.home[data-open] .home-menu span:last-child { transform: translateY(-4.25px) rotate(-45deg); }
+.home[data-open] .home-menu span:first-child { transform: translateY(6px) rotate(45deg); }
+.home[data-open] .home-menu span:last-child { transform: translateY(-6px) rotate(-45deg); }
+.home[data-open] .home-menu span:nth-child(2) { transform: scaleX(0); }
 
 /* Above .home-top. */
 .home-pages { position: fixed; inset: 0; z-index: 2; padding: calc(var(--bar) + 8 * var(--u)) var(--side) var(--side); overflow: auto; background: #000; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
@@ -21,48 +25,49 @@ html:has(.home[data-open]) { overflow: hidden; }
 .home-pages a { display: flex; align-items: center; height: calc(56 * var(--u)); border-bottom: 1px solid var(--line); font-size: calc(17 * var(--u)); }
 
 /* The object gets whatever room the words leave. At the bottom shows the top half of the next headline's
-   first line: 24px of space, and 0.533em down to the middle of its capitals.
+   first line: 24px of space, and 0.553em down to the middle of its capitals.
    svh: the height with Safari's bars, so that nothing jumps when they go away. */
 /* On top of the next part, whose black would cut off the light behind the button. */
-.home-top { position: relative; z-index: 1; display: flex; flex-direction: column; height: calc(100svh - 24px - 0.533 * var(--headline)); padding: var(--bar) 0 min(56px, 6.2svh); }
+.home-top { position: relative; z-index: 1; display: flex; flex-direction: column; height: calc(100svh - 24px - 0.553 * var(--next-headline)); padding: var(--bar) 0 min(56px, 6.2svh); }
 .home-object { position: relative; flex: 1; min-height: 0; }
 /* Sideways turns the object, up and down scrolls the page. */
 .home .construction { touch-action: pan-y; }
 .home-words { display: grid; justify-items: center; padding: 0 20px; text-align: center; }
-.home h1 { font-size: min(12.4vw, 7.4svh, 4.75rem); font-weight: 500; line-height: 1.1; letter-spacing: -0.05em; }
-.home-words p { margin-top: 1.1em; font: calc(16 * var(--u))/1.5 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: -0.02em; color: var(--dim); text-wrap: balance; }
-.home-scan { position: relative; display: grid; place-content: center; height: max(44px, 44 * var(--u)); margin-top: calc(34 * var(--u)); padding: 0 calc(22 * var(--u)); border-radius: 999px; background: var(--bright); color: #0a0a0a; font-size: calc(17 * var(--u)); font-weight: 500; letter-spacing: -0.012em; white-space: nowrap; transition: background 0.15s, transform 0.15s; }
+.home-words h1, .home-hold h2 { margin: 0; font-size: var(--headline); font-weight: 500; line-height: 1.1; letter-spacing: -0.05em; }
+.home-hold h2 { font-size: var(--next-headline); }
+.home-scan { position: relative; display: grid; place-content: center; height: max(44px, 44 * var(--u)); margin-top: calc(34 * var(--u)); padding: 0 calc(22 * var(--u)); border-radius: 999px; box-shadow: 0 0 6px rgb(255 255 255 / 0.7), 0 0 18px rgb(255 255 255 / 0.3); background: var(--bright); color: #0a0a0a; font-size: calc(17 * var(--u)); font-weight: 500; letter-spacing: -0.012em; white-space: nowrap; transition: background 0.15s, transform 0.15s; }
 /* Light from behind, as if a lamp stood there: brightest at the edge, further to the top right, and wide.
-   It shines through grain.png, dots of four strengths at random, which makes it grainy and nothing else. */
+   It shines through grain.png, dots of four strengths at random, which makes it grainy and nothing else.
+   Right at the edge the button's own shadow is smooth, so that the grain does not fray it. */
 .home-glow { --reach: 220px; position: absolute; inset: calc(-1 * var(--reach)); pointer-events: none; -webkit-mask: url(./grain.png) 0 0 / 72px; mask: url(./grain.png) 0 0 / 72px; }
-.home-glow::before { content: ''; position: absolute; inset: var(--reach); border-radius: 999px; box-shadow: 0 0 7px rgb(255 255 255 / 0.85), 4px -4px 24px rgb(255 255 255 / 0.6), 12px -12px 64px 4px rgb(255 255 255 / 0.42), 24px -20px 130px 18px rgb(255 255 255 / 0.3); }
+.home-glow::before { content: ''; position: absolute; inset: var(--reach); border-radius: 999px; box-shadow: 4px -4px 28px 4px rgb(255 255 255 / 0.72), 10px -10px 58px 10px rgb(255 255 255 / 0.52), 20px -18px 115px 18px rgb(255 255 255 / 0.34); }
 .home-scan:active { transform: scale(0.97); }
 @media (hover: hover) {
   .home-scan:hover { background: #ccc; }
 }
 
 /* The headline and the object stand still while scrolling builds the object. */
-.home section { padding-inline: max(var(--side), env(safe-area-inset-left), env(safe-area-inset-right)); }
+.home-build, .home-more { padding-inline: max(var(--side), env(safe-area-inset-left), env(safe-area-inset-right)); }
 .home-build { --stop: calc(var(--bar) - 12px); height: 240svh; }
 .home-hold { position: sticky; top: var(--stop); display: flex; flex-direction: column; height: calc(100svh - var(--stop)); padding: 24px 0 7svh; }
 .home-hold .home-object { margin-inline: calc(-1 * var(--side)); }
-.home h2 { margin: 0; font-size: var(--headline); font-weight: 500; line-height: 1.06; letter-spacing: -0.045em; text-wrap: balance; }
 /* Safari shows the page behind its bar too, below the 100svh. This ends the headline there all the same,
-   and uncovers as much of it as the page is scrolled. */
+   and uncovers it twice as fast as the page is scrolled, because the bar goes away meanwhile. */
 @supports (animation-timeline: scroll()) {
-  .home h2 { animation: home-uncover linear both; animation-timeline: scroll(root); animation-range: 0 2.467em; }
+  .home-hold h2 { animation: home-uncover linear both; animation-timeline: scroll(root); animation-range: 0 1.724em; }
 }
 @keyframes home-uncover {
-  from { clip-path: inset(0 -0.1em calc(100% - 0.533em)); }
-  to { clip-path: inset(0 -0.1em calc(100% - 3em)); }
+  from { clip-path: inset(0 -0.1em calc(100% - 0.553em)); }
+  to { clip-path: inset(0 -0.1em calc(100% - 4em)); }
 }
 
 .home-more { padding-top: calc(40 * var(--u)); }
 .home-more > * { max-width: calc(460 * var(--u)); }
-.home-more p { font-size: calc(24 * var(--u)); line-height: 1.32; letter-spacing: -0.025em; color: #8f8f8f; }
+/* The first sentence fits on one line from a width of 360 on. */
+.home-more { font-size: min(24 * var(--u), 5.5vw); line-height: 1.32; letter-spacing: -0.025em; }
+.home-more p { color: #8f8f8f; }
+.home-more a { display: inline-block; margin-top: calc(20 * var(--u)); padding-block: calc(6 * var(--u)); color: var(--bright); text-decoration: underline 1px #6a6a6a; text-underline-offset: 6px; }
 .home-more b { display: block; text-wrap: balance; font-weight: inherit; color: var(--bright); }
-.home-more ul { margin-top: calc(32 * var(--u)); padding: 0; list-style: none; font-size: calc(16 * var(--u)); line-height: 1.9; color: var(--bright); }
-.home-more li { margin: 0; }
 .home-end { display: grid; justify-items: center; padding: 104px 0 210px; }
 /* A headline that is pressed. */
 .home-try { display: flex; align-items: center; gap: calc(14 * var(--u)); font-size: calc(52 * var(--u)); font-weight: 500; line-height: 1; letter-spacing: -0.05em; transition: transform 0.15s; }
@@ -83,8 +88,7 @@ html:has(.home[data-open]) { overflow: hidden; }
 /* The words come in while the object finds its first dots. */
 @media (prefers-reduced-motion: no-preference) {
   .home-words > * { animation: home-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
-  .home-words > p { animation-delay: 0.12s; }
-  .home-words > a { animation-delay: 0.22s; }
+  .home-words > a { animation-delay: 0.14s; }
 }
 @keyframes home-in { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } }
 
@@ -92,12 +96,11 @@ html:has(.home[data-open]) { overflow: hidden; }
 @media (orientation: landscape) and (max-height: 500px) {
   .home-top { flex-direction: row; padding-block: 0; }
   .home-words { flex: 1; align-content: center; }
-  .home h1 { font-size: min(6.4vw, 14svh); }
-  .home { --headline: min(5.4vw, 14svh); }
+  .home { --headline: min(6.4vw, 14svh); }
   .home-scan { margin-top: min(2rem, 9svh); }
 }
 @media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
   .home { --side: max(48px, 50vw - 620px); }
-  .home-hold { display: grid; grid-template-columns: 5fr 7fr; }
+  .home-hold { display: grid; grid-template-columns: minmax(calc(5.7 * var(--next-headline)), 5fr) 7fr; }
   .home-hold .home-object { margin-inline: 0; }
 }

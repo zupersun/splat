@@ -111,8 +111,13 @@ video.camera { transition: filter 0.25s, scale 0.25s; }
 
 /* On a computer, which only sends people to their phone. */
 .on-phone { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: calc(36 * var(--u)); letter-spacing: -0.012em; }
-.on-phone p { margin: 0; }
-.code { width: calc(232 * var(--u)); height: calc(232 * var(--u)); border-radius: calc(24 * var(--u)); background: #fff; }
+.on-phone p { position: relative; margin: 0; animation: on-phone 0.4s backwards; }
+@keyframes on-phone { from { opacity: 0; } }
+/* While the code comes apart (DotCode.tsx). */
+.upright[data-leaving] :is(.on-phone p, .close) { opacity: 0; transition: opacity 0.2s; }
+.code { position: relative; width: calc(232 * var(--u)); height: calc(232 * var(--u)); }
+.code svg { display: block; border-radius: calc(24 * var(--u)); background: #fff; }
+.code canvas { position: absolute; aspect-ratio: 1; pointer-events: none; }
 
 /* Around the finished object. While somebody touches it, there is nothing else on the screen. */
 .around .lower { background: none; }

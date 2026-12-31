@@ -4,12 +4,15 @@
 /** Seconds until the object is finished. */
 export const BUILT = 3.9;
 /** Seconds that it stands there finished, and that taking it apart takes. */
-const STANDING = 6;
+const STANDING = 3;
 const UNDOING = 1.6;
 const ROUND = BUILT + STANDING + UNDOING;
 
 /** How often it has begun anew by then. */
 export const roundAt = (time: number) => Math.floor(time / ROUND);
+
+/** The moment in the same round when it had just been finished, from which it stands there for the whole while again. */
+export const justBuilt = (time: number) => roundAt(time) * ROUND + BUILT;
 
 /**
  * How far scrolling has built it, from 0 to `BUILT`. `top` and `height` are those of the part of the
