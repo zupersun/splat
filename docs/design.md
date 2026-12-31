@@ -16,7 +16,7 @@ Routes: `/`, `/scan`, `/about`, `/privacy`, and in every build but the published
 
 **Before the camera is asked for** (`src/tools.ts`), every part of the page has to be here and the outline model on its way. Until then the button says "Getting ready…". If something does not arrive, the page says so and offers to load itself again, since Safari does not fetch a failed part a second time. `public/_headers` lets the browser keep all parts, so a connection that goes away while filming does no harm.
 
-**To settle later, from Jasper (2026-12-25):** what the home page offers after a scan that was not finished. Opened at `/scan`, the page offers to go on with it. From the home page, "Scan now" begins a new one.
+**After a scan that was not finished,** "Scan now" on the home page always begins a new one (Jasper, 2026-12-31). Only when the phone itself loads the scan page again, or it is opened at `/scan`, does it offer to go on with the old one.
 
 ## 2. Capture
 
