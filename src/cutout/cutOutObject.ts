@@ -8,9 +8,12 @@ import { DownloadProblem } from '../problems';
 import type { Picked } from './engine';
 import type { After, Numbered } from './cutout.worker';
 import { REMEMBERS } from './followObject';
+import { areaOf } from './masks';
 import { handsNear } from './hands';
 import type { LiveOutlines } from './liveOutlines';
 import { methods, type Outline, type Outliner, type Pick } from './outliner';
+
+const NOTHING = new Uint8Array(1);
 
 export type { Outline } from './outliner';
 export type Step = 'loading' | 'finding' | 'following';
@@ -88,8 +91,8 @@ export async function cutOutObject(outliner: Outliner, pictures: Blob[], tap: Ta
     for (const way of ways) {
       const from = way.findIndex((i) => !outlines[i]);
       if (from < 0 && outlines[tap.picture]) continue;
-      const after = lastLooks(way.slice(0, Math.max(0, from)), shot, outlines);
-      const first = await orAborted(outliner.begin(object, shot(tap.picture), after), signal);
+      const start = takeUp(object, shot(tap.picture), way.slice(0, Math.max(0, from)), shot, outlines);
+      const first = await orAborted(outliner.begin(start.object, start.shot, start.after), signal);
       if (first && !outlines[tap.picture]) keep(tap.picture, first);
       if (from < 0) continue;
       for (const index of way.slice(from)) {
@@ -125,11 +128,21 @@ export async function cutOutObject(outliner: Outliner, pictures: Blob[], tap: Ta
   return { outlines: all, hands };
 }
 
-/** What the model has to see again, to go on after these pictures as if it had never stopped. They are in the order in which it saw them. */
-export function lastLooks(before: number[], shot: (index: number) => Numbered, outlines: (Outline | undefined)[]): After | undefined {
-  const seen = before.filter((i) => outlines[i]!.mask).slice(-REMEMBERS);
-  if (!seen.length) return undefined;
-  return { shots: seen.map((index) => ({ ...shot(index), outline: outlines[index]! })), lost: before.length - 1 - before.indexOf(seen.at(-1)!) };
+/**
+ * What the model has to be shown, to go on after the pictures `before` as if it
+ * had never stopped. They are in the order in which it saw them. `object` was
+ * tapped in `first`, unless more of it was found in one of them.
+ */
+export function takeUp(object: Picked, first: Numbered, before: number[], shot: (index: number) => Numbered, outlines: (Outline | undefined)[]): { object: Picked; shot: Numbered; after?: After } {
+  const found = before.findLastIndex((i) => outlines[i]!.instead);
+  const since = before.slice(found + 1);
+  const seen = since.filter((i) => outlines[i]!.mask).slice(-REMEMBERS);
+  const after = found < 0 && !seen.length ? undefined : {
+    shots: seen.map((index) => ({ ...shot(index), outline: outlines[index]! })),
+    lost: since.length - 1 - (seen.length ? since.indexOf(seen.at(-1)!) : -1),
+    earlier: before.slice(-REMEMBERS).map((i) => ({ portrait: outlines[i]!.portrait ?? null, share: areaOf(outlines[i]!.mask ?? NOTHING) })),
+  };
+  return found < 0 ? { object, shot: first, after } : { object: outlines[before[found]]!.instead!, shot: shot(before[found]), after };
 }
 
 export function orAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
