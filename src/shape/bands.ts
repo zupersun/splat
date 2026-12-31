@@ -18,6 +18,8 @@ export type Broadly = (points: Points) => Float32Array;
 const CELL = 12;
 /** The most that is changed, as a logarithm. */
 const MOST = 0.7;
+/** A place that is off by more than this counts for less, as a logarithm. Rounds can lie a little beside each other, and then the print of one is on plain colour in the other. */
+const ODD = 0.6;
 /** Ways that a surface faces: to and fro along each axis. Two sides that meet at an edge must not share their colours. */
 const SIDES = 6;
 /** Of every cell and side: how much there is, and red, green and blue. */
@@ -48,10 +50,13 @@ export function broadly({ count, at, facing }: Points, some: Average, all: Avera
         for (let c = 0; c < PARTS; c++) cells.push(0);
       }
     }
+    let off = 0;
+    for (let k = 0; k < 3; k++) off += (all.log[i * 3 + k] - some.log[i * 3 + k]) / 3;
+    const likely = 1 / (1 + (off / ODD) ** 2) ** 2;
     for (let a = 0; a < 3; a++) {
       const to = facing[i * 3 + a];
       const part = cell + (a * 2 + (to > 0 ? 0 : 1)) * NUMBERS;
-      const w = to * to;
+      const w = to * to * likely;
       cells[part] += w;
       for (let k = 0; k < 3; k++) cells[part + 1 + k] += w * (all.log[i * 3 + k] - some.log[i * 3 + k]);
     }

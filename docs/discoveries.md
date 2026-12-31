@@ -1947,7 +1947,7 @@ This must not hold for something round. A can fits its outlines however far it i
 
 **Evidence.** The patches are gone. A cube that was turned over is as crisp as before and takes as long to build.
 
-**Attempts that failed.** We first compared the finished paint with the average. The average is blurred and the paint is not, so the cube got pale lines around its tiles. Two averages are blurred alike, and that cancels out.
+**Attempts that failed.** We first compared the finished paint with the average. The average is blurred and the paint is not, so the cube got pale lines around its tiles. Two averages are blurred alike, and that cancels out. Then a cube that was turned by hand several times got smudges around its black gaps. Its rounds lie a little beside each other, so the gap of one was compared with the plain tile of another. Now a difference that is too large for light hardly counts.
 
 **Limits.** A tint that both rounds share stays. On the mug the yellow is still stronger on one side.
 

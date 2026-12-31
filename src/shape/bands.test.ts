@@ -42,7 +42,14 @@ describe('the broad colours of a round', () => {
     const change = changeOf(sheet(), showing(() => 0.35), showing((u) => (u < 60 ? 0.35 : 0.5)));
     expect(change(20)).toBeCloseTo(0, 3);
     expect(change(100)).toBeGreaterThan(0.3);
-    for (let u = 0; u + 1 < SIDE; u++) expect(Math.abs(change(u + 1) - change(u))).toBeLessThan(0.04);
+    for (let u = 0; u + 1 < SIDE; u++) expect(Math.abs(change(u + 1) - change(u))).toBeLessThan(0.05);
+  });
+
+  it('do not take print for light where a round lies a little beside the others', () => {
+    const gap = (from: number) => (u: number) => (u >= from && u < from + 6 ? 0.02 : 0.6);
+    const change = changeOf(sheet(), showing((u) => gap(57)(u) * 0.8), showing(gap(60)));
+    const light = Math.log(0.63 / 0.51);
+    for (const u of [20, 50, 54, 66, 70, 100]) expect(Math.abs(change(u) - light)).toBeLessThan(0.05);
   });
 
   it('do not run over an edge from one side to the next', () => {
