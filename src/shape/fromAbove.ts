@@ -23,7 +23,12 @@ export interface Lit {
  * How the light on a surface depends on how far it faces up, from 0 to 1: `a * height + b * height²`, as a logarithm.
  * What faces down counts as upright. It is about as dark on real scans, and pictures show too little of it to tell.
  */
-export interface FromAbove {
+export interface FromAbove extends Falls {
+  /** The same for red, green and blue, each compared with all three together, and what of that all places have on average. None when the light is not known. */
+  tint: (Falls & { usual: number })[];
+}
+
+interface Falls {
   a: number;
   b: number;
   /** How much more light comes from the two level directions, `across` and the one beside it, than from opposite. A window does that. */
@@ -32,16 +37,31 @@ export interface FromAbove {
 }
 
 /** Nothing is known, or the light comes from everywhere alike. */
-export const NONE: FromAbove = { a: 0, b: 0, across: 0, beside: 0 };
+export const NONE: FromAbove = { a: 0, b: 0, across: 0, beside: 0, tint: [] };
 
 /** How far the dark sides are lifted to the lit one, instead of that being darkened: at 0 they meet halfway. */
 const LIFTED = 0.7;
 
+const lessThanTop = ({ a, b, across, beside }: Falls, height: number, toAcross: number, toBeside: number): number =>
+  (height > 0 ? a * (1 - height) + b * (1 - height * height) : a + b) - across * toAcross - beside * toBeside;
+
 /** What a surface lacks compared to one that faces up. The other two say how far it faces the two level directions. */
-export const missingAt = ({ a, b, across, beside }: FromAbove, height: number, toAcross = 0, toBeside = 0): number =>
-  (height > 0 ? a * (1 - height) + b * (1 - height * height) : a + b) + LIFTED * Math.hypot(across, beside) - across * toAcross - beside * toBeside;
+export const missingAt = (light: FromAbove, height: number, toAcross = 0, toBeside = 0): number =>
+  lessThanTop(light, height, toAcross, toBeside) + LIFTED * Math.hypot(light.across, light.beside);
+
+/**
+ * What it lacks of one colour, beyond that. A side that faces a warm lamp was filmed yellowish, and the same white elsewhere
+ * was not. All of them together keep their tint: which light is white is for the camera to say, and not for the top.
+ */
+export const tintAt = ({ tint }: FromAbove, colour: number, height: number, toAcross = 0, toBeside = 0): number =>
+  tint.length ? lessThanTop(tint[colour], height, toAcross, toBeside) - tint[colour].usual : 0;
 
 const ROUNDS = 25;
+/** For the tints. They are smaller, and what is odd is known by then. */
+const TINT_ROUNDS = 8;
+/** The most that light may change a tint, as a logarithm, and how little of a colour, with DARK in it, says nothing about that. */
+const MOST_TINT = 0.35;
+const TOO_LITTLE = Math.log(0.15);
 /** One in so many points is enough. */
 const EVERY = 3;
 /** Keeps both numbers small where the pictures do not tell them apart. */
@@ -70,6 +90,7 @@ export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]):
   const sees = pictures.reduce((sum, { point }) => sum + point.reduce((more, i) => more + (i % EVERY ? 0 : 1), 0), 0);
   const [of, by] = [new Int32Array(sees), new Int32Array(sees)];
   const [terms, bright, square] = [new Float32Array(sees * TERMS), new Float32Array(sees), new Float32Array(sees)];
+  const colours = [0, 1, 2].map(() => new Float32Array(sees));
   // Of the height, and of the two level directions.
   const [lowest, highest] = [new Float32Array(count * TERMS).fill(Infinity), new Float32Array(count * TERMS).fill(-Infinity)];
   let n = 0;
@@ -88,6 +109,7 @@ export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]):
       if (beside) terms[t + 3] = toward(beside, i);
       bright[n] = Math.log(RED * Math.exp(log[j * 3]) + GREEN * Math.exp(log[j * 3 + 1]) + BLUE * Math.exp(log[j * 3 + 2]));
       square[n] = good[j];
+      for (let k = 0; k < 3; k++) colours[k][n] = log[j * 3 + k];
       for (let c = 0; c < TERMS; c++) {
         lowest[i * TERMS + c] = Math.min(lowest[i * TERMS + c], terms[t + c]);
         highest[i * TERMS + c] = Math.max(highest[i * TERMS + c], terms[t + c]);
@@ -110,39 +132,55 @@ export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]):
   if (!sureUp && !sureAside) return NONE;
 
   const weight = square.slice();
-  const exposure = new Float64Array(pictures.length);
-  let light: Float64Array = new Float64Array(TERMS);
-  const lightOn = (j: number) => {
-    let sum = 0;
-    for (let c = 0; c < TERMS; c++) sum += light[c] * terms[j * TERMS + c];
-    return sum;
-  };
-  for (let round = 0; round < ROUNDS; round++) {
-    // The own colour of every point, then the brightness of every picture, then the light. All is taken from the average
-    // of each point: only how a point changes from picture to picture says something about light.
-    const own = meanBy(of, seen, weight, (j) => bright[j] - exposure[by[j]]);
-    const usual = Array.from({ length: TERMS }, (_, c) => meanBy(of, seen, weight, (j) => terms[j * TERMS + c]));
-    const [all, right] = [new Float64Array(TERMS * TERMS), new Float64Array(TERMS)];
-    for (let c = 0; c < TERMS; c++) all[c * TERMS + c] = HOLD * sees;
-    const off = new Float64Array(TERMS);
-    for (let j = 0; j < sees; j++) {
-      const v = bright[j] - exposure[by[j]] - own[of[j]];
-      for (let c = 0; c < TERMS; c++) off[c] = terms[j * TERMS + c] - usual[c][of[j]];
-      for (let c = 0; c < TERMS; c++) {
-        right[c] += weight[j] * off[c] * v;
-        for (let d = 0; d < TERMS; d++) all[c * TERMS + d] += weight[j] * off[c] * off[d];
+  /** The light in these values. `odd` tells what a value counts for by how far it is off. */
+  const lightIn = (values: Float32Array, weight: Float32Array, rounds: number, odd?: (off: number, j: number) => number): Float64Array => {
+    const exposure = new Float64Array(pictures.length);
+    let light: Float64Array = new Float64Array(TERMS);
+    const lightOn = (j: number) => {
+      let sum = 0;
+      for (let c = 0; c < TERMS; c++) sum += light[c] * terms[j * TERMS + c];
+      return sum;
+    };
+    for (let round = 0; round < rounds; round++) {
+      // The own colour of every point, then the brightness of every picture, then the light. All is taken from the average
+      // of each point: only how a point changes from picture to picture says something about light.
+      const own = meanBy(of, seen, weight, (j) => values[j] - exposure[by[j]]);
+      const usual = Array.from({ length: TERMS }, (_, c) => meanBy(of, seen, weight, (j) => terms[j * TERMS + c]));
+      const [all, right] = [new Float64Array(TERMS * TERMS), new Float64Array(TERMS)];
+      for (let c = 0; c < TERMS; c++) all[c * TERMS + c] = HOLD * sees;
+      const off = new Float64Array(TERMS);
+      for (let j = 0; j < sees; j++) {
+        const v = values[j] - exposure[by[j]] - own[of[j]];
+        for (let c = 0; c < TERMS; c++) off[c] = terms[j * TERMS + c] - usual[c][of[j]];
+        for (let c = 0; c < TERMS; c++) {
+          right[c] += weight[j] * off[c] * v;
+          for (let d = 0; d < TERMS; d++) all[c * TERMS + d] += weight[j] * off[c] * off[d];
+        }
       }
+      light = solveSystem(all, right);
+      const plain = meanBy(of, seen, weight, (j) => values[j] - exposure[by[j]] - lightOn(j));
+      exposure.set(meanBy(by, pictures.length, weight, (j) => values[j] - plain[of[j]] - lightOn(j)));
+      if (odd) for (let j = 0; j < sees; j++) weight[j] = odd(values[j] - plain[of[j]] - exposure[by[j]] - lightOn(j), j);
     }
-    light = solveSystem(all, right);
-    const plain = meanBy(of, seen, weight, (j) => bright[j] - exposure[by[j]] - lightOn(j));
-    exposure.set(meanBy(by, pictures.length, weight, (j) => bright[j] - plain[of[j]] - lightOn(j)));
-    for (let j = 0; j < sees; j++) weight[j] = square[j] / (1 + ((bright[j] - plain[of[j]] - exposure[by[j]] - lightOn(j)) / ODD) ** 2);
-  }
-  const [a, b, across, beside] = light;
+    return light;
+  };
+  const [a, b, across, beside] = lightIn(bright, weight, ROUNDS, (off, j) => square[j] / (1 + (off / ODD) ** 2));
   const top = a + b;
   const share = top > 0 ? (SHARE * sureUp * Math.min(top, MOST)) / top : 0;
   const aside = sureAside * Math.min(1, MOST / 2 / Math.max(1e-9, Math.hypot(across, beside)));
-  return { a: share && share * a, b: share && share * b, across: aside * across, beside: aside * beside };
+  const tint = colours.map((values) => {
+    const enough = weight.map((w, j) => (values[j] > TOO_LITTLE ? w : 0));
+    const [a, b, across, beside] = lightIn(values.map((v, j) => v - bright[j]), enough, TINT_ROUNDS);
+    const [down, side] = [sureUp / Math.max(1, Math.abs(a + b) / MOST_TINT), sureAside / Math.max(1, Math.hypot(across, beside) / MOST_TINT)];
+    const falls = { a: down * a, b: down * b, across: side * across, beside: side * beside };
+    let [sum, total] = [0, 1e-9];
+    for (let j = 0; j < sees; j++) {
+      sum += enough[j] * (falls.a * terms[j * TERMS] + falls.b * terms[j * TERMS + 1] + falls.across * terms[j * TERMS + 2] + falls.beside * terms[j * TERMS + 3]);
+      total += enough[j];
+    }
+    return { ...falls, usual: falls.a + falls.b - sum / total };
+  });
+  return { a: share && share * a, b: share && share * b, across: aside * across, beside: aside * beside, tint };
 }
 
 function meanBy(of: Int32Array, groups: number, weight: Float32Array, value: (j: number) => number): Float64Array {

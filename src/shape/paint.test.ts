@@ -194,16 +194,20 @@ it('takes out the light from above, once the object was turned over', () => {
   expect(front[0]).toBeGreaterThan((0.75 * 200) / 255);
 });
 
-it('shows on a mirror what it showed where it faced up, and mixes no two rooms', () => {
-  // The top mirrors a dark ceiling in both rounds, an upright side the bright table.
-  const mirror = turnedOver([200, 200, 200], [0.2, 0.9], [0.9, 0.2], [1, 0, 0], 0, false, [0, 0, 0, 1, 1]);
-  for (const side of [mirror.front, mirror.right]) expect(side[0]).toBeCloseTo((0.2 * 200) / 255, 1);
+it('shows a mirror as in the first round, also where another one saw it better or is longer', () => {
+  // Standing on the table, its front mirrors the dark ceiling and its right side the bright table. Turned over, it is the other way round.
+  const shown = (rounds: number[]) => turnedOver([200, 200, 200], [0.2, 0.9], [0.9, 0.2], [1, 0, 0], 0, false, rounds);
+  for (const [rounds, front, right] of [[[0, 0, 0, 1, 1], 0.2, 0.9], [[1, 1, 1, 0, 0], 0.9, 0.2]] as const) {
+    const mirror = shown([...rounds]);
+    expect(mirror.front[0]).toBeCloseTo((front * 200) / 255, 1);
+    expect(mirror.right[0]).toBeCloseTo((right * 200) / 255, 1);
+  }
 });
 
-it('shows the upright sides of a mirror as in the longer round', () => {
-  // Turned on the spot: neither side ever faced up.
-  const { front, right } = turnedOver([200, 200, 200], [0.3, 0.3], [0.8, 0.8], [0, 1, 0], 0, false, [0, 0, 0, 1, 1]);
-  for (const side of [front, right]) expect(side[0]).toBeLessThan((0.45 * 200) / 255);
+it('shows a side of a mirror that the first round did not see as in the other one', () => {
+  const { front, right } = turnedOver([200, 200, 200], [0.2, 0], [0.9, 0.5], [1, 0, 0], 0, false, [0, 0, 0, 1, 1]);
+  expect(front[0]).toBeCloseTo((0.2 * 200) / 255, 1);
+  expect(right[0]).toBeCloseTo((0.5 * 200) / 255, 1);
 });
 
 it('leaves no band along an edge that was measured too round', () => {

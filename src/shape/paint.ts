@@ -4,7 +4,7 @@
 // a little wrong, so they do not quite agree where things are, and mixing them
 // would blur the print. So each is first bent a little to agree with the others.
 
-import { fromAbove, missingAt, NONE, type FromAbove } from './fromAbove';
+import { fromAbove, missingAt, NONE, tintAt, type FromAbove } from './fromAbove';
 import { USUAL_UP, withoutGround } from './ground';
 import { distanceToOutline } from './grid';
 import { findRims, type Look, type Rims } from './rims';
@@ -30,12 +30,6 @@ export interface Filmed {
   loose?: Set<number>;
   /** Only for a mirror: the round that each picture belongs to. The object lay in another way in each. */
   rounds?: number[];
-}
-
-/** What a picture counts for by way of the facing: `more` everywhere, and most where that is `up`. */
-interface Leaning {
-  up: Vec3;
-  more: number;
 }
 
 /** What was found out about the pictures while painting, for more of the same. */
@@ -130,9 +124,8 @@ const DEEP = 9 / 480;
 const RIM = 3 / 480;
 const HARDLY = 0.05;
 const COARSE = 160;
-/** On a mirror, how much more a picture counts for places that faced straight up in it, and in the longest round, as logarithms. */
-const UPWARD = 3;
-const LONGEST = 0.6;
+/** On a mirror, how many times as much a picture of the first round counts. The others then only decide where that one saw next to nothing. */
+const AS_SHOWN = 20;
 /** And only pictures worth at least this share of the best decide there. Otherwise three of the wrong round outvote two of the right one. */
 const ONE_ROUND = 0.3;
 /** Pictures that decide a point's colour. */
@@ -159,11 +152,11 @@ export function paint(points: Points, views: View[], step: number, fine = false,
   const lit = rims?.facings(points) ?? points.facing;
   const sampled = views.map((view, s) => sample(points, view, shown[s]));
   const lights = rounds ? lightOfRounds(lit, sampled, rounds, loose) : shareLight(lit, sampled, ups, loose, acrosses);
-  const leanings = rounds ? leaningsOf(rounds, views, ups) : null;
+  const counts = rounds ? countsOf(rounds) : null;
   const shifts = views.map(() => new Float32Array(LIGHT_GRID * LIGHT_GRID * 3));
-  const mix = mixer(points, leanings ? ONE_ROUND : 0);
+  const mix = mixer(points, counts ? ONE_ROUND : 0);
   const showing = function* (lists: Int32Array[]): Iterable<Showing> {
-    for (let s = 0; s < views.length; s++) yield { view: views[s], shown: lists[s], light: lights[s], shifts: shifts[s], worth: worth[s], lit, inside: insides[s], leaning: leanings && leanings[s] };
+    for (let s = 0; s < views.length; s++) yield { view: views[s], shown: lists[s], light: lights[s], shifts: shifts[s], worth: worth[s], lit, inside: insides[s], counts: counts ? counts[s] : 1 };
   };
   const some = shown.map((all) => all.filter((i) => i % NUDGE_SAMPLE === 0));
   for (const reach of fine ? NUDGES : []) {
@@ -180,10 +173,10 @@ export function paint(points: Points, views: View[], step: number, fine = false,
         for (let s = 0; s < views.length; s++) {
           const view = viewAt(s);
           const larger = view.size / views[s].size;
-          yield { view, shown: look(view), light: lights[s], shifts: shifts[s].map((v) => v * larger), worth: worth[s] / larger, lit: facings, inside: insides[s], leaning: leanings && leanings[s] };
+          yield { view, shown: look(view), light: lights[s], shifts: shifts[s].map((v) => v * larger), worth: worth[s] / larger, lit: facings, inside: insides[s], counts: counts ? counts[s] : 1 };
         }
       };
-      return painted(mixer(others, leanings ? ONE_ROUND : 0)(sharp(), 1));
+      return painted(mixer(others, counts ? ONE_ROUND : 0)(sharp(), 1));
     },
   };
 }
@@ -202,15 +195,11 @@ function lightOfRounds(facing: Float32Array, sightings: Sighting[], rounds: numb
 }
 
 /**
- * Which round a mirror shows where. In every round it shows another room, and two at once look like fog. So each place shows
- * the round in which it faced up, where the pictures saw it best, and upright sides that of the longest round.
+ * What each picture counts for on a mirror. In every round it shows another room, and two at once look like fog. The first round is
+ * the one in which the object lay as it is shown, so its lower half mirrors the table. Where a place faced up decides nothing: with
+ * the ceiling in both halves, a case looks striped.
  */
-function leaningsOf(rounds: number[], views: View[], ups: Filmed['ups']): Leaning[] | null {
-  const size = (round: number) => rounds.filter((other) => other === round).length;
-  const longest = rounds.reduce((most, round) => (size(round) > size(most) ? round : most), rounds[0]);
-  if (size(longest) === rounds.length) return null;
-  return views.map(({ camera }, s) => ({ up: turn(transpose(camera.R), ups?.[s] ?? USUAL_UP), more: rounds[s] === longest ? LONGEST : 0 }));
-}
+const countsOf = (rounds: number[]): number[] | null => (new Set(rounds).size > 1 ? rounds.map((round) => (round ? 1 : AS_SHOWN)) : null);
 
 /** How far inside the outline a picture is, on a coarse grid of COARSE by COARSE, as shares of its size. */
 function insideOf({ outline, size }: View): Float32Array {
@@ -300,8 +289,8 @@ interface Showing {
   lit: Float32Array;
   /** How far inside the outline it is, see `insideOf`, if that counts. */
   inside: Float32Array | null;
-  /** On a mirror that was filmed in several rounds. */
-  leaning: Leaning | null;
+  /** How many times as much it counts as others, see countsOf. */
+  counts: number;
 }
 
 /** Tells `rims` what a picture shows. */
@@ -342,7 +331,7 @@ function mixer(points: Points, least: number): (pictures: Iterable<Showing>, eve
 }
 
 /** Adds what one picture shows of the points to their averages, and to their best few where it is among them. */
-function addPicture(points: Points, { view, shown, light, shifts, worth, lit, inside, leaning }: Showing, samples: Float32Array, colour: Float32Array, weight: Float32Array, sure: Float32Array): void {
+function addPicture(points: Points, { view, shown, light, shifts, worth, lit, inside, counts }: Showing, samples: Float32Array, colour: Float32Array, weight: Float32Array, sure: Float32Array): void {
   const from: Vec3 = positionOf(view.camera);
   const knee = light.above === NONE ? 1 - 1e-6 : BRIGHT;
   for (let n = 0; n < shown.length; n++) {
@@ -354,8 +343,7 @@ function addPicture(points: Points, { view, shown, light, shifts, worth, lit, in
     const at = worst(samples, i);
     // The average only serves points that are never seen better than slanted. So most pictures of a point need no closer look.
     if (!slanted) {
-      let good = here.square * here.sharp * worth;
-      if (leaning) good *= Math.exp(leaning.more + UPWARD * (points.facing[i * 3] * leaning.up[0] + points.facing[i * 3 + 1] * leaning.up[1] + points.facing[i * 3 + 2] * leaning.up[2]));
+      let good = here.square * here.sharp * worth * counts;
       if (good <= samples[at]) continue;
       const fade = faded(inside, here.x / view.size, here.y / view.size);
       good *= fade;
@@ -669,11 +657,14 @@ function belowUp({ above, up, across, beside }: Light, facing: Float32Array, i: 
 }
 
 /** The light on a point: from the three sides it faces, by how much it faces each. */
-function bySide({ sides }: Light, facing: Float32Array, i: number, k: number): number {
+function bySide({ sides, above, up, across, beside }: Light, facing: Float32Array, i: number, k: number): number {
   const x = facing[i * 3];
   const y = facing[i * 3 + 1];
   const z = facing[i * 3 + 2];
-  return x * x * sides[(x > 0 ? 0 : 3) + k] + y * y * sides[(y > 0 ? 6 : 9) + k] + z * z * sides[(z > 0 ? 12 : 15) + k];
+  const own = x * x * sides[(x > 0 ? 0 : 3) + k] + y * y * sides[(y > 0 ? 6 : 9) + k] + z * z * sides[(z > 0 ? 12 : 15) + k];
+  if (above === NONE) return own;
+  const level = across && beside;
+  return own + tintAt(above, k, x * up[0] + y * up[1] + z * up[2], level ? x * across[0] + y * across[1] + z * across[2] : 0, level ? x * beside[0] + y * beside[1] + z * beside[2] : 0);
 }
 
 /** How far one sighting is from the average, after the light by side, and what that counts for. */
