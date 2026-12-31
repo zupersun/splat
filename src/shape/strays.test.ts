@@ -82,7 +82,8 @@ it('lays each picture by itself when the object was turned in between', () => {
   expect(degreesApart(laid[1]!.pose.R, after.R)).toBeLessThan(5);
 }, 60_000);
 
-it('asks all pictures of a moment which way the object lay, when each of them allows two', () => {
+/** A box that is green towards +x and red towards +y, grey elsewhere, and pictures of it that show only one of the colours. */
+function coloured() {
   const box = known();
   // The side towards +x is green and the one towards +y red. The rest is grey.
   const [green, red, grey] = [[0.1, 0.6, 0.1], [0.7, 0.1, 0.1], [0.5, 0.5, 0.5]];
@@ -102,6 +103,11 @@ it('asks all pictures of a moment which way the object lay, when each of them al
     }
     return view;
   };
+  return { box, shown, red, green };
+}
+
+it('asks all pictures of a moment which way the object lay, when each of them allows two', () => {
+  const { box, shown, red, green } = coloured();
   const [a, b] = [from([0, 2.2, 1.6]), from([2.2, 0, 1.6])];
   const [redSide, greenSide] = [{ picture: 0, view: shown(a, red, 1), room: a }, { picture: 1, view: shown(b, green, 0), room: b }];
   expect(layAll(box, [redSide])).toEqual([null]);
@@ -112,6 +118,32 @@ it('asks all pictures of a moment which way the object lay, when each of them al
   // Of a longer moment only some are asked. The others follow them.
   const longer = layAll(box, [redSide, redSide, redSide, greenSide, greenSide, greenSide]);
   longer.forEach((way, i) => expect(degreesApart(way!.pose.R, (i < 3 ? a : b).R)).toBeLessThan(5));
+}, 60_000);
+
+/** A picture from here of that box, with all the colours it has. */
+function painted(pose: Motion) {
+  const view = picture(pose);
+  const { camera: { f, cx, cy }, size, rgb } = view;
+  const eye = undo(pose).t;
+  for (let q = 0; q < size * size; q++) {
+    const ray = turn(undo(pose).R, [((q % size) - cx) / f, (Math.floor(q / size) - cy) / f, 1]);
+    const axis = ray.map((v, k) => (-Math.sign(v) * HALF[k] - eye[k]) / v).reduce((best, far, k, all) => (far > all[best] ? k : best), 0);
+    const side = axis === 0 && ray[0] < 0 ? [0.1, 0.6, 0.1] : axis === 1 && ray[1] < 0 ? [0.7, 0.1, 0.1] : [0.5, 0.5, 0.5];
+    rgb.set(side.map((v) => v * 255), q * 3);
+  }
+  return view;
+}
+
+it('does not take over how the object lay from before it was turned', () => {
+  const { box, shown, red } = coloured();
+  const after = from([0, 2.2, 1.6]);
+  // The red side looks the same upside down. Before the turn the object lay close to that wrong way.
+  const wrong = chain(after, { R: turnAround([0, 1, 0], Math.PI), t: [0, 0, 0] });
+  const before = chain(wrong, { R: turnAround([0, 0, 1], 0.5), t: [0, 0, 0] });
+  const [sure, unsure] = [{ picture: 0, view: painted(before), room: STILL, lay: 0 }, { picture: 2, view: shown(after, red, 1), room: STILL, lay: 1 }];
+  const laid = layAll(box, [sure, { ...sure, picture: 1 }, unsure]);
+  expect(degreesApart(laid[0]!.pose.R, before.R)).toBeLessThan(5);
+  expect(laid[2]).toBeNull();
 }, 60_000);
 
 it('only checks a picture where it was laid before, and drops it when it fits worse there by now', () => {

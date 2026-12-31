@@ -20,6 +20,8 @@ export interface Turns<K, M, U> {
   check(known: K, moment: M, laid: (Laid | null)[]): Promise<(Laid | null)[] | null>;
   /** The groups of pictures to use of a moment, none if it does not help. */
   use(moment: M, laid: (Laid | null)[]): U[];
+  /** The part of a moment that was not laid, because the object was turned within it. It gets another chance once more is known. */
+  rest?(moment: M, laid: (Laid | null)[]): M | null;
   /** What is known with those as well. */
   learn(known: K, used: U[]): K;
 }
@@ -28,23 +30,24 @@ export interface Turns<K, M, U> {
 const ROUNDS = 2;
 
 /** Everything that is used, the surest first. */
-export async function layInTurn<K, M, U>(known: K, moments: M[], { lay, check, use, learn }: Turns<K, M, U>): Promise<U[]> {
+export async function layInTurn<K, M, U>(known: K, moments: M[], { lay, check, use, rest, learn }: Turns<K, M, U>): Promise<U[]> {
   const out: U[] = [];
   for (let round = 0; round < ROUNDS && moments.length; round++) {
     const all = (await lay(known, moments)).map((laid, i) => ({ moment: moments[i], laid, lead: Math.max(-Infinity, ...laid.map((way) => way?.lead ?? -Infinity)) }));
-    const unclear = all.filter(({ lead }) => lead === -Infinity).map(({ moment }) => moment);
+    /** What to ask about again of each moment. */
+    const again = new Map(all.map(({ moment, laid, lead }) => [moment, lead === -Infinity ? moment : (rest?.(moment, laid) ?? null)]));
     let hasLearned = false;
     for (const { moment, laid } of all.filter(({ lead }) => lead > -Infinity).sort((a, b) => b.lead - a.lead)) {
       const still = hasLearned ? await check(known, moment, laid) : laid;
       const used = still ? use(moment, still) : [];
-      if (!still) unclear.push(moment);
+      if (!still) again.set(moment, moment);
       if (!used.length) continue;
       out.push(...used);
       known = learn(known, used);
       hasLearned = true;
     }
     if (!hasLearned) break;
-    moments = moments.filter((moment) => unclear.includes(moment));
+    moments = moments.flatMap((moment) => again.get(moment) ?? []);
   }
   return out;
 }

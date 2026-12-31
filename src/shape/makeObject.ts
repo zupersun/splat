@@ -370,6 +370,10 @@ async function layStrays(device: GPUDevice, object: { shots: Shot[]; views?: Vie
         if (used.length) isFound();
         return used;
       },
+      rest(moment, laid) {
+        const left = partsOf(moment).filter((part) => part.every((stray) => !laid[moment.indexOf(stray)])).flat();
+        return left.length ? left : null;
+      },
       learn: (_, used) => learn(used),
     });
     return [...byHand, ...used].sort((a, b) => a[0].picture - b[0].picture);

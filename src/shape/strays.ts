@@ -222,7 +222,12 @@ export function layAll(known: Known, strays: Stray[]): (Laid | null)[] {
   const compared = over(known);
   const lay = (view: View, near?: Motion) => surest(compared.ways(view, near));
   let found: (Laid | null)[] = strays.map(() => null);
+  // One that was turned in the middle fits nowhere as a whole.
+  const parts = partsOf(strays);
+  const partWith = (i: number) => parts.find((part) => part.includes(strays[i]));
   const near = (i: number, from: number): Laid | null => {
+    // Where it lay before a turn says nothing about how it lies after it.
+    if (partWith(i) !== partWith(from)) return null;
     const [here, there, sure] = [strays[i]?.room, strays[from]?.room, found[from]];
     if (!here || !there || !sure) return null;
     const laid = lay(strays[i].view, chain(chain(here, undo(there)), sure.pose));
@@ -235,8 +240,6 @@ export function layAll(known: Known, strays: Stray[]): (Laid | null)[] {
     });
   }
   let asOne = layAsOne(compared, strays);
-  // One that was turned in the middle fits nowhere as a whole.
-  const parts = partsOf(strays);
   if (parts.length > 1 && !asOne?.some(Boolean)) {
     const each = parts.map((part) => layAsOne(compared, part) ?? part.map(() => null));
     if (each.flat().some(Boolean)) asOne = each.flat();
