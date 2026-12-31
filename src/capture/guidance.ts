@@ -85,6 +85,9 @@ export function guide({ hint, doubt, sight, say, canFinish, isOver, wasFlipped, 
   return hint === 'plain' || doubt === 'cut' || doubt === 'aside' ? 'near' : 'move';
 }
 
+/** For somebody who goes on with a scan. The object may be gone by now, or the room another one. */
+export const showsNothingNew = ({ sight, say }: Pick<Moment, 'sight' | 'say'>): boolean => sight === 'looking' || sight === 'gone' || say === 'more' || say === 'gone';
+
 /**
  * A scan has two rounds, the second one with the object flipped. In between, the person is
  * asked to flip it (`asking`), and does so (`flipping`). Once it is `over`, Done is there, and stays.

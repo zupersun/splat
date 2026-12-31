@@ -27,7 +27,7 @@ export async function tidyScans(store: ScanStore, enough: number): Promise<KeptS
 export const isFinished = ({ progress: { result, before } }: KeptScan): boolean => (result ?? before?.result) !== undefined;
 
 /** Whether filming never came to its end. Then it can be gone on with, where the room has not changed. */
-export const wasInterrupted = ({ progress }: KeptScan): boolean => progress.isFilming === true && progress.tap !== undefined;
+export const wasInterrupted = ({ progress }: KeptScan): boolean => progress.isFilming === true && progress.tap !== undefined && progress.result === undefined;
 
 /** Whether opening the scan page shows a finished object, and not a newer scan that has yet to become one. */
 export async function hasLastObject(store: ScanStore): Promise<boolean> {

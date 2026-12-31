@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { inChrome, type Obstacle } from '../device/obstacle';
 import { turnedBack, watchTurns } from '../device/upright';
+import { address } from '../address';
 import { DotCode } from './DotCode';
 import { Close, Lower, Sign } from './Lower';
 import { WayOut } from './WayOut';
@@ -55,7 +56,7 @@ function Words({ why }: { why: Exclude<Obstacle, 'computer'> }) {
 function OnPhone(leaving: { isLeaving: boolean; onGone(): void }) {
   return (
     <div className="on-phone">
-      <DotCode address={`${location.origin}/scan`} {...leaving} />
+      <DotCode address={`${location.origin}${address('/scan')}`} {...leaving} />
       <p className="lower-title">Continue on your phone</p>
     </div>
   );

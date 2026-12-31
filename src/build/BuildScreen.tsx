@@ -425,7 +425,7 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
       },
     });
     const isWorse = before !== undefined && before.tap?.at === tap.at && cameOutWorse(splat, before.result as BuiltSplat);
-    const last = { attempts: 0, result: splat, before: isWorse ? before : undefined };
+    const last = { attempts: 0, isFilming: undefined, result: splat, before: isWorse ? before : undefined };
     let kept = await save(last);
     // This object takes the place of the last one, sooner when there is no room for both.
     if (!kept && (await store.removeOthers(scanId).catch(() => false))) kept = await save(last);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Say } from './coverage';
-import { cameraProblem, chooseHint, guide, GUIDE_TEXT, isBlurred, nextRound, shareFilmed, shareOfBoth, type Guidance, type HintInput, type Moment, type Round } from './guidance';
+import { cameraProblem, chooseHint, guide, GUIDE_TEXT, isBlurred, nextRound, shareFilmed, shareOfBoth, showsNothingNew, type Guidance, type HintInput, type Moment, type Round } from './guidance';
 
 const good: HintInput = { brightness: 0.5, texturedFraction: 1, speed: 0.15 };
 
@@ -147,4 +147,9 @@ it('fits every sentence on one line of a small phone', () => {
     expect((title ?? '').length).toBeLessThan(34);
     expect((more ?? '').length).toBeLessThan(44);
   }
+});
+
+it('knows when somebody who goes on with a scan shows nothing new', () => {
+  for (const moment of [{ sight: 'looking', say: 'more' }, { sight: 'gone', say: 'missing' }, { say: 'more' }, { say: 'gone' }] as const) expect(showsNothingNew(moment)).toBe(true);
+  for (const say of ['missing', 'enough', 'turning'] as const) expect(showsNothingNew({ sight: 'seen', say })).toBe(false);
 });

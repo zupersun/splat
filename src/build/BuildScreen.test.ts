@@ -349,3 +349,22 @@ it.each([[undefined, undefined, true], [7, 7, true], [7, undefined, false], [7, 
   expect((await run(undefined, undefined, live)).at(-1)).toMatchObject({ name: 'done' });
   expect(take).toHaveBeenCalledTimes(uses ? 1 : 0);
 });
+
+it('never leaves a finished object behind as a scan that was broken off, even if there was no room at first', async () => {
+  const { store, scanId, run } = await scan();
+  await store.saveProgress(scanId, { isFilming: true });
+  await store.createScan({ width: 1, height: 1, label: '' });
+  const save = store.saveProgress.bind(store);
+  const removeOthers = store.removeOthers.bind(store);
+  let isFull = true;
+  vi.spyOn(store, 'saveProgress').mockImplementation(async (id, change) => {
+    if (isFull) throw new DOMException('', 'QuotaExceededError');
+    return save(id, change);
+  });
+  vi.spyOn(store, 'removeOthers').mockImplementation(async (id) => {
+    isFull = false;
+    return removeOthers(id);
+  });
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+  expect((await store.progress(scanId)).isFilming).toBeUndefined();
+});

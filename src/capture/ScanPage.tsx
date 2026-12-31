@@ -20,7 +20,7 @@ import type { Arrival } from '../tools';
 import { boxOn, placeOn, turnedBack, watchTurns, within as turnedWithin } from '../device/upright';
 import { diedWhileFilming } from './filmingDied';
 import type { Doubt } from './doubt';
-import { cameraProblem, guide, GUIDE_TEXT, isBlurred, isTrouble, nextRound, shareFilmed, shareOfBoth, type Guidance, type Hint, type PickHint, type Problem, type Round } from './guidance';
+import { cameraProblem, guide, GUIDE_TEXT, isBlurred, isTrouble, nextRound, shareFilmed, shareOfBoth, showsNothingNew, type Guidance, type Hint, type PickHint, type Problem, type Round } from './guidance';
 import { Dots } from './dots';
 import { Highlight } from './highlight';
 import type { Progress, Say } from './coverage';
@@ -112,6 +112,8 @@ const FILLS_MS = 600;
 const FULL_MS = 150;
 /** Whoever shows nothing new for this long in the second round may finish. Perhaps the object cannot be flipped. */
 const NOTHING_NEW_MS = 5000;
+/** The same for somebody who goes on with a scan that already has enough pictures. Longer, because they have to find their place first. */
+const OFFER_MS = 10_000;
 /** The picture is not blurred for longer than this because the object does not fit in it. It may be too large for that. */
 const CLOSE_MS = 6000;
 
@@ -170,6 +172,8 @@ export function ScanPage({ asked, onHome }: Props) {
   const [working, setWorking] = useState<Working | null>(() => (before ? { fraction: before.fraction } : null));
   /** How far the scan is. Neither goes back: the line only grows, and Done stays once it is there. */
   const [filmed, setFilmed] = useState({ share: 0, canFinish: false });
+  /** Done, for somebody who goes on with a scan and has nothing new to show. Without it they could only delete the scan. */
+  const [isOffered, setIsOffered] = useState(false);
   const [round, setRound] = useState<Round>('first');
   const [wasFlipped, setWasFlipped] = useState(false);
   const isSecond = round === 'flipping' || round === 'second';
@@ -271,8 +275,12 @@ export function ScanPage({ asked, onHome }: Props) {
     setPhase({ name: 'resuming' });
     const leave = await takeTurn();
     if (!leave) return void end(OTHER_TAB);
-    await openStore().then((db) => db.remove([scanId])).catch(() => {}); // Then it is there again next time.
+    const isDone = await openStore().then(async (db) => {
+      if ((await db.progress(scanId)).result) return true; // Another tab finished it meanwhile.
+      await db.remove([scanId]);
+    }).catch(() => {}); // Then it is there again next time.
     leave();
+    if (isDone) return void build(scanId);
     void end();
   };
 
@@ -299,6 +307,7 @@ export function ScanPage({ asked, onHome }: Props) {
     }
     live?.stop();
     if (id !== undefined) await db.remove([id]).catch(() => {}); // Then it is offered again.
+    earlier.current = undefined;
     endTurn();
     void end(id === undefined && reason === 'done' ? undefined : TOO_FEW[reason]);
   };
@@ -316,6 +325,7 @@ export function ScanPage({ asked, onHome }: Props) {
     sight.current = 'looking';
     setWorking(null);
     setFilmed({ share: 0, canFinish: false });
+    setIsOffered(false);
     setRound('first');
     setWasFlipped(false);
     setFlipped(0);
@@ -357,6 +367,7 @@ export function ScanPage({ asked, onHome }: Props) {
     try {
       const camera = more && (await db.scans()).find(({ id }) => id === more.id)?.camera;
       if (more && !camera) {
+        earlier.current = undefined;
         endTurn();
         return void end(TOO_FEW.gone);
       }
@@ -567,6 +578,12 @@ export function ScanPage({ asked, onHome }: Props) {
   useEffect(() => {
     if (round === 'second') setWasFlipped(true);
   }, [round]);
+  const hasNothingNew = phase.name === 'scanning' && (earlier.current?.pictures ?? 0) >= MIN_FRAMES && showsNothingNew(phase);
+  useEffect(() => {
+    if (!hasNothingNew) return;
+    const timer = setTimeout(() => setIsOffered(true), OFFER_MS);
+    return () => clearTimeout(timer);
+  }, [hasNothingNew]);
   const isLooking = useLate(phase.name === 'scanning' && phase.sight === 'looking', GLANCE_MS);
   // The camera is no use without the outline model, which may stop arriving. The first screen says what is wrong.
   const isStuck = phase.name === 'aiming' && arrival === 'missing';
@@ -576,6 +593,7 @@ export function ScanPage({ asked, onHome }: Props) {
   const isLeaving = (phase.name === 'scanning' || phase.name === 'paused' || phase.name === 'left') && !!phase.isLeaving;
   const isScanBlurred = phase.name === 'scanning' && (isLeaving || isAsking || (guidance !== undefined && isBlurred(guidance) && !isStillClose));
 
+  const done = <button type="button" className="pill main done" onClick={finish}>Done</button>;
   /** The words and what is under them, for everything that has the camera's picture behind it. */
   const lower = (): { title?: string; more?: string; controls?: ReactNode } => {
     if (isLeaving) {
@@ -626,17 +644,15 @@ export function ScanPage({ asked, onHome }: Props) {
         };
       case 'scanning':
         if (isAsking) return { ...GUIDE_TEXT.flip, controls: <Pill isMain onClick={() => setRound('flipping')}>Continue</Pill> };
-        if (phase.sight === 'looking') return { title: isLooking ? 'Point at your object' : undefined, controls: <Waiting /> };
+        if (phase.sight === 'looking') return { title: isLooking ? 'Point at your object' : undefined, controls: isOffered ? done : <Waiting /> };
         return {
           ...(guidance && GUIDE_TEXT[guidance]),
-          controls: round === 'over' ? (
-            <button type="button" className="pill main done" onClick={finish}>Done</button>
-          ) : (
+          controls: round === 'over' || isOffered ? done : (
             <Line share={round === 'first' ? filmed.share : isLonger ? shareOfBoth(flipped) : 1} label="Scan" isDim={guidance !== undefined && isTrouble(guidance)} isLonger={isLonger} />
           ),
         };
       case 'stopped':
-        return phase.notice ? { ...phase.notice, controls: <Pill isMain onClick={() => void start()}>Try again</Pill> } : { title: 'No connection', more: 'Check your signal and try again', controls: <LoadAgain onTrying={setIsTrying} /> };
+        return phase.notice ? { ...phase.notice, controls: <Pill isMain onClick={() => void start(earlier.current)}>Try again</Pill> } : { title: 'No connection', more: 'Check your signal and try again', controls: <LoadAgain onTrying={setIsTrying} /> };
       case 'left':
         return { title: 'Scan paused', controls: <Pill isMain onClick={() => void start({ id: phase.id, pictures: phase.pictures })}>Continue</Pill> };
       case 'paused':
