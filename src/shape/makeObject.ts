@@ -225,7 +225,8 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
     ups: colouring.map(({ up }) => up),
     acrosses: colouring.map(({ across }) => across),
     loose: new Set(colouring.flatMap(({ picture }, i) => (loose.has(picture) || i >= shots.length ? [i] : []))),
-    rounds: solid.isMirror ? groups : undefined,
+    rounds: colouring.map((_, i) => groups[i] ?? groups.length),
+    isMirror: solid.isMirror,
   });
   if (filmedOf(painted) < NOTHING_THERE) return { nothingIn: positions };
   options.onShape?.(roughOf({ points: first, paint: painted }, place.up));

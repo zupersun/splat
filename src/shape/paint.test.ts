@@ -171,7 +171,7 @@ function turnedOver(own: Vec3, first: [number, number], then: [number, number], 
   const front = [-0.3, 0, 0.3].map((y) => picture([1.6, y, 2.6], ...first, HALF, own));
   const right = [-0.2, 0.2].map((y) => picture([2.6, y, 1.6], ...then, HALF, own));
   const ups = [...front.map(({ camera }) => turn(camera.R, [0, 0, 1])), ...right.map(({ camera }) => turn(camera.R, up))];
-  const { colour } = paint(points, [...front, ...right], step, fine, { ups, rounds });
+  const { colour } = paint(points, [...front, ...right], step, fine, { ups, rounds, isMirror: rounds !== undefined });
   /** The mean colour of a side, between two distances from its middle towards the edge. */
   const average = (side: number, from = -0.3, to = 0.3) => {
     const sum = [0, 0, 0];

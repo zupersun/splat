@@ -4,6 +4,7 @@
 // a little wrong, so they do not quite agree where things are, and mixing them
 // would blur the print. So each is first bent a little to agree with the others.
 
+import { broadly, type Average, type Broadly } from './bands';
 import { fromAbove, missingAt, NONE, tintAt, type FromAbove } from './fromAbove';
 import { USUAL_UP, withoutGround } from './ground';
 import { distanceToOutline } from './grid';
@@ -28,8 +29,10 @@ export interface Filmed {
   acrosses?: (Vec3 | undefined)[];
   /** Pictures whose cameras may be a little off, so that they would smear the print that others show. */
   loose?: Set<number>;
-  /** Only for a mirror: the round that each picture belongs to. The object lay in another way in each. */
+  /** The round that each picture belongs to. The object lay in another way in each. */
   rounds?: number[];
+  /** What shows on it is the room. */
+  isMirror?: boolean;
 }
 
 /** What was found out about the pictures while painting, for more of the same. */
@@ -140,7 +143,7 @@ const LOOSE = 0.01;
 /**
  * `step` is the distance between neighbouring points. `fine` is for the finished object: it keeps small print sharp and edges free of bands, which takes longer.
  */
-export function paint(points: Points, views: View[], step: number, fine = false, { ups, acrosses, loose = new Set(), rounds }: Filmed = {}): Painted {
+export function paint(points: Points, views: View[], step: number, fine = false, { ups, acrosses, loose = new Set(), rounds, isMirror = false }: Filmed = {}): Painted {
   const look = looker(points, step);
   // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
   const shown = views.map(look);
@@ -151,12 +154,22 @@ export function paint(points: Points, views: View[], step: number, fine = false,
   if (rims) views.forEach((view, s) => showRims(rims, points, view, shown[s], worth[s]));
   const lit = rims?.facings(points) ?? points.facing;
   const sampled = views.map((view, s) => sample(points, view, shown[s]));
-  const lights = rounds ? lightOfRounds(lit, sampled, rounds, loose) : shareLight(lit, sampled, ups, loose, acrosses);
-  const counts = rounds ? countsOf(rounds) : null;
+  const lights = isMirror && rounds ? lightOfRounds(lit, sampled, rounds, loose) : shareLight(lit, sampled, ups, loose, acrosses);
+  const counts = isMirror && rounds ? countsOf(rounds) : null;
+  const changes = fine && !isMirror && rounds ? changesOf(points, lit, sampled, lights, insides, rounds, loose, step) : null;
   const shifts = views.map(() => new Float32Array(LIGHT_GRID * LIGHT_GRID * 3));
   const mix = mixer(points, counts ? ONE_ROUND : 0);
-  const showing = function* (lists: Int32Array[]): Iterable<Showing> {
-    for (let s = 0; s < views.length; s++) yield { view: views[s], shown: lists[s], light: lights[s], shifts: shifts[s], worth: worth[s], lit, inside: insides[s], counts: counts ? counts[s] : 1 };
+  /** What brings every picture's round to the others, on some points. Pictures of one round follow each other. */
+  const changeOn = (some: Points) => {
+    let round: number | undefined;
+    let change: Float32Array | null = null;
+    return (s: number) => {
+      if (changes && rounds![s] !== round) change = changes.get((round = rounds![s]))!(some);
+      return change;
+    };
+  };
+  const showing = function* (lists: Int32Array[], change: (s: number) => Float32Array | null = () => null): Iterable<Showing> {
+    for (let s = 0; s < views.length; s++) yield { view: views[s], shown: lists[s], light: lights[s], change: change(s), shifts: shifts[s], worth: worth[s], lit, inside: insides[s], counts: counts ? counts[s] : 1 };
   };
   const some = shown.map((all) => all.filter((i) => i % NUDGE_SAMPLE === 0));
   for (const reach of fine ? NUDGES : []) {
@@ -164,16 +177,17 @@ export function paint(points: Points, views: View[], step: number, fine = false,
     views.forEach((view, s) => nudge(points, view, some[s], lights[s], shifts[s], lit, colour, reach));
   }
   return {
-    ...painted(mix(showing(shown), 1)),
+    ...painted(mix(showing(shown, changeOn(points)), 1)),
     gloss: () => glossOf(points, views, shown, lights, shifts, lit, step),
     more(others, viewAt) {
       const look = looker(others, step, points);
       const facings = rims?.facings(others) ?? others.facing;
+      const change = changeOn(others);
       const sharp = function* (): Iterable<Showing> {
         for (let s = 0; s < views.length; s++) {
           const view = viewAt(s);
           const larger = view.size / views[s].size;
-          yield { view, shown: look(view), light: lights[s], shifts: shifts[s].map((v) => v * larger), worth: worth[s] / larger, lit: facings, inside: insides[s], counts: counts ? counts[s] : 1 };
+          yield { view, shown: look(view), light: lights[s], change: change(s), shifts: shifts[s].map((v) => v * larger), worth: worth[s] / larger, lit: facings, inside: insides[s], counts: counts ? counts[s] : 1 };
         }
       };
       return painted(mixer(others, counts ? ONE_ROUND : 0)(sharp(), 1));
@@ -182,6 +196,30 @@ export function paint(points: Points, views: View[], step: number, fine = false,
 }
 
 const painted = ({ colour, weight, sure }: Required<Pick<Paint, 'colour' | 'sure'>> & { weight: Float32Array }): Paint => ({ colour, filmed: Uint8Array.from(weight, (w) => (w > 0 ? 1 : 0)), sure });
+
+/** For every round, what brings its broad colours to those of all together. Null when there is only one. */
+function changesOf(points: Points, facing: Float32Array, sightings: Sighting[], lights: Light[], insides: (Float32Array | null)[], rounds: number[], loose: Set<number>, step: number): Map<number, Broadly> | null {
+  const list = [...new Set(rounds)];
+  if (list.length < 2) return null;
+  const { count } = points;
+  const none = (): Average => ({ log: new Float32Array(count * 3), weight: new Float32Array(count) });
+  const all = none();
+  const each = list.map((round) => {
+    const { log, weight } = none();
+    sightings.forEach((sighting, s) => rounds[s] === round && addToAverage(sighting, lights[s], facing, log, weight, loose.has(s) ? LOOSE : 1, insides[s]));
+    for (let i = 0; i < count; i++) {
+      if (!weight[i]) continue;
+      all.weight[i] += weight[i];
+      for (let k = i * 3; k < i * 3 + 3; k++) {
+        all.log[k] += log[k];
+        log[k] /= weight[i];
+      }
+    }
+    return { log, weight };
+  });
+  for (let i = 0; i < count; i++) if (all.weight[i]) for (let k = i * 3; k < i * 3 + 3; k++) all.log[k] /= all.weight[i];
+  return new Map(each.map((some, n) => [list[n], broadly(points, some, all, step)]));
+}
 
 /** For a mirror. What it shows of the table and the ceiling is all there is to see on it, so that is no light to be taken out, and pictures of two rounds have no light in common. */
 function lightOfRounds(facing: Float32Array, sightings: Sighting[], rounds: number[], loose: Set<number>): Light[] {
@@ -282,6 +320,8 @@ interface Showing {
   view: View;
   shown: Int32Array;
   light: Light;
+  /** What else to add to the logarithms, by point, see changesOf. */
+  change: Float32Array | null;
   shifts: Float32Array;
   /** More for a crisp picture, less for a loose one, and less by as much as its pixels are smaller than those the pictures were first weighed with. */
   worth: number;
@@ -331,7 +371,7 @@ function mixer(points: Points, least: number): (pictures: Iterable<Showing>, eve
 }
 
 /** Adds what one picture shows of the points to their averages, and to their best few where it is among them. */
-function addPicture(points: Points, { view, shown, light, shifts, worth, lit, inside, counts }: Showing, samples: Float32Array, colour: Float32Array, weight: Float32Array, sure: Float32Array): void {
+function addPicture(points: Points, { view, shown, light, change, shifts, worth, lit, inside, counts }: Showing, samples: Float32Array, colour: Float32Array, weight: Float32Array, sure: Float32Array): void {
   const from: Vec3 = positionOf(view.camera);
   const knee = light.above === NONE ? 1 - 1e-6 : BRIGHT;
   for (let n = 0; n < shown.length; n++) {
@@ -356,7 +396,7 @@ function addPicture(points: Points, { view, shown, light, shifts, worth, lit, in
     placeOnGrid(here.x / view.size, here.y / view.size);
     const known = belowUp(light, lit, i);
     for (let k = 0; k < 3; k++) {
-      const gain = onGrid(light.places, k) + known + bySide(light, lit, i, k);
+      const gain = onGrid(light.places, k) + known + bySide(light, lit, i, k) + (change ? change[i * 3 + k] : 0);
       const value = between(view.rgb, seen + k, view.size * 3) / 255 + DARK;
       if (slanted) colour[i * 3 + k] += w * (Math.log(value) + gain);
       else samples[at + 1 + k] = Math.max(0, value * Math.exp(gain) - DARK);
@@ -638,10 +678,10 @@ function shareLight(facing: Float32Array, sightings: Sighting[], ups: (Vec3 | un
   return lights;
 }
 
-function addToAverage({ point, x, y, square, log }: Sighting, light: Light, facing: Float32Array, average: Float32Array, weight: Float32Array, counts: number): void {
+function addToAverage({ point, x, y, square, log }: Sighting, light: Light, facing: Float32Array, average: Float32Array, weight: Float32Array, counts: number, inside: Float32Array | null = null): void {
   for (let j = 0; j < point.length; j++) {
     const i = point[j];
-    const w = say(square[j]) * counts;
+    const w = say(square[j]) * counts * faded(inside, x[j], y[j]);
     weight[i] += w;
     placeOnGrid(x[j], y[j]);
     const known = belowUp(light, facing, i);
