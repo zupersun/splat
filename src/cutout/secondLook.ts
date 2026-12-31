@@ -33,8 +33,10 @@ const SIZE_BONUS = 0.03;
 const HOLDS = 0.9;
 /** An answer this much larger has a part that was missing. */
 const LARGER = 1.08;
+/** Below this share of its size before the turn, a part was probably lost. A toy without its hood kept half. A pouch that was whole kept 0.8, and a laptop would have been added to it. */
+const LOST = 0.7;
 /** Compared with the object before the turn, which may show a larger side now. */
-const MOST = 1.5;
+const MOST = 1.25;
 /** Two answers show the same when their sizes differ by less than this. */
 const AGREES = 1.1;
 
@@ -77,7 +79,7 @@ export class SecondLook {
     return found.object;
   }
 
-  /** Whether it was turned, and lies still again. */
+  /** Whether it was turned, lies still again, and is much smaller than before. */
   private wants(portrait: Portrait | null, share: number): boolean {
     const { last } = this;
     this.last = { portrait, share };
@@ -87,7 +89,7 @@ export class SecondLook {
       if (!this.left) this.before = last.share;
       [this.left, this.answer] = [PICTURES, null];
     }
-    return this.left > 0 && same >= STILL;
+    return this.left > 0 && same >= STILL && share < LOST * this.before;
   }
 
   private async ask(index: number, { mask, view: from }: Seen, share: number): Promise<{ object: Picked; larger: number; seen: Seen } | null> {
@@ -101,7 +103,7 @@ export class SecondLook {
       const { mask: whole, confidence } = answer;
       const larger = areaOf(whole) / areaOf(followed);
       const holds = sharedArea(whole, followed) >= HOLDS * areaOf(followed);
-      if (confidence < sure || !holds || larger < LARGER || larger * share > MOST * Math.max(this.before, share)) return null;
+      if (confidence < sure || !holds || larger < LARGER || larger * share > MOST * this.before) return null;
       const worth = confidence + SIZE_BONUS * Math.log2(larger);
       if (confidence >= SURE && (!best || worth > best.worth)) best = { larger, worth, seen: answer, object: { picture: index, view, prompt, thin: thinIn(whole), kept: { added: [], removed: [] } } };
       return whole;

@@ -67,7 +67,14 @@ it('takes no hand along that leaves', async () => {
 it('takes nothing along that makes it larger than it was before the turn', async () => {
   // A hand that rests on a pouch, which was followed as a whole.
   const { eyes } = model({ wide: 0.6 });
-  expect(pictures(await film(eyes, [1, 1, 0, 2, 2, 2, 2], () => 0.3))).toEqual([]);
+  expect(pictures(await film(eyes, [1, 1, 0, 2, 2, 2, 2]))).toEqual([]);
+});
+
+it('looks for nothing when hardly anything of its size is gone', async () => {
+  // A laptop behind a pouch, twice the same and just as sure as a lost hood would be.
+  const { eyes, asked } = model({ wide: 0.45 });
+  expect(pictures(await film(eyes, [1, 1, 0, 2, 2, 2, 2], (i) => (i < 2 ? 0.4 : 0.32)))).toEqual([]);
+  expect(asked).toEqual([]);
 });
 
 it('takes no piece of the table along, which looks different in every picture', async () => {
@@ -94,14 +101,14 @@ it('goes on as before when the answer is no better', async () => {
 
 it('asks again after every turn', async () => {
   const { eyes, asked } = model({ wide: 0.2 });
-  await film(eyes, [1, 1, 0, 2, 2, 2, 2, 2, 2, 0, 3, 3, 3]);
+  await film(eyes, [1, 1, 0, 2, 2, 2, 2, 2, 2, 0, 3, 3, 3], (i) => (i < 2 ? 0.4 : i < 9 ? 0.2 : 0.1));
   expect(asked.some((picture) => picture > 9)).toBe(true);
 });
 
 it('asks as well when the object was out of the picture', async () => {
   const { eyes, asked } = model({ wide: 0.4 });
   const again = new SecondLook(eyes, size);
-  for (const i of [0, 1]) await again.after(i, seen(0.2), looks(1), same(i));
+  for (const i of [0, 1]) await again.after(i, seen(0.4), looks(1), same(i));
   await again.after(2, null, null, same(2));
   for (const i of [3, 4]) await again.after(i, seen(0.2), looks(1), same(i));
   expect(asked).toEqual([4]);
@@ -110,7 +117,7 @@ it('asks as well when the object was out of the picture', async () => {
 it('knows after a pause that the object had just been turned', async () => {
   const { eyes, asked } = model({ wide: 0.4 });
   const again = new SecondLook(eyes, size);
-  again.resume([1, 1, 0, 2].map((kind) => ({ portrait: looks(kind), share: 0.2 })));
+  again.resume([1, 1, 0, 2].map((kind) => ({ portrait: looks(kind), share: kind === 1 ? 0.2 : 0.1 })));
   await again.after(9, seen(0.2), looks(2), same(9));
   expect(asked).toEqual([9]);
 });
