@@ -1802,7 +1802,7 @@ Taken for paint, the reflections of two different rooms were mixed, and "light" 
 2. *Take no light out of a mirror.* What it shows of the table and the ceiling is all there is to see on it.
 3. *Let the first round decide its look.* A picture of that round counts 20 times as much as one of another. The others only colour what the first round hardly saw, so no place shows two rooms at once.
 
-**Evidence.** The case is recognised as a mirror, its underside shows metal, and none of its pictures is left out. A stranger who compared it with the film gave 5 of 10, and 8 of 10 for being complete. Two cubes, a pouch, a toy, a tissue box and two earbud cases are still taken for paint, with 0.10 to 0.26 where a mirror has more than 0.35.
+**Evidence.** The case is recognised as a mirror, its underside shows metal, and none of its pictures is left out. A stranger who compared it with the film gave 5 of 10, and 8 of 10 for being complete. Two cubes, a pouch, a toy, a tissue box and two earbud cases are still taken for paint. The first measure that is asked, how much of what shows is gone from another direction, was 0.10 to 0.26 for them. Up to 0.35 that is paint, and chrome in three earlier scans had 0.62 to 0.68.
 
 **Attempts that failed.**
 
