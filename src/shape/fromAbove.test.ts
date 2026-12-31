@@ -64,6 +64,14 @@ describe('fromAbove', () => {
     for (const k of [0, 1, 2]) expect(tintAt(plain, k, 0)).toBeCloseTo(0, 2);
   });
 
+  test('takes no red or green out, because lamps are only warmer or cooler', () => {
+    // Seen when the tiles of a cube were laid a little wrong.
+    const red: Vec3 = [1, -0.8, 0.1];
+    const [before, after] = [{ from: [1, 0, 0] as Vec3, twice: 0.3, colour: red }, { from: [-1, 0, 0] as Vec3, twice: 0.3, colour: red }];
+    const light = fromAbove(facing, count, [picture(STANDING, 1.6, 0, before), picture(STANDING, 1.6, 0.2, before), picture([0, -1, 0], 1.6, 0.1, after)]);
+    for (const k of [0, 1, 2]) for (const side of [1, -1]) expect(tintAt(light, k, 0, side)).toBeCloseTo(0, 2);
+  });
+
   test('lets the sides meet in the middle when only the top has a tint, so that the object as a whole keeps its colour', () => {
     const blueTop = (up: Vec3, brighter: number) => {
       const seen = picture(up, 1.6, brighter);
@@ -71,8 +79,8 @@ describe('fromAbove', () => {
       return seen;
     };
     const light = fromAbove(facing, count, [blueTop(STANDING, 0), blueTop(STANDING, 0.2), blueTop(TIPPED, 0), blueTop(TIPPED, -0.3)]);
-    // Brighter blue is also a little brighter altogether, and that part is no tint.
-    expect(tintAt(light, 2, 0) - tintAt(light, 2, 1)).toBeCloseTo(0.28, 1);
+    // Most of it: a cooler lamp would also have had less red.
+    expect(tintAt(light, 2, 0) - tintAt(light, 2, 1)).toBeCloseTo(0.22, 1);
     expect(tintAt(light, 2, 1)).toBeLessThan(-0.05);
     expect(tintAt(light, 2, 0)).toBeGreaterThan(0.02);
   });

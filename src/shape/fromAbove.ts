@@ -4,7 +4,7 @@
 // But once the object was turned over, the same spot was filmed facing up and
 // facing sideways, and what changed is the light.
 
-import { cross, solveSystem, type Vec3 } from './vec';
+import { cross, normalize, solveSystem, type Vec3 } from './vec';
 
 /** What one picture shows of some points. */
 export interface Lit {
@@ -62,6 +62,11 @@ const TINT_ROUNDS = 8;
 /** The most that light may change a tint, as a logarithm, and how little of a colour, with DARK in it, says nothing about that. */
 const MOST_TINT = 0.35;
 const TOO_LITTLE = Math.log(0.15);
+/** How red, green and blue differ from all three together under a cooler lamp. Lamps are only ever warmer or cooler than each other. */
+const COOLER: Vec3 = normalize([-0.35, 0.04, 0.65]);
+/** The share of the tints found that has to be of that kind, before any is believed, and to believe them fully. Red and green come from pictures laid a little wrong. */
+const LIKE_A_LAMP = 0.5;
+const SURELY_A_LAMP = 0.8;
 /** One in so many points is enough. */
 const EVERY = 3;
 /** Keeps both numbers small where the pictures do not tell them apart. */
@@ -168,18 +173,23 @@ export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]):
   const top = a + b;
   const share = top > 0 ? (SHARE * sureUp * Math.min(top, MOST)) / top : 0;
   const aside = sureAside * Math.min(1, MOST / 2 / Math.max(1e-9, Math.hypot(across, beside)));
-  const tint = colours.map((values) => {
-    const enough = weight.map((w, j) => (values[j] > TOO_LITTLE ? w : 0));
-    const [a, b, across, beside] = lightIn(values.map((v, j) => v - bright[j]), enough, TINT_ROUNDS);
-    const [down, side] = [sureUp / Math.max(1, Math.abs(a + b) / MOST_TINT), sureAside / Math.max(1, Math.hypot(across, beside) / MOST_TINT)];
-    const falls = { a: down * a, b: down * b, across: side * across, beside: side * beside };
-    let [sum, total] = [0, 1e-9];
-    for (let j = 0; j < sees; j++) {
-      sum += enough[j] * (falls.a * terms[j * TERMS] + falls.b * terms[j * TERMS + 1] + falls.across * terms[j * TERMS + 2] + falls.beside * terms[j * TERMS + 3]);
-      total += enough[j];
-    }
-    return { ...falls, usual: falls.a + falls.b - sum / total };
-  });
+  const enough = weight.map((w, j) => (colours.every((values) => values[j] > TOO_LITTLE) ? w : 0));
+  const found = colours.map((values) => lightIn(values.map((v, j) => v - bright[j]), enough, TINT_ROUNDS));
+  // Only what a cooler or a warmer lamp would do is kept, and none of it when that is the smaller part.
+  const cooler = Array.from({ length: TERMS }, (_, c) => found.reduce((sum, light, k) => sum + light[c] * COOLER[k], 0));
+  const trust = (values: (light: ArrayLike<number>) => number[], sure: number) => {
+    const size = (light: ArrayLike<number>) => values(light).reduce((sum, v) => sum + v * v, 0);
+    const like = size(cooler) / Math.max(1e-9, found.reduce((sum, light) => sum + size(light), 0));
+    return (sure * Math.max(0, Math.min(1, (like - LIKE_A_LAMP) / (SURELY_A_LAMP - LIKE_A_LAMP)))) / Math.max(1, Math.sqrt(size(cooler)) / MOST_TINT);
+  };
+  const [down, side] = [trust((light) => [light[0] + light[1]], sureUp), trust((light) => [light[2], light[3]], sureAside)];
+  const kept = cooler.map((v, c) => v * (c < 2 ? down : side));
+  let [sum, total] = [0, 1e-9];
+  for (let j = 0; j < sees; j++) {
+    for (let c = 0; c < TERMS; c++) sum += enough[j] * kept[c] * terms[j * TERMS + c];
+    total += enough[j];
+  }
+  const tint = COOLER.map((k) => ({ a: k * kept[0], b: k * kept[1], across: k * kept[2], beside: k * kept[3], usual: k * (kept[0] + kept[1] - sum / total) }));
   return { a: share && share * a, b: share && share * b, across: aside * across, beside: aside * beside, tint };
 }
 
