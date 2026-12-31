@@ -30,10 +30,10 @@ async function serve() {
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 }
 
-/** Runs `work(openPage)` with Chrome, and always cleans up. */
-export async function withChrome(work) {
+/** Runs `work(openPage)` with Chrome, and always cleans up. `from` when another server has the pages. */
+export async function withChrome(work, from) {
   const { chromium } = createRequire(PLAYWRIGHT)('playwright-core');
-  const { server, origin } = await serve();
+  const { server, origin } = from ? { origin: from } : await serve();
   const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-unsafe-webgpu'] });
   try {
     return await work(async (page, ready) => {
@@ -46,7 +46,7 @@ export async function withChrome(work) {
     });
   } finally {
     await browser.close();
-    server.close();
+    server?.close();
   }
 }
 
