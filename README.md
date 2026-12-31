@@ -1,12 +1,12 @@
 <div align="center">
 
-<a href="https://jaspersun.ca"><img src="docs/figures/matcha.webp" width="720" alt="A sheep matcha in a glass comes together from small dots of colour"></a>
+<a href="https://jaspersun.ca/splat"><img src="docs/figures/matcha.webp" width="720" alt="A sheep matcha in a glass comes together from small dots of colour"></a>
 
 # Splat
 
 **Scan an object with your phone and get it back in 3D**
 
-[**Try Splat**](https://jaspersun.ca)
+[**Try Splat**](https://jaspersun.ca/splat)
 
 iPhone with iOS 26 or later · Android with a recent Chrome (not tried on a real phone yet)
 
@@ -34,11 +34,11 @@ On an iPhone or iPad you can save the object as a USDZ file. It opens with a tap
 
 ### What is unusual about it
 
-- **The splats aren't optimised.** Gaussian splatting usually starts with a loose cloud and adjusts it thousands of times until it matches the pictures. My first version did that, and a cube came out as fog and spikes. Now the surface is measured first and the splats are laid straight onto it.
+- **The splats aren't optimised.** Gaussian splatting usually starts with a loose cloud and adjusts it thousands of times until it matches the pictures. The first version did that, and a cube came out as fog and spikes. Now the surface is measured first and the splats are laid straight onto it.
 - **You can flip the object while filming.** The cameras are found from the room, with the object left out, so the room has to stay still but the object doesn't.
 - **It checks its own answer.** Two halves of an object can fit together in several ways. Splat tries the rivals, and leaves a side out when it can't tell which is right.
 
-[What I found along the way](docs/discoveries.md) has the evidence and the limits of each of these, and many more.
+[What was found along the way](docs/discoveries.md) has the evidence and the limits of each of these, and many more.
 
 ### What is still hard
 
@@ -67,15 +67,27 @@ node src/cutout/browser/files.mjs <that folder>
 npm run dev
 ```
 
-Phones only allow the camera over HTTPS, so to scan with one, serve the page with a certificate that the phone trusts.
+Then open `/scan` at the address it prints, in a current Chrome. A computer with a camera is enough to try things out, but "Scan now" on the home page only shows a QR code there. A scan needs at least 20 pictures. Phones only allow the camera over HTTPS, so to scan with one, serve the page with a certificate that the phone trusts, for example with `npm run dev:phone`.
 
 | Command | Does |
 |---|---|
 | `npm run dev` | Local server |
 | `npm test` | Unit tests |
-| `npm run build` | Type check, then the site in `dist/` |
+| `npm run build` | Type check, then the pages in `dist/`, without the outline models |
+| `npm run dev:phone` | Serves the site to your own phone, through [Tailscale](https://tailscale.com) |
+| `npm run deploy` | [Puts the site online](docs/publishing.md) |
 
-[`bench/`](bench) makes computer-made scans with known answers and scores what is built from them.
+Without a camera, [`bench/`](bench) makes computer-made scans with known answers, builds them with the code as it is, and scores the result.
+
+## Working on it
+
+New to the code? Read in this order:
+
+1. [How it works](docs/design.md): the idea, the words used here, and one scan followed through the code. The first three sections are enough to begin.
+2. [CLAUDE.md](CLAUDE.md): the rules every change has to keep, and what is easy to get wrong. It is written for people as much as for coding assistants.
+3. [Roadmap](docs/roadmap.md): what is left to do.
+
+[Discoveries](docs/discoveries.md) and [research](docs/research.md) hold the evidence, for when you want to know why something is the way it is, or are about to propose another library or format.
 
 ## Where things are
 
@@ -88,7 +100,9 @@ Phones only allow the camera over HTTPS, so to scan with one, serve the page wit
 | [`src/viewer`](src/viewer) | Turning the finished object, and its light |
 | [`src/usdz`](src/usdz), [`src/share`](src/share) | The file you save |
 | [`src/loading`](src/loading) | The objects on the homepage, and the small renderer that draws them |
-| [`docs`](docs) | [Discoveries](docs/discoveries.md), [design](docs/design.md) and [research](docs/research.md) |
+| [`src/store`](src/store) | Keeping scans in the browser |
+| [`bench`](bench) | Computer-made test scans, and the scoring |
+| [`docs`](docs) | How it works, what was found, and how to publish it |
 
 <div align="center">
   <br>

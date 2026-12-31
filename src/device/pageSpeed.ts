@@ -1,4 +1,4 @@
-// On Jasper's iPhone a page that the person opens may do ordinary calculations
+// On the test iPhone a page that the person opens may do ordinary calculations
 // about 20 times slower than it should, from start to end. A page that a script
 // loaded again never did. Why is not known. So a slow page loads itself again
 // before anything is shown.

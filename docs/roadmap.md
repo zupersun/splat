@@ -1,45 +1,38 @@
 # Roadmap
 
-Target: shipped end to end by 2026-12-29.
+What is left to do, and what counts as done. How things work today is in [design.md](design.md).
 
-**Status:** agreed with Jasper 2026-12-22. This is an MVP, so every decision below can be revisited. As of 2026-12-24 scanning, outlining, building and viewing work on the Mac, and wait for a test on the iPhone. Saving is built. Share links were built and then dropped (2026-12-25). As of 2026-12-31 the screens, the home page, About and Privacy are designed and built. Left before launch: a full check of the code, the address, and putting it online.
+## Where it stands
 
-## Decisions
+The whole path works: guided filming, outlines, building, viewing, and saving a file for Apple devices. It has been tried with real scans on one iPhone, and otherwise in Chrome and in Safari's engine on a computer. The screens, the home page, About and Privacy are built.
 
-Jasper chose the recommended option for all five on 2026-12-22, then changed D3 on 2026-12-23, and dropped share links (D5) on 2026-12-25.
+## Before the first release
 
-| # | Decision | Chosen |
-|---|---|---|
-| D1 | Rough version of the whole path first, or finish each chunk in turn | Rough path first, then optimize chunk by chunk |
-| D2 | What Save gives people (decided by Jasper, 2026-12-26) | A `.usdz` for Apple devices. Everyone can see their own splat on the website, and downloading is blocked on Android |
-| D3 | Where a scan becomes a splat (changed 2026-12-23) | On the user's phone, with no fallback. If it is too slow or crashes, lighten the work: fewer frames, smaller images, fewer splats, fewer iterations |
-| D4 | How the object is selected | Centre and tap, with the cutout made after scanning |
-| D5 | Where shared objects are kept (dropped 2026-12-25) | Nowhere. There are no share links |
+- [ ] Scans on a real iPhone with the current version, looking for crashes, speed and quality.
+- [ ] Save an object on an iPhone and check its colours in Quick Look and AR.
+- [ ] Put the site online and scan once from there ([publishing.md](publishing.md)).
+- [ ] Try a real Android phone. This comes last, once the rest is finished.
 
-## Chunks
+## Quality
 
-Each chunk gets a rough pass by Dec 24, then an optimizing pass in this order.
+Ordered by how much people notice them. The causes, as far as they are known, are in [design.md, section 10](design.md#10-known-limits).
 
-| Chunk | Optimized for | Done when |
-|---|---|---|
-| 1. Splat engine | Speed, memory, quality, cutout | 10 runs on saved test scans, including back-to-back runs, with no crash; under 5 minutes from the end of the scan (revise after the iPhone test); Jasper would text the easy and detailed results to a friend. Shiny objects are reported, not gated. |
-| 2. Capture | Guidance, frame picking, partial angles | Someone who has never seen it completes a usable scan of a freestanding object and a poster, with no help |
-| 3. Viewer and save | Smooth rotation, small files | A friend who is texted the saved item can open it unaided |
-| 5. UI design | Look and flow | Jasper approves, within one day |
-| 6. Launch check | Failures and other devices | 5 of 6 fresh scans succeed; failure messages work; one Android phone checked, or the page says it was tested on iPhone |
+- **Shiny, dark and see-through things.** They take on the colour of the table, or show smudged reflections. Clear glass mostly fails.
+- **Undersides and sides filmed from one spot.** They have little shape of their own and are joined less reliably.
+- **Edges.** Clear-cut edges look slightly soft or wavy close up.
+- **Sides nobody filmed** are closed with a calm, plain colour. Something better would be welcome, but nothing may be invented.
+- **Thin things:** wires, chains, the arms of glasses.
+- **Objects turned by hand** in front of a phone that stays put. This is not the normal way to scan, so it comes after the rest.
 
-**Passed between chunks:** one scan record, saved to IndexedDB at each stage. It holds frames, masks, focal length, solved cameras, the scanned angle range, the finished `.spz`, the poster image and the starting view.
+A change to any of these has to help objects in general. It is judged on real films, by somebody who does not know which result is the new one.
 
-## Schedule
+## Speed
 
-The first plan had the launch on 2026-12-29. Since 2026-12-28 it ships when it is polished.
+The goal is 10 seconds from the end of filming to the finished object. The last long scan measured on an iPhone took 65, and much work has moved into the filming since. New measurements on a phone come first. Next are finding the cameras earlier, and running the last steps on the graphics chip or on several workers.
 
-**Smallest version worth shipping:** scan in the page, build the splat on the phone, rotate the result, save it as a file to send on. The background may still be visible.
+## Ideas for later
 
-**Speed goal, from Jasper (2026-12-24): 10 seconds after filming.** On the iPhone the cube (39 pictures) took 64: outlines 18, landmarks 10, matching and cameras 12, preparing pictures 3, shape 1, joining 8, finishing 12. Order of work: landmarks while filming (done), then outlines while filming (a fast page needs 0.11 s per picture), then cameras while filming, then the last steps on the graphics chip or on several workers.
-
-**For later, from Jasper (2026-12-24):** objects with clear-cut edges, such as the cube, still look slightly fuzzy. Acceptable for now.
-
-**For later, from Jasper (2026-12-25):** the side an object stands on is nearly always unseen, and is closed with a plain grey now. That is fine for the moment, but should get a better solution.
-
-**Must exist at launch:** messages for unsupported device, denied permission, failed solve and reloaded tab; a privacy sentence (scans stay on the device); readable contrast and labelled buttons.
+- Moving reflections on shiny objects. A trial is in the code (`?shine=1`, not in the published build).
+- Depth guessed by a small model where measuring fails (`?depth=1`, the same). It takes about 130 MB more, and one scan with it ended in a crash.
+- A gallery with accounts. It must never be able to send anybody a bill.
+- A file that Android phones can open with a tap.

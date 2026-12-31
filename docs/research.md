@@ -1,10 +1,12 @@
 # Research
 
-Evidence behind [design.md](design.md). Most of it was gathered by 2026-12-20. Entries marked **checked 2026-12-22** were re-read at the source on that date; the rest carry over from the original handoff.
+The evidence behind [design.md](design.md): sources, measurements, and options that were rejected. It is for looking things up, not for reading from start to end. Sections 1 to 9 are about what others built and wrote, 10 and 11 are about what was measured here.
 
-## 1. Changes from the original handoff
+Entries marked **checked** with a date were read at the source on that day. The rest was carried over from an earlier plan (gathered by 2026-12-20) and not read again. Things change quickly in this field, so check a number before relying on it.
 
-| Handoff said | Now known |
+## 1. What turned out differently from the earlier plan
+
+| The earlier plan said | Now known |
 |---|---|
 | Splat.js upstream GitHub URL not confirmed | https://github.com/arrival-space/splat.js, active, last push 2026-12-20. Not published on npm. |
 | Splat.js mask support not mentioned | Supported per file, with a separate path for pose solving (full frame) and training (masked). |
@@ -63,7 +65,7 @@ Checked 2026-12-22 unless noted.
 - **Presigned URLs:** S3 API domain only, not custom domains; can lock content type; need CORS rules for browser use. https://developers.cloudflare.com/r2/api/s3/presigned-urls/
 - **Lifecycle rules:** objects are typically removed within 24 hours of expiry. https://developers.cloudflare.com/r2/buckets/object-lifecycles/
 - **R2 needs a checkout** to add the subscription, even for the free tier. https://developers.cloudflare.com/r2/get-started/
-- **Not used since 2026-12-25:** R2, Durable Objects, presigned URLs and lifecycle rules. Shared objects are in Workers KV (roadmap.md, D5).
+- **Not used since 2026-12-25:** R2, Durable Objects, presigned URLs and lifecycle rules. Shared objects were in Workers KV until links were dropped.
 - Plans overview (carried over): https://www.cloudflare.com/plans.md · https://www.cloudflare.com/r2/
 
 Workers KV and static files, checked 2026-12-25:
@@ -97,7 +99,7 @@ Workers KV and static files, checked 2026-12-25:
 
 | Idea | Why not |
 |---|---|
-| Native iPhone app with a cloud GPU pipeline (an earlier design) | Jasper wants a web page with no per-scan cost and no accounts. Its research on formats, platforms and licences is still useful. |
+| Native iPhone app with a cloud GPU pipeline (an earlier design) | This is a web page with no cost per scan and no accounts. Its research on formats, platforms and licences is still useful. |
 | Cloud GPUs (Modal, RunPod, H100) | About $0.50–1.10 per scan. |
 | Permanent hosted links | Storage cost grows with every scan. Links expire; the download is the permanent copy. |
 | One new file format to share everywhere | No social network renders splats. A link plus a file covers texting. |
@@ -120,7 +122,7 @@ Useful only if scope grows to social posting, AR or commerce. Carried over, not 
 
 ## 10. Our own measurements (2026-12-23)
 
-Desktop Chrome on Jasper's Mac, with a computer-made scene: a mug on a table in a patterned room, filmed in a full circle. **Not a phone, and an easier scene than real life.** Runs shared the machine, so treat times as rough. Memory is the peak of the page process plus the peak of our WebGPU buffers.
+Desktop Chrome on a Mac, with a computer-made scene: a mug on a table in a patterned room, filmed in a full circle. **Not a phone, and an easier scene than real life.** Runs shared the machine, so treat times as rough. Memory is the peak of the page process plus the peak of our WebGPU buffers.
 
 | Settings, 100 pictures | Page | GPU | Placed | Solve | Build |
 |---|---|---|---|---|---|
@@ -173,9 +175,9 @@ Desktop Chrome on Jasper's Mac, with a computer-made scene: a mug on a table in 
 
 ## 11. The rebuilt pipeline (2026-12-24)
 
-Measured on Jasper's Mac unless a row says iPhone. "Computer-made" scans come from `bench/`, where the right answer is known.
+Measured on a Mac unless a row says iPhone. "Computer-made" scans come from `bench/`, where the right answer is known.
 
-**Why splats laid on a measured surface instead of optimised ones.** Jasper's second real scan, with the optimising build, was still unusable. The pictures were fine. Optimising from about 40 hand-held pictures leaves too much freedom, and turning the object breaks its basic assumption that nothing moves. The same 39 pictures now give a clean cube with straight edges, readable maker's logo and the right colour on every side that was filmed.
+**Why splats laid on a measured surface instead of optimised ones.** The second real scan, with the optimising build, was still unusable. The pictures were fine. Optimising from about 40 hand-held pictures leaves too much freedom, and turning the object breaks its basic assumption that nothing moves. The same 39 pictures now give a clean cube with straight edges, readable maker's logo and the right colour on every side that was filmed.
 
 | Finding | Evidence |
 |---|---|
@@ -201,7 +203,7 @@ Measured on Jasper's Mac unless a row says iPhone. "Computer-made" scans come fr
 | Splats were laid further apart than the pictures' detail | 1.5 times finer and a little narrower: detail score (SSIM) 0.667 to 0.696 on 18 scans together with the row above, the logo on a real cube became readable, and the file grew from about 1.5 to 3 MB. Larger pictures for the colours changed nothing. |
 | Round, plain things came out pinched | Within three pixels of an outline nothing was filled, because real outlines are a pixel or two off. Filling there where six pictures agree raised the overlap from 0.960 to 0.967, but put back cube by cube it made a real cube's rim 40% bumpier. Pushing the surface out in small, spread-out steps keeps the gain and the smooth rim. |
 | The first build on an iPhone took 15 minutes | Measured 2026-12-24 13:21, iOS 27.2: after MediaPipe's tracker had run, finding the features of one picture took 16 to 20 seconds (0.3 on the Mac), and everything else in JavaScript was as slow, while graphics work was not. 9.9 seconds for the first picture is what Safari's engine needs on the Mac with compiled code switched off (8.2). After a reload of the page the rest of the build, at lighter settings, took 24 seconds. Why is not known: small limits on the space for compiled code did not cause it on the Mac. The page now reloads after the outlines. |
-| The slow iPhone pages are slow from the start | 2026-12-24. Three pages that Jasper opened took 18 to 34 ms for a fixed calculation, or 10 s for a picture's landmarks. Five pages that a script had reloaded took 0 to 2 ms, also with the outline model loaded and after it had run. On a fast page the outlines of 33 pictures took 4.4 s in all, on a slow one 23 s. So the earlier row that blames the outline model is wrong. Not known: what makes the first page slow, and whether it always is. |
+| The slow iPhone pages are slow from the start | 2026-12-24. Three pages that a person opened took 18 to 34 ms for a fixed calculation, or 10 s for a picture's landmarks. Five pages that a script had reloaded took 0 to 2 ms, also with the outline model loaded and after it had run. On a fast page the outlines of 33 pictures took 4.4 s in all, on a slow one 23 s. So the earlier row that blames the outline model is wrong. Not known: what makes the first page slow, and whether it always is. |
 | Memory measured on the Mac says little about a phone | Safari's engine lets unused memory pile up in proportion to what the machine has. The same 130-picture build peaked anywhere from 1.1 to 1.6 GB on a Mac with much memory. Started with `__XPC_JSC_forceRAMSize=3221225472` in its environment, as on a phone with 3 GB, the page peaked at 831 MB. Compare memory only that way. |
 | While filming, only what is held counts, not what is thrown away | 2026-12-30, Safari's engine as on a 3 GB phone, the same film of 103 pictures into the scan page. Three rounds of the unchanged page peaked at 1013, 980 and 995 MB, and their averages per 10 seconds differed by less than 20 MB from second 10 to 70. Four changes that make less garbage did not lower that: finding landmarks in the same 19 MB instead of 45 MB of new lists per picture, no list of single numbers for the brightness, freeing downloads piece by piece, and opening the outline model in one piece that is freed at once. The last one took 50 to 110 MB off the highest of the first 6 seconds, but by itself the page then held up to 100 MB more until the end (1074 MB). Probably the browser cleans up only once enough has piled up; that is not proven. What did help was holding less: the brightness of the pictures lies in blobs until the cameras are looked for. In two rounds the page peaked at 931 and 889 MB, page and graphics at 1050 and 1017 instead of 1103 to 1133, and the network process, which takes every reading to storage, at 236 and 257 instead of 341. Before what the search reads back was freed right after it, the peak was still 1002. |
 | Painting kept every point of every picture | With finer splats that took hundreds of megabytes. Now it keeps the numbers of the points, and evens out the light on one point in seven. As on a 3 GB phone, the last step of a 130-picture build went from 818 to 516 MB and the build got 15 s faster. All 23 test scans score the same. |

@@ -3,7 +3,7 @@ import { address } from '../address';
 
 const AROUND = [0, 60, 120, 180, 240, 300];
 
-/** The logo (Jasper, 2026-12-29): seven splats on a ball, where the outer ones look flatter because they face away. `public/icon.svg` is the same drawing. */
+/** The logo: seven splats on a ball, where the outer ones look flatter because they face away. `public/icon.svg` is the same drawing. */
 export const Mark = () => (
   <svg className="home-mark" viewBox="-12 -12 24 24" aria-hidden="true">
     <circle r="3.8" />

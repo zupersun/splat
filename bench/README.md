@@ -7,13 +7,13 @@ Computer-made phone scans with known answers, and a scorer for the splats built 
     node bench/gen.mjs list                      # names of sets and groups
     node bench/gen.mjs cube-turned figure-sloppy # some sets
     node bench/gen.mjs cube                      # one object, all its motions, about a minute
-    node bench/gen.mjs all                       # all 37 sets, about 6 minutes, 0.5 GB
+    node bench/gen.mjs all                       # all 33 sets, about 6 minutes, 0.5 GB
     node bench/gen.mjs --preview box             # a few pictures per set, for a quick look
     node bench/sheet.mjs cube-turned --every 5   # one picture showing the whole set
 
 A set is `<object>-<motion>`. The same name always gives the same scan. `--fov 67` changes the lens.
 
-- Objects: `cube`, `figure`, `mug`, `teapot` (plain, slightly glossy), `sneaker`, `basket` (thin wires), `box` (glossy, with text), `can` (perfectly round, so only its label shows how it is turned).
+- Objects: `cube`, `figure`, `mug`, `teapot` (plain, slightly glossy), `sneaker`, `basket` (thin wires), `box` (glossy, with text), `can` (perfectly round, so only its label shows how it is turned). On request, and not in `all`: `glasses` (thin frames), `plaincase`, `plainbox` and `plaincup` (white, without print), and `bulb`.
 - `around`: the object stays still, two full circles at different heights. 60 pictures.
 - `turned`: a third of a circle, then the object is turned about 90 degrees, four times. 60 pictures. The underside is never seen.
 - `flipped`: a full circle, then the object lies on its side, another circle. 80 pictures.
@@ -38,7 +38,17 @@ A set is `<object>-<motion>`. The same name always gives the same scan. `--fov 6
   - `blur_px`: how far the object's middle moved while the shutter was open.
   - `holdouts[].nearest_scan_view_deg`: angle to the closest picture in the scan.
 
-## Score a result
+## Build and score
+
+    node bench/build.mjs cube-turned             # about half a minute, then the scores
+    node bench/build.mjs cube-turned --name mine # keeps the result apart from the last one
+    node bench/build.mjs cube-turned --log       # also prints what the build says about each step
+
+This runs `src/shape` as it is now, in Chrome, on a set that `gen.mjs` made. The result goes to `bench/out/built`, and its `.png` shows the truth above the result. Outlines and the pictures with a hand come from the truth, so this says nothing about `src/cutout`.
+
+To judge a change, build the same sets with and without it. One set says little: other random numbers alone move it by up to 0.5 dB. And computer-made scans are easier than real ones, so a change that helps here still has to prove itself on real films.
+
+## Score a result of your own
 
     node bench/score.mjs --set cube-turned --spz result.spz --cams solve.json [--out bench/out/scores/name]
     node bench/poses.mjs --set cube-turned --cams solve.json [--quiet] [--json]
@@ -70,7 +80,7 @@ Builds a splat straight from the model, hides it in a made-up solver's space wit
 
 ## Known limits
 
-- Real desks and rooms have more small clutter, and real phone noise reduction smears detail differently. The wood grain is crisper than in Jasper's pictures, so solving cameras is probably easier here.
-- No lens distortion, rolling shutter or focus hunting. The lens is 60 degrees tall; Jasper's real scan solved to about 67.
+- Real desks and rooms have more small clutter, and real phone noise reduction smears detail differently. The wood grain is crisper than in real pictures from a phone, so solving cameras is probably easier here.
+- No lens distortion, rolling shutter or focus hunting. The lens is 60 degrees tall; a real scan with an iPhone solved to about 67.
 - Shine changes with the viewpoint, and a plain splat cannot follow that. So a perfect splat still scores only about 23 (glossy box) to 30 dB, and about 0.99 IoU (0.90 for the basket's thin wires). Camera errors of half a percent of the distance cost another 1.5 dB. The self test shows what is reachable for a set.
 - Views the scan never saw are lit by a guess. Judge colour by the "seen" line.
