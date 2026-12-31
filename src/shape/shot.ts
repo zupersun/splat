@@ -31,6 +31,8 @@ export interface Shot {
   rays: Vec3[];
   /** Up in the room as this camera sees it, by the motion sensor. */
   up?: Vec3;
+  /** A level direction in the room, the same one in every picture, as this camera sees it. */
+  across?: Vec3;
   /** Where the picture itself ends. Beyond it there may be more object. */
   edge: { left: number; top: number; right: number; bottom: number };
 }

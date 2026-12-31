@@ -4,12 +4,14 @@
 // But once the object was turned over, the same spot was filmed facing up and
 // facing sideways, and what changed is the light.
 
-import type { Vec3 } from './vec';
+import { cross, solveSystem, type Vec3 } from './vec';
 
 /** What one picture shows of some points. */
 export interface Lit {
   /** Up in the room, as the object lay in it then. */
   up: Vec3;
+  /** A level direction in the room, the same one in all pictures. Without it, only light from above is looked for. */
+  across?: Vec3;
   point: Int32Array;
   /** What each of them counts for. */
   square: Float32Array;
@@ -24,13 +26,20 @@ export interface Lit {
 export interface FromAbove {
   a: number;
   b: number;
+  /** How much more light comes from the two level directions, `across` and the one beside it, than from opposite. A window does that. */
+  across: number;
+  beside: number;
 }
 
 /** Nothing is known, or the light comes from everywhere alike. */
-export const NONE: FromAbove = { a: 0, b: 0 };
+export const NONE: FromAbove = { a: 0, b: 0, across: 0, beside: 0 };
 
-/** What a surface lacks compared to one that faces up. */
-export const missingAt = ({ a, b }: FromAbove, height: number): number => (height > 0 ? a * (1 - height) + b * (1 - height * height) : a + b);
+/** How far the dark sides are lifted to the lit one, instead of that being darkened: at 0 they meet halfway. */
+const LIFTED = 0.7;
+
+/** What a surface lacks compared to one that faces up. The other two say how far it faces the two level directions. */
+export const missingAt = ({ a, b, across, beside }: FromAbove, height: number, toAcross = 0, toBeside = 0): number =>
+  (height > 0 ? a * (1 - height) + b * (1 - height * height) : a + b) + LIFTED * Math.hypot(across, beside) - across * toAcross - beside * toBeside;
 
 const ROUNDS = 25;
 /** One in so many points is enough. */
@@ -52,72 +61,88 @@ const RED = 0.3;
 const GREEN = 0.6;
 const BLUE = 0.1;
 
-/** Finds the light from above in pictures of an object that was turned over between them. */
+/** What the light is made of: how far a surface faces up, that squared, and how far it faces each of two level directions. */
+const TERMS = 4;
+
+/** Finds the light from above, and from the side, in pictures of an object that was turned over between them. */
 export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]): FromAbove {
   // The same points in every picture, or hardly any would be in two of them.
   const sees = pictures.reduce((sum, { point }) => sum + point.reduce((more, i) => more + (i % EVERY ? 0 : 1), 0), 0);
   const [of, by] = [new Int32Array(sees), new Int32Array(sees)];
-  const [height, bright, square] = [new Float32Array(sees), new Float32Array(sees), new Float32Array(sees)];
-  const [lowest, highest] = [new Float32Array(count).fill(Infinity), new Float32Array(count).fill(-Infinity)];
+  const [terms, bright, square] = [new Float32Array(sees * TERMS), new Float32Array(sees), new Float32Array(sees)];
+  // Of the height, and of the two level directions.
+  const [lowest, highest] = [new Float32Array(count * TERMS).fill(Infinity), new Float32Array(count * TERMS).fill(-Infinity)];
   let n = 0;
-  pictures.forEach(({ up, point, square: good, log }, s) => {
+  pictures.forEach(({ up, across, point, square: good, log }, s) => {
+    const beside = across && cross(up, across);
+    const toward = (way: Vec3, i: number) => facing[i * 3] * way[0] + facing[i * 3 + 1] * way[1] + facing[i * 3 + 2] * way[2];
     for (let j = 0; j < point.length; j++) {
       const i = point[j];
       if (i % EVERY) continue;
       of[n] = i;
       by[n] = s;
-      height[n] = Math.max(0, facing[i * 3] * up[0] + facing[i * 3 + 1] * up[1] + facing[i * 3 + 2] * up[2]);
+      const t = n * TERMS;
+      terms[t] = Math.max(0, toward(up, i));
+      terms[t + 1] = terms[t] ** 2;
+      if (across) terms[t + 2] = toward(across, i);
+      if (beside) terms[t + 3] = toward(beside, i);
       bright[n] = Math.log(RED * Math.exp(log[j * 3]) + GREEN * Math.exp(log[j * 3 + 1]) + BLUE * Math.exp(log[j * 3 + 2]));
       square[n] = good[j];
-      lowest[i] = Math.min(lowest[i], height[n]);
-      highest[i] = Math.max(highest[i], height[n]);
+      for (let c = 0; c < TERMS; c++) {
+        lowest[i * TERMS + c] = Math.min(lowest[i * TERMS + c], terms[t + c]);
+        highest[i * TERMS + c] = Math.max(highest[i * TERMS + c], terms[t + c]);
+      }
       n++;
     }
   });
-  let [seen, turned] = [0, 0];
+  let [seen, turnedUp, turnedAside] = [0, 0, 0];
   // Only one point in many is looked at. Counted anew, they lie close together in memory.
   const numbers = new Int32Array(count);
   for (let i = 0; i < count; i++) {
-    if (highest[i] === -Infinity) continue;
+    const by = (c: number) => highest[i * TERMS + c] - lowest[i * TERMS + c];
+    if (highest[i * TERMS] === -Infinity) continue;
     numbers[i] = seen++;
-    if (highest[i] - lowest[i] > TURNED) turned++;
+    if (by(0) > TURNED) turnedUp++;
+    if (Math.max(by(2), by(3)) > TURNED) turnedAside++;
   }
   for (let j = 0; j < sees; j++) of[j] = numbers[of[j]];
-  const sure = Math.min(1, turned / seen / ENOUGH);
-  if (!turned) return NONE;
+  const [sureUp, sureAside] = [turnedUp, turnedAside].map((turned) => Math.min(1, turned / seen / ENOUGH));
+  if (!sureUp && !sureAside) return NONE;
 
   const weight = square.slice();
   const exposure = new Float64Array(pictures.length);
-  let [a, b] = [0, 0];
+  let light: Float64Array = new Float64Array(TERMS);
+  const lightOn = (j: number) => {
+    let sum = 0;
+    for (let c = 0; c < TERMS; c++) sum += light[c] * terms[j * TERMS + c];
+    return sum;
+  };
   for (let round = 0; round < ROUNDS; round++) {
-    // The own colour of every point, then the brightness of every picture, then the light. Heights are taken from the average
+    // The own colour of every point, then the brightness of every picture, then the light. All is taken from the average
     // of each point: only how a point changes from picture to picture says something about light.
     const own = meanBy(of, seen, weight, (j) => bright[j] - exposure[by[j]]);
-    const [high, higher] = [meanBy(of, seen, weight, (j) => height[j]), meanBy(of, seen, weight, (j) => height[j] ** 2)];
-    let [hh, hq, qq, hv, qv] = [HOLD * sees, 0, HOLD * sees, 0, 0];
+    const usual = Array.from({ length: TERMS }, (_, c) => meanBy(of, seen, weight, (j) => terms[j * TERMS + c]));
+    const [all, right] = [new Float64Array(TERMS * TERMS), new Float64Array(TERMS)];
+    for (let c = 0; c < TERMS; c++) all[c * TERMS + c] = HOLD * sees;
+    const off = new Float64Array(TERMS);
     for (let j = 0; j < sees; j++) {
-      const i = of[j];
-      const h = height[j] - high[i];
-      const q = height[j] ** 2 - higher[i];
-      const v = bright[j] - exposure[by[j]] - own[i];
-      hh += weight[j] * h * h;
-      hq += weight[j] * h * q;
-      qq += weight[j] * q * q;
-      hv += weight[j] * h * v;
-      qv += weight[j] * q * v;
+      const v = bright[j] - exposure[by[j]] - own[of[j]];
+      for (let c = 0; c < TERMS; c++) off[c] = terms[j * TERMS + c] - usual[c][of[j]];
+      for (let c = 0; c < TERMS; c++) {
+        right[c] += weight[j] * off[c] * v;
+        for (let d = 0; d < TERMS; d++) all[c * TERMS + d] += weight[j] * off[c] * off[d];
+      }
     }
-    const all = hh * qq - hq * hq;
-    a = (qq * hv - hq * qv) / all;
-    b = (hh * qv - hq * hv) / all;
-    const light = (j: number) => a * height[j] + b * height[j] ** 2;
-    const plain = meanBy(of, seen, weight, (j) => bright[j] - exposure[by[j]] - light(j));
-    exposure.set(meanBy(by, pictures.length, weight, (j) => bright[j] - plain[of[j]] - light(j)));
-    for (let j = 0; j < sees; j++) weight[j] = square[j] / (1 + ((bright[j] - plain[of[j]] - exposure[by[j]] - light(j)) / ODD) ** 2);
+    light = solveSystem(all, right);
+    const plain = meanBy(of, seen, weight, (j) => bright[j] - exposure[by[j]] - lightOn(j));
+    exposure.set(meanBy(by, pictures.length, weight, (j) => bright[j] - plain[of[j]] - lightOn(j)));
+    for (let j = 0; j < sees; j++) weight[j] = square[j] / (1 + ((bright[j] - plain[of[j]] - exposure[by[j]] - lightOn(j)) / ODD) ** 2);
   }
+  const [a, b, across, beside] = light;
   const top = a + b;
-  if (!(top > 0)) return NONE;
-  const share = (SHARE * sure * Math.min(top, MOST)) / top;
-  return { a: share * a, b: share * b };
+  const share = top > 0 ? (SHARE * sureUp * Math.min(top, MOST)) / top : 0;
+  const aside = sureAside * Math.min(1, MOST / 2 / Math.max(1e-9, Math.hypot(across, beside)));
+  return { a: share && share * a, b: share && share * b, across: aside * across, beside: aside * beside };
 }
 
 function meanBy(of: Int32Array, groups: number, weight: Float32Array, value: (j: number) => number): Float64Array {

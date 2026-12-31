@@ -10,7 +10,7 @@ import { distanceToOutline } from './grid';
 import { findRims, type Look, type Rims } from './rims';
 import type { View } from './shot';
 import type { Points } from './surface';
-import { positionOf, transpose, turn, type Vec3 } from './vec';
+import { cross, positionOf, transpose, turn, type Vec3 } from './vec';
 
 /** Red, green and blue from 0 to 1 for every point, and whether any picture shows it. */
 export interface Paint {
@@ -33,6 +33,9 @@ interface Light {
   sides: Float32Array;
   above: FromAbove;
   up: Vec3;
+  /** Two level directions in the room. */
+  across?: Vec3;
+  beside?: Vec3;
   places: Float32Array;
 }
 
@@ -123,7 +126,7 @@ const LOOSE = 0.01;
  * With `ups`, up as each picture's camera saw it, the colour of the ground is taken out of the light.
  * `loose` holds the numbers of pictures whose cameras may be a little off, so that they would smear the print that others show.
  */
-export function paint(points: Points, views: View[], step: number, fine = false, ups?: (Vec3 | undefined)[], loose: Set<number> = new Set()): Painted {
+export function paint(points: Points, views: View[], step: number, fine = false, ups?: (Vec3 | undefined)[], loose: Set<number> = new Set(), acrosses?: (Vec3 | undefined)[]): Painted {
   const look = looker(points, step);
   // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
   const shown = views.map(look);
@@ -133,7 +136,7 @@ export function paint(points: Points, views: View[], step: number, fine = false,
   const rims = fine ? findRims(points, step) : null;
   if (rims) views.forEach((view, s) => showRims(rims, points, view, shown[s], worth[s]));
   const lit = rims?.facings(points) ?? points.facing;
-  const lights = shareLight(lit, views.map((view, s) => sample(points, view, shown[s])), ups, loose);
+  const lights = shareLight(lit, views.map((view, s) => sample(points, view, shown[s])), ups, loose, acrosses);
   const shifts = views.map(() => new Float32Array(LIGHT_GRID * LIGHT_GRID * 3));
   const mix = mixer(points);
   const showing = function* (lists: Int32Array[]): Iterable<Showing> {
@@ -571,14 +574,17 @@ function keepShown({ count, at, facing }: Points, { camera, size, outline }: Vie
  * What is left changes slowly across the picture. What the ground and a lamp above do to
  * the light is known before that, when it is known which way is up.
  */
-function shareLight(facing: Float32Array, sightings: Sighting[], ups: (Vec3 | undefined)[] | undefined, loose: Set<number>): Light[] {
+function shareLight(facing: Float32Array, sightings: Sighting[], ups: (Vec3 | undefined)[] | undefined, loose: Set<number>, acrosses?: (Vec3 | undefined)[]): Light[] {
   const count = facing.length / 3;
   const inRoom = sightings.map(({ view }, s): Vec3 => turn(transpose(view.camera.R), ups?.[s] ?? USUAL_UP));
-  const above = ups?.every((up) => up) ? fromAbove(facing, count, sightings.map((sighting, s) => ({ ...sighting, up: inRoom[s] })).filter((_, s) => !loose.has(s))) : NONE;
+  const level = sightings.map(({ view }, s) => acrosses?.[s] && turn(transpose(view.camera.R), acrosses[s]));
+  const above = ups?.every((up) => up) ? fromAbove(facing, count, sightings.map((sighting, s) => ({ ...sighting, up: inRoom[s], across: level[s] })).filter((_, s) => !loose.has(s))) : NONE;
   const lights: Light[] = sightings.map(({ view }, s) => ({
     sides: ups ? withoutGround(view, ups[s]) : new Float32Array(SIDES * 3),
     above,
     up: inRoom[s],
+    across: level[s],
+    beside: level[s] && cross(inRoom[s], level[s]),
     places: new Float32Array(LIGHT_GRID * LIGHT_GRID * 3),
   }));
   const average = new Float32Array(count * 3);
@@ -608,8 +614,10 @@ function addToAverage({ point, x, y, square, log }: Sighting, light: Light, faci
 }
 
 /** What a point lacks for not facing up. The same for all three colours, so it is worked out once for them. */
-function belowUp({ above, up }: Light, facing: Float32Array, i: number): number {
-  return above === NONE ? 0 : missingAt(above, facing[i * 3] * up[0] + facing[i * 3 + 1] * up[1] + facing[i * 3 + 2] * up[2]);
+function belowUp({ above, up, across, beside }: Light, facing: Float32Array, i: number): number {
+  if (above === NONE) return 0;
+  const toward = (way: Vec3) => facing[i * 3] * way[0] + facing[i * 3 + 1] * way[1] + facing[i * 3 + 2] * way[2];
+  return missingAt(above, toward(up), across && toward(across), beside && toward(beside));
 }
 
 /** The light on a point: from the three sides it faces, by how much it faces each. */
