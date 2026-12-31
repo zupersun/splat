@@ -3,7 +3,7 @@
 // not at all. All pictures of a scan are kept as the phone sees them when it is
 // held upright. So they have one shape, and go with its motion sensor.
 
-import type { Turned } from '../quarters';
+import type { Turned } from '../device/quarters';
 import type { CameraInfo } from '../store/scanStore';
 import type { Axes } from './motion';
 

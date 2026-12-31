@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { EYE } from '../loading/splats';
-import { roomOf } from '../room';
+import { roomOf } from '../viewer/room';
 
 /** Nine numbers for every point of the rough shape: where it is, which way is out, and its colour from 0 to 1. */
 export interface RoughShape {

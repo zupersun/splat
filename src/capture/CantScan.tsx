@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
-import { inChrome, type Obstacle } from '../obstacle';
-import { turnedBack, watchTurns } from '../upright';
+import { inChrome, type Obstacle } from '../device/obstacle';
+import { turnedBack, watchTurns } from '../device/upright';
 import { DotCode } from './DotCode';
 import { Close, Lower, Sign } from './Lower';
 import { WayOut } from './WayOut';

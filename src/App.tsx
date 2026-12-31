@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { address, placeNow } from './address';
-import { HomePage } from './HomePage';
+import { HomePage } from './site/HomePage';
 import { CantScan } from './capture/CantScan';
 import { ScanPage } from './capture/ScanPage';
 import { Guide } from './guide/Guide';
-import { useObstacle } from './obstacle';
-import { askForScan } from './permissions';
+import { useObstacle } from './device/obstacle';
+import { askForScan } from './device/permissions';
 
 const AboutPage = lazy(() => import('./about/AboutPage'));
 const PrivacyPage = lazy(() => import('./about/PrivacyPage'));

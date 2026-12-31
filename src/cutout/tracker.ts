@@ -2,7 +2,7 @@
 // on MediaPipe's MaskTracker. The scan's pictures are its video.
 
 import type { MaskTracker } from '@mediapipe/tasks-vision';
-import { back, turnBox, turnMask, turnPoint } from '../quarters';
+import { back, turnBox, turnMask, turnPoint } from '../device/quarters';
 import type { Engine, EngineOptions, Picked } from './engine';
 import { openModel, TRACKER_FILES } from './files';
 import { correct, findAgain, findRest, shown, thinIn, type Found, type Prompt } from './findObject';

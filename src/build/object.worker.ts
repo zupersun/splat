@@ -3,15 +3,15 @@
 
 import { ScanProblem } from '../problems';
 import { ROOM_TO_REHEARSE } from './levels';
-import type { WindowGuess } from '../shape/guessed';
+import type { WindowGuess } from '../shape/surface/guessed';
 import { buildObject, buildSheet, solveObject, solveWith, type BuildSettings, type SolvedObject, type SolveInput, type SolveStep } from '../shape/fromScan';
-import type { Sightings } from '../shape/features';
-import { keeperOf } from '../shape/kept';
+import type { Sightings } from '../shape/cameras/features';
+import { keeperOf } from '../shape/work/kept';
 import type { MakeStep, Stay } from '../shape/makeObject';
-import { PictureWork, type Given } from '../shape/pictureWork';
-import { Rehearsal } from '../shape/rehearsal';
-import { buffersOf, type Reflections } from '../shape/reflections';
-import type { RoughShape } from '../shape/rough';
+import { PictureWork, type Given } from '../shape/work/pictureWork';
+import { Rehearsal } from '../shape/work/rehearsal';
+import { buffersOf, type Reflections } from '../shape/paint/reflections';
+import type { RoughShape } from '../shape/paint/rough';
 import { pixelsOf, type CutOut } from '../shape/shot';
 import { writeSpz } from '../shape/spz';
 import { add, positionOf, scale, turn, type Vec3 } from '../shape/vec';

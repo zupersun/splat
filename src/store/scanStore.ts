@@ -4,9 +4,9 @@
 import type { GuideSoFar } from '../capture/lookAhead';
 import type { Quaternion } from '../capture/motion';
 import type { Outline, Tap } from '../cutout/cutOutObject';
-import type { Turned } from '../quarters';
-import type { Sightings } from '../shape/features';
-import type { KeptPicture, KeptPairs } from '../shape/kept';
+import type { Turned } from '../device/quarters';
+import type { Sightings } from '../shape/cameras/features';
+import type { KeptPicture, KeptPairs } from '../shape/work/kept';
 
 export interface CameraInfo {
   width: number;

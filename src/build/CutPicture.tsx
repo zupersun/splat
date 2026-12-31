@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Outline } from '../cutout/cutOutObject';
-import { turnSize, type Turned } from '../quarters';
+import { turnSize, type Turned } from '../device/quarters';
 
 /** How bright everything but the object is. */
 const DIMMED = 0.25;

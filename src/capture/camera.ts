@@ -1,4 +1,4 @@
-import { turnSize } from '../quarters';
+import { turnSize } from '../device/quarters';
 import type { CameraInfo } from '../store/scanStore';
 import { isOf, pageAngle } from './videoTurn';
 

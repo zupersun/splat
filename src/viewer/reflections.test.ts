@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import spark from '../../node_modules/@sparkjsdev/spark/dist/spark.module.js?raw';
-import { WORDS } from '../shape/reflections';
+import { WORDS } from '../shape/paint/reflections';
 import { lit } from './light';
 import { mirroring, nearestTo, shareFrom } from './reflections';
 

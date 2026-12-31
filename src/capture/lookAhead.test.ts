@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LookAhead, type GuideSoFar } from './lookAhead';
 import { orientationToQuaternion } from './motion';
-import type { Sightings } from '../shape/features';
+import type { Sightings } from '../shape/cameras/features';
 import type { Look } from './sides';
 
 class FakeWorker {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Close } from '../capture/Lower';
-import { turnedBack, watchTurns } from '../upright';
+import { turnedBack, watchTurns } from '../device/upright';
 import { Motion, STEPS } from './motion';
 import { startScene, TALL, WIDE } from './scene';
 import '../capture/scan.css';

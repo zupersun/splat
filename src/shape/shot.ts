@@ -3,7 +3,7 @@
 
 import { bodyOf } from './body';
 import { insidePicture, type CropWindow } from './window';
-import type { ObjectFeatures } from './features';
+import type { ObjectFeatures } from './cameras/features';
 import type { Camera, Motion, Vec3 } from './vec';
 
 /** The object in a picture: 255 on it, 0 beside it. Any size, as long as it has the picture's proportions. */

@@ -1,6 +1,6 @@
 import { phoneLog } from '../phoneLog';
 import { DownloadProblem, ScanProblem } from '../problems';
-import type { RoughShape } from '../shape/rough';
+import type { RoughShape } from '../shape/paint/rough';
 import { pixelsOf } from '../shape/shot';
 import type { Job, Message, Step } from './object.worker';
 

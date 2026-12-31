@@ -3,7 +3,7 @@
 // of direction tells how far the person went. Landmarks on the object tell how
 // far it was turned meanwhile, because they stop moving along with the room.
 
-import { lookAlikes, type Features, type LookAlike, type Sightings } from '../shape/features';
+import { lookAlikes, type Features, type LookAlike, type Sightings } from '../shape/cameras/features';
 import { cross, dice, dot, multiply, solveSystem, transpose, turn, type Mat3, type Vec3 } from '../shape/vec';
 import { LENS, rollAt, upFrom, uprightAxes, type Axes, type Quaternion } from './motion';
 

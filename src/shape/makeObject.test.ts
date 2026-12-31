@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { outlinesAgree } from './check';
-import { alone, type Crew } from './crew';
-import type { Side } from './fit';
+import { outlinesAgree } from './joining/check';
+import { alone, type Crew } from './work/crew';
+import type { Side } from './joining/fit';
 import { placeOf } from './place';
-import { isSeen } from './reflections';
+import { isSeen } from './paint/reflections';
 import type { Shot, View } from './shot';
 import { lookAt, ring, shoot, trueDepths, type Looks } from './testBox';
-import type { Turned } from './turned';
+import type { Turned } from './positions/turned';
 import { chain, degreesApart, multiply, STILL, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
 
 const BOX: Vec3 = [0.5, 0.3, 0.2];
@@ -16,7 +16,7 @@ let looks: Looks = {};
 let measured: number[] = [];
 /** Few pictures from one spot say little about how deep something is. */
 let tooDeep = false;
-vi.mock('./depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => (measured.push(views.length), trueDepths(tooDeep && views.length < 4 ? [half[0] * 0.6, half[1], half[2] * 2.5] : half, views, looks)) }));
+vi.mock('./surface/depth', () => ({ measureDepths: async (_: GPUDevice, views: View[]) => (measured.push(views.length), trueDepths(tooDeep && views.length < 4 ? [half[0] * 0.6, half[1], half[2] * 2.5] : half, views, looks)) }));
 const { believable, lineUp, makeObject, shapeless, shareFilled, shapedFrom, withoutLoosePieces } = await import('./makeObject');
 
 const turned = (degrees: number): Motion => ({ R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] });

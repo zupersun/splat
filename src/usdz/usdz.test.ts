@@ -1,8 +1,8 @@
 import { unzipSync } from 'fflate';
 import { expect, it, vi } from 'vitest';
 import { spzBytes, type Splats } from '../shape/spz';
-import type { Solid } from '../shape/surface';
-import { layTiles } from '../shape/tiles';
+import type { Solid } from '../shape/surface/surface';
+import { layTiles } from '../shape/paint/tiles';
 import { turn, type Vec3 } from '../shape/vec';
 import { bake } from './bake';
 import { meshOf, type Mesh } from './mesh';

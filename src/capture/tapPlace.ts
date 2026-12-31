@@ -1,4 +1,4 @@
-import { turnPoint, turnSize, type Turned } from '../quarters';
+import { turnPoint, turnSize, type Turned } from '../device/quarters';
 
 export interface Box {
   left: number;

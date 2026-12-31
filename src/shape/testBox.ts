@@ -1,7 +1,7 @@
 // For tests: a box with a different pattern on every side, and pictures of it
 // from known places, with depths that are exact instead of measured.
 
-import type { DepthMap } from './depth';
+import type { DepthMap } from './surface/depth';
 import type { Shot, View } from './shot';
 import { cross, dot, multiply, normalize, scale, subtract, transpose, turn, undo, type Mat3, type Motion, type Vec3 } from './vec';
 

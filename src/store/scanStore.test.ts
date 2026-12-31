@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Outline } from '../cutout/cutOutObject';
-import type { Sightings } from '../shape/features';
-import type { KeptPairs, KeptPicture } from '../shape/kept';
+import type { Sightings } from '../shape/cameras/features';
+import type { KeptPairs, KeptPicture } from '../shape/work/kept';
 import { ScanGone, ScanStore } from './scanStore';
 
 const camera = { width: 1080, height: 1920, label: 'Back Camera' };

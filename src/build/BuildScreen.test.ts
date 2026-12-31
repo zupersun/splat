@@ -13,7 +13,7 @@ const BUILT = { bytes: new ArrayBuffer(1), start: [0, 0, 1], leftOut: 0, stays: 
 let job: (job: Job) => Promise<unknown>;
 let slow = false;
 let mayReload = true;
-vi.mock('../pageSpeed', () => ({ isSlow: () => slow }));
+vi.mock('../device/pageSpeed', () => ({ isSlow: () => slow }));
 vi.mock('./runJob', () => ({ runJob: (asked: Job) => job(asked) }));
 vi.mock('../viewer/SplatViewer', () => ({ SplatViewer: () => null }));
 vi.mock('../cutout/outliner', async (original) => ({ ...(await original<typeof import('../cutout/outliner')>()), methods: () => ['tracker'] }));

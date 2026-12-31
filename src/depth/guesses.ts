@@ -1,7 +1,7 @@
 // Guesses how far away the object is in every picture, a few pictures at a time. The model compares them, so which ones it
 // sees together matters. They go by their numbers, never by what happened to be ready, so that a scan always gives the same.
 
-import type { WindowGuess } from '../shape/guessed';
+import type { WindowGuess } from '../shape/surface/guessed';
 import { windowAround, type Outline } from '../shape/shot';
 import { insidePicture } from '../shape/window';
 import type { DepthNet } from './net';

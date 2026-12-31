@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Turned } from '../quarters';
+import type { Turned } from '../device/quarters';
 import { VideoTurn } from './videoTurn';
 
 const camera = { width: 1080, height: 1920, label: '' };

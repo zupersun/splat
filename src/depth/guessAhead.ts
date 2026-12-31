@@ -1,7 +1,7 @@
 // Has the depths of all pictures guessed, beginning while the person films. Without it a scan still works, so whatever goes
 // wrong here is only noted.
 
-import type { WindowGuess } from '../shape/guessed';
+import type { WindowGuess } from '../shape/surface/guessed';
 import type { Outline } from '../shape/shot';
 import type { GuessAnswer, GuessOrder } from './guess.worker';
 

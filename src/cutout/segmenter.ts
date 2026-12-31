@@ -3,7 +3,7 @@
 // is carried from picture to picture, to where the object seems to have gone.
 
 import type { InteractiveSegmenter } from '@mediapipe/tasks-vision';
-import { back, turnMask, turnPoint, type Turned } from '../quarters';
+import { back, turnMask, turnPoint, type Turned } from '../device/quarters';
 import type { Engine, EngineOptions, Picked } from './engine';
 import { openModel, SEGMENTER_FILES } from './files';
 import type { Prompt } from './findObject';

@@ -3,7 +3,7 @@ import { SECTORS, type Progress, type Say } from './coverage';
 import type { Missing } from '../build/missing';
 import type { Doubt } from './doubt';
 import type { Sight } from './sight';
-import { isInApp } from '../outside';
+import { isInApp } from '../device/outside';
 import { MAX_FRAMES, MIN_FRAMES } from './limits';
 
 export type Hint = 'good' | 'slower' | 'dark' | 'plain';

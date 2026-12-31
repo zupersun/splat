@@ -43,7 +43,7 @@ A set is `<object>-<motion>`. The same name always gives the same scan. `--fov 6
     node bench/score.mjs --set cube-turned --spz result.spz --cams solve.json [--out bench/out/scores/name]
     node bench/poses.mjs --set cube-turned --cams solve.json [--quiet] [--json]
 
-`--cams` is `{ "cams": [{ "imgIdx": 0, "R": [9 numbers], "t": [3 numbers] }] }`. `imgIdx` is the number in the picture's file name. The cameras must be in the same space as the splat. The app moves its finished splat, so add what it used: `"transform": { "scale", "quaternion", "translate" }`, which is `toFile` in `src/shape/tiles.ts`.
+`--cams` is `{ "cams": [{ "imgIdx": 0, "R": [9 numbers], "t": [3 numbers] }] }`. `imgIdx` is the number in the picture's file name. The cameras must be in the same space as the splat. The app moves its finished splat, so add what it used: `"transform": { "scale", "quaternion", "translate" }`, which is `toFile` in `src/shape/paint/tiles.ts`.
 
 Both commands work out size, rotation and shift from the largest group of cameras that agree, and say how many that was. Cameras must be relative to the object. A solve made on the desk of a `turned` set only fits one resting position.
 

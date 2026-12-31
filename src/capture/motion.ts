@@ -1,7 +1,7 @@
 // Reads the phone's own sense of how it is turned. The scan uses it to leave no
 // gaps, and the build to catch camera positions that the solver got wrong.
 
-import type { Turned } from '../quarters';
+import type { Turned } from '../device/quarters';
 
 /** x, y, z, w. */
 export type Quaternion = [number, number, number, number];

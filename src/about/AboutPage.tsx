@@ -1,4 +1,4 @@
-import { SiteFrame } from '../SiteFrame';
+import { SiteFrame } from '../site/SiteFrame';
 import { Around } from './Around';
 import cut from './cut.jpg';
 import measured from './measured.jpg';

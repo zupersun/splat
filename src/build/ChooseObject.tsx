@@ -1,8 +1,8 @@
 import type { MouseEvent } from 'react';
 import type { Outline } from '../cutout/cutOutObject';
-import { turnPoint, type Turned } from '../quarters';
+import { turnPoint, type Turned } from '../device/quarters';
 import type { CapturedFrame } from '../store/scanStore';
-import { turnedBack } from '../upright';
+import { turnedBack } from '../device/upright';
 import { CutPicture } from './CutPicture';
 
 export type ShownPicture = Pick<CapturedFrame, 'image' | 'turn' | 'turned'>;

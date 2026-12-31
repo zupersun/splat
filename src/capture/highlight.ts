@@ -2,7 +2,7 @@
 // still of it. Plain on purpose: how it should look is a later step.
 
 import type { Outline } from '../cutout/outliner';
-import type { Turned } from '../quarters';
+import type { Turned } from '../device/quarters';
 import type { Shown } from './tapPlace';
 
 /** While the person decides, and while they film. Then the dots matter more. */

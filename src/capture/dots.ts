@@ -2,7 +2,7 @@
 // camera picture. Each comes on by itself, a moment after the others, and they
 // all go out together when nobody knows where the object is.
 
-import type { Turned } from '../quarters';
+import type { Turned } from '../device/quarters';
 import type { Shown } from './lights';
 
 /** Width of a light in shares of the way to the next one, and within what share of the screen's longer side it stays. */

@@ -1,6 +1,6 @@
 // Guesses depths away from the page. Ending this worker gives back all of its memory.
 
-import type { WindowGuess } from '../shape/guessed';
+import type { WindowGuess } from '../shape/surface/guessed';
 import { openDepthModel } from './files';
 import { Groups, guessTogether, type Pictured } from './guesses';
 import { DepthNet } from './net';

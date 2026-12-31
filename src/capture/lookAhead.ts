@@ -3,9 +3,9 @@
 // so that nobody has to wait for them afterwards.
 
 import { LEVELS } from '../build/levels';
-import type { Sightings } from '../shape/features';
-import type { FeatureAnswer, FeatureJob, GuideAnswer, GuideNote } from '../shape/features.worker';
-import { inHalf } from '../shape/half';
+import type { Sightings } from '../shape/cameras/features';
+import type { FeatureAnswer, FeatureJob, GuideAnswer, GuideNote } from '../shape/cameras/features.worker';
+import { inHalf } from '../shape/work/half';
 import type { ScanStore } from '../store/scanStore';
 import { phoneLog } from '../phoneLog';
 import { headingOf, type Quaternion } from './motion';
@@ -75,7 +75,7 @@ export class LookAhead {
     private readonly onLook: (look: Look, picture: number) => void = () => {},
   ) {
     try {
-      this.worker = new Worker(new URL('../shape/features.worker.ts', import.meta.url), { type: 'module' });
+      this.worker = new Worker(new URL('../shape/cameras/features.worker.ts', import.meta.url), { type: 'module' });
       this.worker.onerror = () => this.fail();
     } catch {
       // Then the build does it.

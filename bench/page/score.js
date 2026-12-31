@@ -163,7 +163,7 @@ function holes(name, frames) {
   splat.forEachSplat((_, centre, scales, turn, opacity) => {
     if (opacity < 0.5) return;
     splats.at.push(...p.copy(centre).applyMatrix4(splat.matrixWorld));
-    // Opacity 251 of 255 marks a splat that lies face down, see FACE_DOWN in src/shape/tiles.ts.
+    // Opacity 251 of 255 marks a splat that lies face down, see FACE_DOWN in src/shape/paint/tiles.ts.
     splats.facing.push(...p.set(0, 0, Math.round(opacity * 255) === 251 ? -1 : 1).applyQuaternion(q.copy(splat.quaternion).multiply(turn)));
   });
   return summarise(places, splats);

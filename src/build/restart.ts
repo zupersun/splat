@@ -2,7 +2,7 @@
 // one until the page is loaded again. So a build that dies reloads the page and
 // carries on by itself, with lighter settings each time.
 
-import { inView } from '../inView';
+import { inView } from '../device/inView';
 import { clearHandover } from './handover';
 
 const KEY = 'splat-build-restarts';

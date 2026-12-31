@@ -1,4 +1,4 @@
-import { SiteFrame } from '../SiteFrame';
+import { SiteFrame } from '../site/SiteFrame';
 import { PRIVACY } from './words';
 import './about.css';
 

@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { phoneLog } from '../phoneLog';
-import { ROW, WORDS, type Reflections } from '../shape/reflections';
+import { ROW, WORDS, type Reflections } from '../shape/paint/reflections';
 
 const NEAREST = 4;
 /** Degrees from the nearest picture: up to the first it is shown from pictures alone, and from the second on from its paint. */

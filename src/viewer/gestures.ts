@@ -1,5 +1,5 @@
 import { DoubleTap } from './doubleTap';
-import { placeOn } from '../upright';
+import { placeOn } from '../device/upright';
 import type { ObjectMotion } from './objectMotion';
 
 /** A tap may wander this far, in pixels, and last this long, in milliseconds. */

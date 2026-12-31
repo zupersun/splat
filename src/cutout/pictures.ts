@@ -1,7 +1,7 @@
 // Reads square views out of the scan's pictures, holding one decoded picture at a time.
 
 import { quarterOf } from '../capture/motion';
-import type { Turned } from '../quarters';
+import type { Turned } from '../device/quarters';
 import { insidePicture } from '../shape/window';
 import type { Numbered } from './cutout.worker';
 import type { PictureSize, View } from './views';

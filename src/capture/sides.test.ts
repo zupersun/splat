@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Sightings } from '../shape/features';
+import type { Sightings } from '../shape/cameras/features';
 import { orientationToQuaternion, type Quaternion } from './motion';
 import { SideFinder, turnTo, type Look } from './sides';
 

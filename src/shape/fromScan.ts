@@ -1,31 +1,31 @@
 // From the pictures of a scan and the object's outline in each to the finished
 // object. Split in two, so that what took longest can be saved in between.
 
-import { PHONE_LENS, solveCameras, withRefined, type SolvedPicture, type SolvedScan } from './cameras';
+import { PHONE_LENS, solveCameras, withRefined, type SolvedPicture, type SolvedScan } from './cameras/cameras';
 import { upFrom, type Quaternion } from '../capture/motion';
-import { prepareDepths } from './depth';
+import { prepareDepths } from './surface/depth';
 import { ScanStore } from '../store/scanStore';
-import type { ObjectFeatures, PictureFeatures, Sightings } from './features';
-import { findFlat, type Flat } from './flat';
-import { guessFor, type WindowGuess } from './guessed';
-import { inHalf, isEnough, whichToAdd } from './half';
-import { Helpers } from './helpers';
-import { withoutHinges, WORTH_IT } from './hinge';
+import type { ObjectFeatures, PictureFeatures, Sightings } from './cameras/features';
+import { findFlat, type Flat } from './cameras/flat';
+import { guessFor, type WindowGuess } from './surface/guessed';
+import { inHalf, isEnough, whichToAdd } from './work/half';
+import { Helpers } from './work/helpers';
+import { withoutHinges, WORTH_IT } from './positions/hinge';
 import { makeObject, type Made, type MakeOptions, type MakeStep } from './makeObject';
-import { withLeftOut } from './leftOut';
-import { mendCameras, surelyShared } from './mend';
-import { looselyHeld } from './links';
-import { newFit, withNew } from './more';
-import { PictureWork, type Work, type WorkInput } from './pictureWork';
-import { sortWithout } from './looseParts';
+import { withLeftOut } from './positions/leftOut';
+import { mendCameras, surelyShared } from './cameras/mend';
+import { looselyHeld } from './cameras/links';
+import { newFit, withNew } from './work/more';
+import { PictureWork, type Work, type WorkInput } from './work/pictureWork';
+import { sortWithout } from './positions/looseParts';
 import { levelIn, placeOf } from './place';
-import { handsOn, largeOnes, SMALLEST, stillGroups, straightRays, type Sight } from './positions';
-import { turnedAsFelt } from './sensor';
-import { paintSheet, viewSheet, type SheetView } from './sheet';
+import { handsOn, largeOnes, SMALLEST, stillGroups, straightRays, type Sight } from './positions/positions';
+import { turnedAsFelt } from './cameras/sensor';
+import { paintSheet, viewSheet, type SheetView } from './paint/sheet';
 import { touchesEdge, type CutOut, type CutShot, type Outline, type Shot } from './shot';
-import type { Placed } from './tiles';
-import { sortByPrint, type Turned } from './turned';
-import { moments, partsOf } from './strays';
+import type { Placed } from './paint/tiles';
+import { sortByPrint, type Turned } from './positions/turned';
+import { moments, partsOf } from './joining/strays';
 import { STILL, type Motion, type Vec3 } from './vec';
 
 /** Everything known about a scan before any shape is made. Plain data, so it can be stored. */
