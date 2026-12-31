@@ -21,4 +21,5 @@ export function askedFor(address: string): Shine {
   }
 }
 
-export const shine = askedFor(globalThis.location?.search ?? '');
+/** The published site takes no notice of the address: a link could switch it on for others. */
+export const shine: Shine = import.meta.env.MODE === 'production' ? { shown: false, lamps: 0 } : askedFor(globalThis.location?.search ?? '');

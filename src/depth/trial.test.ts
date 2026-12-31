@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { SolveAhead } from '../build/solveAhead';
 import { asksForDepth } from './trial';
 
@@ -14,4 +14,18 @@ it('starts nothing for it while filming otherwise', () => {
   ahead.outline(0, new Blob(), { mask: null, width: 4, height: 4, around: null } as never, 0);
   ahead.over();
   ahead.stop();
+});
+
+it('stays out of the published site, whatever a link says', async () => {
+  vi.stubGlobal('location', { search: '?depth=1' });
+  vi.resetModules();
+  try {
+    expect((await import('./trial')).guessesDepth).toBe(true);
+    vi.stubEnv('MODE', 'production');
+    vi.resetModules();
+    expect((await import('./trial')).guessesDepth).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 });

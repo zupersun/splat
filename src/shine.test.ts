@@ -20,3 +20,15 @@ it('works without storage', () => {
   expect(askedFor('?shine=1')).toEqual({ shown: true, lamps: 0 });
   expect(askedFor('')).toEqual({ shown: false, lamps: 0 });
 });
+
+it('stays out of the published site, whatever a link says', async () => {
+  vi.stubEnv('MODE', 'production');
+  vi.stubGlobal('location', { search: '?shine=1&lamps=1' });
+  vi.resetModules();
+  try {
+    expect((await import('./shine')).shine).toEqual({ shown: false, lamps: 0 });
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
