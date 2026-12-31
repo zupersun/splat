@@ -102,7 +102,15 @@ const nothing: Compared = () => undefined;
 /** Whether these two pictures are compared at all. */
 export const nearInTime = (a: number, b: number) => Math.abs(a - b) <= LOOK_BACK;
 
-const compare = (kind: 'object' | 'room', a: Features, b: Features) => (kind === 'room' ? lookAlikes(a, b, Math.ceil(b.n / ROOM_TRIES)) : lookAlikes(a, b));
+/** Pictures are sorted several times with other cameras, and by the same matches each time. They are found by what the features look like, which stays when their places are refined. */
+const compared = new WeakMap<Uint8Array, WeakMap<Uint8Array, LookAlike[]>>();
+function compare(kind: 'object' | 'room', a: Features, b: Features): LookAlike[] {
+  const known = compared.get(a.look) ?? new WeakMap<Uint8Array, LookAlike[]>();
+  compared.set(a.look, known);
+  const found = known.get(b.look) ?? (kind === 'room' ? lookAlikes(a, b, Math.ceil(b.n / ROOM_TRIES)) : lookAlikes(a, b));
+  known.set(b.look, found);
+  return found;
+}
 
 /**
  * Compares every picture with those before it, as findPositions does. That takes
