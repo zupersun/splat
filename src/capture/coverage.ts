@@ -79,6 +79,8 @@ export interface Progress {
   missing: ('front' | 'left' | 'back' | 'right')[];
   /** Nobody knows which sides are missing. */
   isGuess: boolean;
+  /** From 0 to 1, how much of the way round was filmed since a hand last turned the object. Undefined before that. */
+  sinceTurned?: number;
   /** There is enough, or nothing more seems to come. The person decides. */
   canFinish: boolean;
 }
@@ -113,6 +115,8 @@ interface Sum {
   isRound: boolean;
   /** The phone went all the way round since a hand last turned the object. Something shiny looks turned all the time, though nobody touched it. */
   isCircled: boolean;
+  /** How much of that way, from 0 to 1. */
+  circled: number;
   /** A hand was at it while the phone stayed put. */
   wasHandled: boolean;
   isEnough: boolean;
@@ -231,13 +235,13 @@ export class Coverage {
   }
 
   progress(now: number): Progress {
-    const { isRound, knowsSides, wentBack, latest } = this.sum;
+    const { isRound, knowsSides, wentBack, latest, wasHandled, circled } = this.sum;
     const filled = this.filled();
     const isGuess = !isRound && (!knowsSides || wentBack);
     const here = latest?.state === 'clear' && knowsSides ? sectorOf(latest.side) : undefined;
     const names = ['front', 'left', 'back', 'right'] as const;
     const missing = this.toShow === Infinity || isGuess || this.flat ? [] : names.filter((_, k) => [-1, 0, 1].filter((d) => !filled[(k * 4 + d + SECTORS) % SECTORS]).length >= 2);
-    return { filled, here, missing, isGuess, say: this.say(now), canFinish: this.canFinish(now) };
+    return { filled, here, missing, isGuess, sinceTurned: wasHandled ? circled : undefined, say: this.say(now), canFinish: this.canFinish(now) };
   }
 
   private canFinish(now: number): boolean {
@@ -353,7 +357,7 @@ export class Coverage {
       resting: before && before.rest !== all.find(({ state }) => state === 'clear')!.rest ? counts.get(before.rest) : undefined,
       isHalfShown: turns > 0 && before !== undefined && sides.get(before.lay)!.shown < SHOWN_AGAIN,
       isThin: turns > 0 && before !== undefined && !usable.has(before.rest),
-      isCircled: circled.isRound && !this.blind, wasHandled,
+      isCircled: circled.isRound && !this.blind, wasHandled, circled: circled.isRound ? 1 : circled.seen.filter(Boolean).length / SECTORS,
       located: largest.seen, shown: shownBy(sides), isRound: filmed.some((lay) => lay.isRound) && !this.blind,
     };
   }
