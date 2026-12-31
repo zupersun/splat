@@ -117,7 +117,8 @@ it('lets two sides meet in a clean line along a rim that nobody filmed', () => {
     if (r > 0.9) reds.push(place[i]);
     else if (g > 0.9) greens.push(place[i]);
   }
-  expect(reds.length + greens.length).toBeGreaterThan(0.95 * ALONG * 9);
+  // All but the two steps in which one runs into the other.
+  expect(reds.length + greens.length).toBeGreaterThan(0.75 * ALONG * 9);
   // Everywhere along the rim the colour changes at about the same place.
   expect(Math.max(...reds) - Math.min(...greens)).toBeLessThan(0.15);
 });
@@ -158,4 +159,45 @@ it('lets strong differences along one side run into each other', () => {
   fillGaps(points, paint, { up: [0, 1, 0] }, 1);
   const lowest = Array.from({ length: WIDE }, (_, x) => paint.colour[x * 3]);
   expect(Math.max(...lowest.slice(1).map((v, x) => Math.abs(v - lowest[x])))).toBeLessThan(0.15);
+});
+
+it('does not trust colours that are mixed with what is behind the object', () => {
+  // A red side whose last steps before the gap were only seen at the very edge of the object, where grey shows through.
+  const { points, paint } = sheet(200, 192);
+  const sure = new Float32Array(points.count);
+  for (let i = 0; i < points.count; i++) {
+    const beside = 191 - (i % 200);
+    if (beside < 0) continue;
+    sure[i] = Math.min(1, 0.1 + beside * 0.3);
+    if (beside < 3) paint.colour.set([0.6, 0.6, 0.6], i * 3);
+  }
+  fillGaps(points, { ...paint, sure }, { up: [0, 1, 0] }, 1);
+  const [r, g] = paint.colour.subarray((100 * 200 + 191) * 3, (100 * 200 + 191) * 3 + 2);
+  expect(r).toBeGreaterThan(0.9);
+  expect(g).toBeLessThan(0.1);
+  expect(paint.colour[(100 * 200 + 196) * 3]).toBeCloseTo(1);
+  // And whoever asks later hears that this was filled in.
+  expect(paint.filmed[100 * 200 + 191]).toBe(0);
+});
+
+it('leaves a thin part its colour, though it was only seen near the edge of the object', () => {
+  const { points, paint } = sheet(40, 32);
+  const sure = new Float32Array(points.count).fill(0.2);
+  fillGaps(points, { ...paint, sure }, { up: [0, 1, 0] }, 1);
+  for (let y = 0; y < 40; y++) expect(paint.colour[(y * 40 + 31) * 3]).toBeCloseTo(1);
+});
+
+it('straightens the line between two sides that were filmed with ragged ends', () => {
+  const side = 90;
+  const { points, paint } = sheet(side, side);
+  // Teeth of a few steps, on each side by themselves.
+  const teeth = (y: number, by: number) => Math.round(3 * Math.sin(Math.floor(y / 3) * by));
+  for (let i = 0; i < points.count; i++) {
+    const [x, y] = [i % side, Math.floor(i / side)];
+    if (x > 45) paint.colour.set([0, 0, 1], i * 3);
+    if (x > 41 + teeth(y, 2.3) && x < 50 + teeth(y, 5.1)) paint.filmed[i] = 0;
+  }
+  fillGaps(points, paint, { up: [0, 1, 0] }, 1);
+  const ends = Array.from({ length: 60 }, (_, k) => Array.from({ length: side }, (_, x) => x).findIndex((x) => paint.colour[((k + 15) * side + x) * 3] < 0.5));
+  expect(Math.max(...ends) - Math.min(...ends)).toBeLessThanOrEqual(2);
 });

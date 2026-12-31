@@ -27,12 +27,26 @@ const REACH = 40;
 const FADE = 12;
 /** Facing another way by a right angle counts like this many steps of distance, squared. So two sides meet in the middle of the edge between them. */
 const TURN = 9;
+/** Points up to so many neighbourhoods from a gap are filled in too, as far as their own colour is not sure. */
+const DOUBTED = 2;
+/** But only when surer colours reach them in so many rounds. A thin strap has none, and its own are the best there are. */
+const SOON = 4;
 /** Rounds until that line lies still. */
 const SETTLE = 2;
 /** Rounds of evening out what was filled in, among colours that differ by less than this. Where they differ more, two sides meet, unless both came from the same side: then they may differ by more. */
 const EVENING = 4;
 const ALIKE = 0.15;
 const ON_ONE_SIDE = 1;
+/**
+ * Where two colours meet in what was filled in, the line between them follows the ragged ends of what was filmed. So a point
+ * goes over to the other colour when more of what is around it has that, in so many rounds. Colours further apart than this
+ * are two. What is this many steps away counts for little. In the end the line lies between the points, not from one to the
+ * next, or it would show the steps of the grid: colours mix over this many steps, as they do along edges that were filmed.
+ */
+const STRAIGHTENING = 12;
+const TWO = 0.15;
+const WIDE = 2.5;
+const SOFT = 2;
 /** One number for a cell. Far fewer cells than this lie along any side of an object. */
 const ALONG = 2 ** 17;
 const keyOf = (x: number, y: number, z: number) => (x * ALONG + y) * ALONG + z;
@@ -46,7 +60,9 @@ const STEPS = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map
  * but left open the object was a broken shell from behind. Returns the share of the
  * surface in such other sides.
  */
-export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Paint, { up }: Pick<Place, 'up'>, step: number): number {
+export function fillGaps({ count, at, facing }: Points, paint: Paint, { up }: Pick<Place, 'up'>, step: number): number {
+  const { colour, sure } = paint;
+  const shownAtAll = paint.filmed;
   const height = new Float32Array(count);
   for (let i = 0; i < count; i++) height[i] = at[i * 3] * up[0] + at[i * 3 + 1] * up[1] + at[i * 3 + 2] * up[2];
   const lowest = percentile(height, 0.01);
@@ -72,6 +88,9 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
   const nextTo = (c: number) => (around[c] ??= STEPS.map((away) => cells.get(keys[c] + away)).filter((n) => n !== undefined));
 
   const base = new Uint8Array(count);
+  const filmed = sure ? withoutDoubted(sure) : shownAtAll;
+  /** The own colours of those left out for that. */
+  const own = sure && colour.slice();
   const coloured = filmed.slice();
   /** The filmed point that each got its colour from. */
   const source = Int32Array.from(filmed, (v, i) => (v ? i : -1));
@@ -88,13 +107,21 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
     if (filmed[i]) fresh.add(cellOf[i]);
     if (!isBase(i)) continue;
     below++;
-    if (filmed[i]) shown++;
+    if (shownAtAll[i]) shown++;
     else base[i] = 1;
   }
   // Someone turned the object over and filmed that side too, so what is missing of it is a gap like any other.
   if (shown > below * FILMED) base.fill(0);
   const onSide = wholeSides();
-  for (let round = 0; round < REACH && fresh.size; round++) {
+  for (let round = 0; round < REACH && (fresh.size || round <= SOON); round++) {
+    if (round === SOON) {
+      for (let i = 0; i < count; i++) {
+        if (!shownAtAll[i] || coloured[i]) continue;
+        filmed[i] = coloured[i] = 1;
+        source[i] = i;
+        fresh.add(cellOf[i]);
+      }
+    }
     const found: [number, number][] = [];
     for (const c of new Set([...fresh].flatMap(nextTo))) {
       for (const i of members[c]) {
@@ -120,8 +147,21 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
     colour.set(rgb, i * 3);
   }
   for (let round = 0; round < EVENING; round++) evenOut();
+  straighten();
+  if (sure && own) for (const i of filled) if (shownAtAll[i]) for (let k = 0; k < 3; k++) colour[i * 3 + k] += sure[i] ** 2 * (own[i * 3 + k] - colour[i * 3 + k]);
+  if (sure) for (const i of filled) shownAtAll[i] = 0;
   shade();
   return onSide.reduce((sum, v) => sum + v, 0) / count;
+
+  /** Which points were filmed well enough. Right beside a gap, others only show a mixture of the object and what is behind it. */
+  function withoutDoubted(sure: Float32Array): Uint8Array {
+    const out = shownAtAll.slice();
+    let near = new Set<number>();
+    for (let i = 0; i < count; i++) if (!out[i]) near.add(cellOf[i]);
+    for (let round = 0; round < DOUBTED; round++) near = new Set([...near].flatMap(nextTo));
+    for (const c of near) for (const i of members[c]) if (sure[i] < 1) out[i] = 0;
+    return out;
+  }
 
   /** Of the filmed points that those around one got their colour from, the one that is nearest and faces most alike. -1 when there are none. */
   function nearestTo(i: number): number {
@@ -192,6 +232,68 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
     filled.forEach((i, place) => colour.set(calmer.subarray(place * 3, place * 3 + 3), i * 3));
   }
 
+  /** Makes the lines between colours in what was filled in short, and so straight. */
+  function straighten(): void {
+    const wider = new Map<number, number[]>();
+    const around = (i: number) => {
+      const c = cellOf[i];
+      let there = wider.get(c);
+      if (!there) wider.set(c, (there = [...new Set(nextTo(c).flatMap(nextTo))].flatMap((n) => members[n]).filter((j) => coloured[j])));
+      return there;
+    };
+    const differ = (i: number, r: number, g: number, b: number) => (colour[i * 3] - r) ** 2 + (colour[i * 3 + 1] - g) ** 2 + (colour[i * 3 + 2] - b) ** 2 > TWO * TWO;
+    let own = 0;
+    let other = 0;
+    const mean = [0, 0, 0];
+    /** Fills `mean` with the other colour next to a point, and says how much there is of its own and of that. */
+    const weigh = (i: number, near: number[]) => {
+      const [r, g, b] = [colour[i * 3], colour[i * 3 + 1], colour[i * 3 + 2]];
+      let nearest = -1;
+      let least = Infinity;
+      const far = (j: number) => ((at[i * 3] - at[j * 3]) ** 2 + (at[i * 3 + 1] - at[j * 3 + 1]) ** 2 + (at[i * 3 + 2] - at[j * 3 + 2]) ** 2) / step ** 2;
+      for (const j of near) {
+        if (!differ(j, r, g, b)) continue;
+        const away = far(j);
+        if (away < least) [nearest, least] = [j, away];
+      }
+      own = other = 0;
+      if (nearest < 0) return;
+      const [r2, g2, b2] = [colour[nearest * 3], colour[nearest * 3 + 1], colour[nearest * 3 + 2]];
+      mean.fill(0);
+      for (const j of near) {
+        const w = Math.exp(-far(j) / (2 * WIDE * WIDE));
+        if (!differ(j, r, g, b)) own += w;
+        else if (!differ(j, r2, g2, b2)) {
+          other += w;
+          for (let k = 0; k < 3; k++) mean[k] += w * colour[j * 3 + k];
+        }
+      }
+      for (let k = 0; k < 3; k++) mean[k] /= other;
+    };
+    let active = filled;
+    for (let round = 0; round < STRAIGHTENING && active.length; round++) {
+      const changes: number[] = [];
+      const meets: number[] = [];
+      for (const i of active) {
+        weigh(i, around(i));
+        if (other) meets.push(i);
+        if (other > own) changes.push(i, ...mean);
+      }
+      for (let n = 0; n < changes.length; n += 4) colour.set(changes.slice(n + 1, n + 4), changes[n] * 3);
+      active = meets;
+      if (!changes.length) break;
+    }
+    const softer: number[] = [];
+    for (const i of active) {
+      weigh(i, around(i));
+      // Beside a straight line, how much of the other colour is around tells how far away that is. Close by, nearly in proportion.
+      const away = ((own - other) / (own + other)) * WIDE * Math.sqrt(Math.PI / 2);
+      const share = 0.5 - away / SOFT;
+      if (share > 0) softer.push(i, ...mean.map((v, k) => colour[i * 3 + k] + share * (v - colour[i * 3 + k])));
+    }
+    for (let n = 0; n < softer.length; n += 4) colour.set(softer.slice(n + 1, n + 4), softer[n] * 3);
+  }
+
   /** Gives the sides that nobody filmed their plain colour. */
   function shade(): void {
     const sum = [0, 0, 0];
@@ -223,7 +325,7 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
       while (queue.length) {
         const c = queue.pop()!;
         if (known[c]) continue;
-        const here = members[c].filter((i) => !filmed[i] && !base[i]);
+        const here = members[c].filter((i) => !shownAtAll[i] && !base[i]);
         if (!here.length) continue;
         known[c] = 1;
         for (const i of here) area.push(i);

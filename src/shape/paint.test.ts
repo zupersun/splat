@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { distanceToOutline } from './grid';
 import { paint } from './paint';
 import type { View } from './shot';
 import type { Points } from './surface';
@@ -245,4 +246,31 @@ it('takes the colours of loose pictures only where the others show little', () =
   // The right side is theirs alone.
   const right = Array.from({ length: points.count }, (_, i) => i).filter((i) => facing[i * 3] && Math.abs(at[i * 3 + 1]) < 0.3 && Math.abs(at[i * 3 + 2]) < 0.3);
   expect(right.every((i) => filmed[i] && colour[i * 3] > 0.3)).toBe(true);
+});
+
+/** The same picture with more pixels, and with some of the dark behind the object in the colours near its outline. */
+function softEdged(view: View, times = 3): View {
+  const size = view.size * times;
+  const { f, cx, cy } = view.camera;
+  const large: View = { size, camera: { ...view.camera, f: f * times, cx: cx * times, cy: cy * times }, rgb: new Uint8ClampedArray(size * size * 3), outline: new Uint8Array(size * size) };
+  const from = (q: number) => Math.floor(Math.floor(q / size) / times) * view.size + Math.floor((q % size) / times);
+  for (let q = 0; q < size * size; q++) large.outline[q] = view.outline[from(q)];
+  const away = distanceToOutline(large);
+  for (let q = 0; q < size * size; q++) for (let k = 0; k < 3; k++) large.rgb[q * 3 + k] = view.rgb[from(q) * 3 + k] * Math.max(0, Math.min(1, -away[q] / 10));
+  return large;
+}
+
+it('takes the colour of a place from pictures that show it well inside the object', () => {
+  const step = 0.005;
+  const points = front(step);
+  // Those from nearer count for more, but there something hides the right part of the front.
+  const near = [-0.2, 0.2].map((y) => softEdged(picture([0, y, 2.4], 0.7, 0.7, 0.2)));
+  const far = [-0.2, 0.2].map((y) => softEdged(picture([0.1, y, 3.2], 0.7, 0.7)));
+  const { colour, sure } = paint(points, [...near, ...far], step, true);
+  const among = (from: number, to: number) => Array.from({ length: points.count }, (_, i) => i).filter((i) => points.at[i * 3] > from && points.at[i * 3] < to && Math.abs(points.at[i * 3 + 1]) < 0.3);
+  const average = (list: ArrayLike<number>, some: number[], each = 1) => some.reduce((sum, i) => sum + list[i * each], 0) / some.length;
+  expect(average(colour, among(0.186, 0.196), 3) / average(colour, among(-0.2, 0.1), 3)).toBeGreaterThan(0.95);
+  expect(average(sure!, among(-0.2, 0.2))).toBeCloseTo(1);
+  // Only what every picture shows at its edge stays unsure.
+  expect(average(sure!, among(0.488, 0.494))).toBeLessThan(0.6);
 });

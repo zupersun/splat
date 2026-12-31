@@ -41,7 +41,7 @@ export function endBehind(solid: Solid, points: Points, paint: Paint, cameras: M
   for (let i = 0; i < points.count; i++) if (front[i] >= end + step) kept.push(i);
   for (let i = 0; i < cut.count; i++) if (isBack(i)) back.push(i);
   const count = kept.length + back.length;
-  const out = { points: { count, at: new Float32Array(count * 3), facing: new Float32Array(count * 3) }, paint: { colour: new Float32Array(count * 3), filmed: new Uint8Array(count) } };
+  const out = { points: { count, at: new Float32Array(count * 3), facing: new Float32Array(count * 3) }, paint: { colour: new Float32Array(count * 3), filmed: new Uint8Array(count), sure: paint.sure && new Float32Array(count) } };
   kept.forEach((i, n) => {
     for (let k = 0; k < 3; k++) {
       out.points.at[n * 3 + k] = points.at[i * 3 + k];
@@ -49,6 +49,7 @@ export function endBehind(solid: Solid, points: Points, paint: Paint, cameras: M
       out.paint.colour[n * 3 + k] = paint.colour[i * 3 + k];
     }
     out.paint.filmed[n] = paint.filmed[i];
+    if (paint.sure) out.paint.sure![n] = paint.sure[i];
   });
   back.forEach((i, m) => {
     for (let k = 0; k < 3; k++) {
