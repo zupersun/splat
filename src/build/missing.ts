@@ -17,6 +17,8 @@ export type Missing = 'side' | 'unfilmed' | 'back' | null;
 
 export interface Outcome {
   flat: boolean;
+  /** Ways the object lay in the pictures that were used. */
+  positions: number;
   /** Pictures of positions that did not fit onto the others. Single ones from in between are not counted. They are mostly of a hand that turns the object, so a side that was only shown for a moment goes missing without a word. */
   leftOut: number;
   /** No picture that was used shows a large part of the surface, which was closed with a plain colour. */
@@ -29,10 +31,11 @@ export interface Outcome {
   unused: number;
 }
 
-export function whatIsMissing({ flat, leftOut, open, unseen, thin, unused }: Outcome): Missing {
+export function whatIsMissing({ flat, positions, leftOut, open, unseen, thin, unused }: Outcome): Missing {
   if (flat) return leftOut < A_FEW ? null : 'back';
   // Pictures that were left out may show nothing but what others show as well.
   if (leftOut && (open || thin || unseen > A_SIDE)) return 'side';
-  if (!open) return null;
+  // Whoever turns an object over wants to see the side it stood on. Without that, it is left plain and nobody asks for it.
+  if (!open && (positions < 2 || unseen <= A_SIDE)) return null;
   return unused < UNUSED ? 'unfilmed' : 'side';
 }

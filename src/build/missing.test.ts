@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { whatIsMissing } from './missing';
 
-const all = { flat: false, leftOut: 0, open: false, unseen: 0.02, thin: false, unused: 0 };
+const all = { flat: false, positions: 1, leftOut: 0, open: false, unseen: 0.02, thin: false, unused: 0 };
 
 it('says nothing about a whole object, even when some pictures were not needed', () => {
   expect(whatIsMissing(all)).toBeNull();
@@ -34,4 +34,15 @@ it('misses the underside of a tall box, which was filmed but left out', () => {
 
 it('does not trust that all is there when thin parts are missing', () => {
   expect(whatIsMissing({ ...all, leftOut: 24, unused: 24, thin: true })).toBe('side');
+});
+
+it('misses a side that no picture shows although the object was turned over', () => {
+  // The chrome glasses case of 2026-12-30: two full rounds, joined as if it had only been turned on the spot.
+  expect(whatIsMissing({ ...all, positions: 2, unseen: 0.12 })).toBe('unfilmed');
+  expect(whatIsMissing({ ...all, positions: 2, unseen: 0.12, unused: 9 })).toBe('side');
+  expect(whatIsMissing({ ...all, positions: 2, unseen: 0.037 })).toBeNull();
+});
+
+it('does not ask for the side it stands on when it was never turned over', () => {
+  expect(whatIsMissing({ ...all, unseen: 0.12 })).toBeNull();
 });
