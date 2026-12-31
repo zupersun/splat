@@ -262,7 +262,7 @@ export class ScanSession {
       if (this.ended) return; // Stopped in the meantime.
       const id = (this.scanId = await this.store.createScan(this.camera));
       this.of = outlinesOf(tap);
-      await this.store.saveProgress(id, { version: BUILD_VERSION, tap });
+      await this.store.saveProgress(id, { version: BUILD_VERSION, tap, isFilming: true });
       await this.store.addFrame(id, 0, { image, time: 0, focus: 0, turn: first.turn, turned: first.turned });
       this.frameCount = this.earlier = 1;
       this.turns = [first.turn];

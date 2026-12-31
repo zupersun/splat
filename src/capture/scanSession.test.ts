@@ -623,3 +623,10 @@ it('takes the object to be in view when nothing can tell', async () => {
   await film(2);
   expect(sights).toEqual(['looking', 'seen']);
 });
+
+it('notes that it films, so that a page that was thrown away can offer to go on', async () => {
+  await begin();
+  await film(3);
+  const [{ id }] = await store.scans();
+  expect((await store.progress(id)).isFilming).toBe(true);
+});

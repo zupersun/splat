@@ -13,7 +13,7 @@ import { wayOut } from '../outside';
 import { askForScan, noteCamera } from '../permissions';
 import { phoneLog } from '../phoneLog';
 import { DownloadProblem } from '../problems';
-import { isFinished, tidyScans, type KeptScan } from '../store/lastScans';
+import { isFinished, tidyScans, type KeptScan, wasInterrupted } from '../store/lastScans';
 import { ScanStore } from '../store/scanStore';
 import { loadBuildScreen, tools } from '../scanTools';
 import type { Arrival } from '../tools';
@@ -246,7 +246,7 @@ export function ScanPage({ asked, onHome }: Props) {
       if (!newest) return needsTap() ? goHome() : void start();
       const last = kept.find((scan) => scan.pictures >= MIN_FRAMES || isFinished(scan)) ?? newest;
       // However few pictures it has: it must not vanish behind an older object without a word.
-      const broken = [newest, last].find(({ progress, pictures }) => progress.version === undefined && progress.tap && hasRoom(pictures));
+      const broken = [newest, last].find((scan) => wasInterrupted(scan) && hasRoom(scan.pictures));
       if (broken) {
         lastObject.current = kept.find((scan) => scan.id !== broken.id && isFinished(scan))?.id;
         return setPhase({ name: 'left', id: broken.id, pictures: broken.pictures });

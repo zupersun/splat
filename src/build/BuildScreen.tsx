@@ -362,7 +362,7 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
   const handed = handedOver();
   clearHandover();
   // Written down first: if the phone kills the page, the next try knows to use less memory.
-  await save({ version: BUILD_VERSION, attempts: attempts + 1, seconds: spent, tap, solved, result: undefined, before, asIs: undefined });
+  await save({ version: BUILD_VERSION, isFilming: undefined, attempts: attempts + 1, seconds: spent, tap, solved, result: undefined, before, asIs: undefined });
   const over = new AbortController();
   noteLeaving(over.signal);
 

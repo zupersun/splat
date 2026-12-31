@@ -133,6 +133,18 @@ it('has nothing to go back to before the first object', async () => {
   expect((await run()).at(-1)).toMatchObject({ name: 'choosing', canGoBack: false });
 });
 
+it('notes that filming is over before it begins to work', async () => {
+  const { store, scanId, run } = await scan();
+  await store.saveProgress(scanId, { isFilming: true });
+  let during: boolean | undefined;
+  job = async ({ kind }) => {
+    during ??= (await store.progress(scanId)).isFilming ?? false;
+    return kind === 'solve' ? { solved: SOLVED } : { built: BUILT };
+  };
+  await run();
+  expect(during).toBe(false);
+});
+
 it('uses the outlines that were saved, but not those of another tap', async () => {
   const { store, scanId, outliner, run } = await scan();
   const tap = { picture: 0, x: 0.5, y: 0.5, at: 3, object: FakeOutliner.pick(0).object };

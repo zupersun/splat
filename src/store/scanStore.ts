@@ -76,6 +76,8 @@ export interface BuildProgress {
   attempts: number;
   /** Which version of the build steps the rest came from. */
   version?: number;
+  /** From the first picture until the build begins. Still there when the page opens: the phone threw it away while filming. */
+  isFilming?: boolean;
   /** Where the person tapped the object, and what that picked. */
   tap?: Tap;
   /** How long earlier pages worked on it, in seconds. */
