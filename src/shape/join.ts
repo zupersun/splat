@@ -300,6 +300,24 @@ const CLEARLY = 1.4;
 const OF_A_MIRROR = { clearly: 1.2, roomier: 1.1 };
 
 /**
+ * A position that does not fit is left out: a side missing looks better than
+ * two sides smeared over each other. See Joined for what is usual.
+ */
+export const UNFIT = 10;
+/** Shape, colour and pattern together. Of 588 right pairs in 34 scans none had more than 22. */
+export const AT_ODDS = 30;
+/** Surfaces this close, in reaches, are one and the same. A mug had 0.0003 the right way, and wrong ways of anything 0.0078 and more. */
+const SAME_SURFACE = 0.004;
+
+/**
+ * Whether the colours allow what the outlines say. Under a lamp at its side, whatever is turned over swaps its bright
+ * half with its dark one, and then even the right way looks bad: a mug had 16.5. So where the surfaces are one, and it
+ * is nothing round that fits its outlines however far it is turned, colours only refuse what no right pair ever had.
+ */
+export const coloursAllow = ({ misfit, shape, isRound }: { misfit: number; shape: number; isRound: () => boolean }): boolean =>
+  misfit <= UNFIT || (misfit <= AT_ODDS && shape <= SAME_SURFACE && !isRound());
+
+/**
  * The way that the outlines prove, if any. An open case for earbuds showed 1 to
  * 2% of its surface in both positions, so nothing on it could tell the ways
  * apart, but only in the right one its outlines fit as in one position. For a

@@ -15,7 +15,7 @@ import { fillGaps } from './gaps';
 import { carve } from './grid';
 import type { Guess } from './guessed';
 import { layInTurn, skinOf, type Seen } from './inTurn';
-import { almostProven, clearest, fallBack, joinParts, layTheSame, toldByPrint, SHARED, weightOf, type Part, type Joined } from './join';
+import { almostProven, clearest, coloursAllow, fallBack, joinParts, layTheSame, toldByPrint, SHARED, UNFIT, weightOf, type Part, type Joined } from './join';
 import { paint, type Paint } from './paint';
 import { MIRROR, ownShare } from './own';
 import { goneAround, placeOf, type Place } from './place';
@@ -104,11 +104,6 @@ const DEPTH_PIXELS = 192;
 const PART_DETAIL = 80;
 const PART_NEIGHBOURS = 4;
 const NEIGHBOURS = 5;
-/**
- * A position that does not fit is left out: a side missing looks better than
- * two sides smeared over each other. See Joined for what is usual.
- */
-const UNFIT = 10;
 /** Ways closer together than this many degrees end up the same once lined up. */
 const SAME_WAY = 9;
 /** Likewise for the best way, once lined up. With more, the others are lined up as well. The right one for a real carton had 10.8, and the wrong ones 21 and more. */
@@ -530,13 +525,18 @@ function provenByOutlines(parts: Part[], { motions: likely, misfit, others, spar
   const untold = mirrors(sides) ? { log: 'it mirrors the room, and its outlines do not tell how it was turned' } : undefined;
   // Outlines are only compared between two. Of a mirror, those that go with nothing for sure are left out until it is two.
   if (!spare) return parts.length > 2 ? untold : undefined;
+  /** It has an axis around which it fits its outlines however far it is turned. A mug seems to have one too, until its handle stands beside itself. */
+  const isRound = ({ motions, middle, sure }: LinedUp) => {
+    const open = openAxis(sure, positions.length, middle);
+    return open !== null && roundAxis({ motions, bunches: [0, 1] }, open, (turned) => outlinesAllAgree(inPlace(positions, turned), middle), (turned) => pulledIntoPlace(positions, turned, middle).motions) !== null;
+  };
   const line = (motions: Motion[]) => {
     const lined = lineUp(positions, sides, motions, { up, floor }, false);
     const placed = inPlace(positions, lined.motions);
     const { apart, within } = outlinesApart(placed[0], placed[1], lined.middle);
     const { misfit } = weightOf(sides, lined.motions);
-    const good = misfit <= UNFIT && oddOneOut(placed, sides, lined.motions, lined.middle) < 0;
     const { shown, shape } = judge(sides[0], sides[1], lined.motions[1]);
+    const good = coloursAllow({ misfit, shape, isRound: () => isRound(lined) }) && oddOneOut(placed, sides, lined.motions, lined.middle) < 0;
     return { motions: lined.motions, apart: apart ?? Infinity, within, good, shown, shape, misfit };
   };
   const first = line(likely);

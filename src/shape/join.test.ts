@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { alone, type Crew } from './crew';
 import { judge, settleTogether, sideOf } from './fit';
 import { carve } from './grid';
-import { almostProven, clearest, fallBack, hintedByPrint, joinParts, leastFitting, looksTheSame, settleShared, weigh, weightOf, type Part } from './join';
+import { almostProven, coloursAllow, clearest, fallBack, hintedByPrint, joinParts, leastFitting, looksTheSame, settleShared, weigh, weightOf, type Part } from './join';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
@@ -73,6 +73,18 @@ test('of a mirror, a smaller lead of the outlines is enough', () => {
   // One that fits its own outline on any side stays open, and so does one that fits nowhere.
   expect(clearest([way(0, 0.0125), way(90, 0.0138)], true)).toBeUndefined();
   expect(clearest([way(0, 0.0165), way(90, 0.03)], true)).toBeUndefined();
+});
+
+test('colours may differ more where the outlines and the surface leave no other way', () => {
+  // A mug under a lamp at its side, turned over: what was bright is dark now. And the closest of its wrong ways.
+  expect(coloursAllow({ misfit: 16.5, shape: 0.0003, isRound: () => false })).toBe(true);
+  expect(coloursAllow({ misfit: 63, shape: 0.0226, isRound: () => false })).toBe(false);
+  // A can fits its outlines however far it is turned round, so only its colours can tell.
+  expect(coloursAllow({ misfit: 16.5, shape: 0.0003, isRound: () => true })).toBe(false);
+  expect(coloursAllow({ misfit: 9, shape: 0.0003, isRound: () => true })).toBe(true);
+  // Something soft, and something that no right pair ever was.
+  expect(coloursAllow({ misfit: 16.5, shape: 0.0084, isRound: () => false })).toBe(false);
+  expect(coloursAllow({ misfit: 31, shape: 0.0003, isRound: () => false })).toBe(false);
 });
 
 test('a soft thing that settled otherwise goes with no other way nearly as well', () => {

@@ -3,7 +3,7 @@
 // is looked whether it is any good, once everything is lined up exactly.
 
 import { judge, spread, type Middle, type Side } from './fit';
-import { STICKS_OUT, weigh } from './join';
+import { AT_ODDS, STICKS_OUT, weigh } from './join';
 import { eyeOf, hullOf, planesApart } from './planes';
 import type { Shot } from './shot';
 import { chain, STILL, undo, type Motion } from './vec';
@@ -20,8 +20,6 @@ const APART = 0.02;
 const RAGGED = 1.5;
 /** Before they are lined up exactly, a few degrees off is no reason to doubt what the print told. */
 const ROUGHLY = 0.05;
-/** Shape, colour and pattern together (see join.ts). Of 588 right pairs in 34 scans none had more than 22. */
-const AT_ODDS = 30;
 
 const eyesOf = (shots: Shot[]) => spread(shots.length, PICTURES).map((i) => eyeOf(shots[i].camera, STILL, hullOf(shots[i])));
 
