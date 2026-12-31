@@ -86,6 +86,8 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 64 | Turning an object over also shows the colour of the lamp | Known idea, extends entry 53 |
 | 65 | What was sure before a turn is not sure after it | A mistake of ours, and what it taught |
 | 66 | A soft thing has another shape once it is turned over | Our own arrangement |
+| 67 | Beside a lamp, the right way of joining two rounds has the wrong colours | Our own arrangement |
+| 68 | Rounds are compared with rounds, not with the paint | Known from panoramas, arranged for this |
 
 **Words used below**
 
@@ -1904,3 +1906,49 @@ The harm that a mistake could do is small for that reason. It could only colour 
 **Limits.** One real object so far. Where both rounds meet, a difference in light stays visible as a line. It is only done for two rounds. The strap is missing.
 
 **How new.** *Our own arrangement.* There is much work on objects that change their shape while they are filmed. Using a round that does not fit only for its colours is a simpler step, and we have not searched for an earlier example.
+
+---
+
+## 67. Beside a lamp, the right way of joining two rounds has the wrong colours
+
+**The problem.** A mug was filmed all around, turned upside down, and filmed all around again, just as we ask for. It came out without its base. The second round was left out because it "fits nowhere".
+
+**What we found.** The right way had been found, and it fitted almost perfectly. Only the colours refused it. The lamp stood at one side, so turning the mug over swapped its bright half with its dark one.
+
+| Way of joining | Outlines apart | Surfaces apart | Colours off by |
+|---|---|---|---|
+| The right one | 0.009 | 0.0003 | 16.5 |
+| The next closest | 0.017 | 0.0226 | 63 |
+| Limit | 0.020 | 0.027 | 10 |
+
+**What we do instead** (`coloursAllow` in [`join.ts`](../src/shape/join.ts)). Where the measured surfaces are one and the same, colours only refuse what no right pair ever had. Of 588 right pairs, none was off by more than 22, and the limit is 30.
+
+This must not hold for something round. A can fits its outlines however far it is turned, so only its colours can tell. We first asked how much the outlines resist a tiny turn, and by that a mug is round as well. So it is really turned, by 20 and by 60 degrees, and the outlines may pull it back. A handle does.
+
+**Evidence.** The mug has its base, with the print on it, and all 47 pictures of the second round are used. Somebody who only saw the film and the result gave it 5 of 10 before this and entry 68, and 7 after.
+
+**Limits.** One real object so far. The mug had been set aside as a test that nothing is adjusted to, and it no longer is one.
+
+**How new.** *Our own arrangement.* That light confuses the comparison of colours is well known.
+
+---
+
+## 68. Rounds are compared with rounds, not with the paint
+
+**The problem.** Once its two rounds were joined, the mug had mustard patches with hard edges. Every place is painted from the few pictures that show it best, and at those edges they changed from the bright round to the dark one.
+
+**What is normally done.** Panoramas take the broad colours from all photographs and the fine detail from one (Burt and Adelson, 1983).
+
+**What we do instead** ([`bands.ts`](../src/shape/bands.ts)).
+
+1. *Average what each round shows of every point,* and what all rounds show together.
+2. *Compare the two over small cells,* separately for every way that the surface faces, so that nothing runs over an edge.
+3. *Add the difference to all pictures of that round.* Then the best pictures are chosen as before.
+
+**Evidence.** The patches are gone. A cube that was turned over is as crisp as before and takes as long to build.
+
+**Attempts that failed.** We first compared the finished paint with the average. The average is blurred and the paint is not, so the cube got pale lines around its tiles. Two averages are blurred alike, and that cancels out.
+
+**Limits.** A tint that both rounds share stays. On the mug the yellow is still stronger on one side.
+
+**How new.** *Known from panoramas, arranged for this.*
