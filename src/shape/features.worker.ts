@@ -55,7 +55,7 @@ self.onmessage = async ({ data: job }: MessageEvent<FeatureJob | GuideNote>) => 
   } catch (error) {
     answer = { problem: String(error), took: took() };
   }
-  self.postMessage(answer, { transfer: 'features' in answer ? [answer.features.gray.buffer, answer.features.colours.buffer] : [] });
+  self.postMessage(answer, { transfer: 'features' in answer ? [answer.features.colours.buffer] : [] });
 };
 
 function smallCopy(image: ImageBitmap) {

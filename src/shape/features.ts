@@ -29,8 +29,11 @@ export interface PictureFeatures {
   /** Of the picture as it is given to the solver. */
   width: number;
   height: number;
-  /** Brightness from 0 to 65535. The solver fine-tunes its matches on it. These take half the room of fractions, and a phone keeps this of every picture while filming. Bytes took a quarter, but the rounding cost two real scans 2 and 3 of their pictures. */
-  gray: Uint16Array;
+  /**
+   * Brightness from 0 to 65535, see `putAway` and `grayIn`. The solver fine-tunes its matches on it. These take half the
+   * room of fractions. Bytes took a quarter, but the rounding cost two real scans 2 and 3 of their pictures.
+   */
+  gray: Blob;
   /** The picture again at a quarter of the size, in red, green and blue. */
   colours: Uint8Array;
   room: Features;
@@ -110,8 +113,16 @@ export function findFeatures(image: ImageBitmap, outline: Outline | null, solveP
   const object = outline ? onObject(image, bodyOf(outline), canvas, context, shrink) : nothing();
   onPart('object');
   canvas.width = canvas.height = 0;
-  return { width, height, gray: Uint16Array.from(gray, (v) => Math.round(v * 65535)), colours: fewerColours(rgba, width, height), room, object, whole };
+  return { width, height, gray: putAway(gray), colours: fewerColours(rgba, width, height), room, object, whole };
 }
+
+/**
+ * Out of the page's memory. This is 1 MB for every picture, more than all else that is found in it, and only looking for
+ * cameras and sorting by print need it.
+ */
+export const putAway = (gray: Float32Array): Blob => new Blob([Uint16Array.from(gray, (v) => Math.round(v * 65535))]);
+
+export const grayIn = async ({ gray }: Pick<PictureFeatures, 'gray'>): Promise<Uint16Array<ArrayBuffer>> => new Uint16Array(await gray.arrayBuffer());
 
 /** How much smaller `colours` is. */
 export const FEWER = 4;

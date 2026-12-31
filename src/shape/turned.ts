@@ -5,7 +5,7 @@ import { triangulateN } from 'splat.js/geometry';
 import { bodyOf } from './body';
 import { gatherByPrint, type Gathered, type Pictures, type PlacedGroup } from './byPrint';
 import type { SolvedPicture, SolvedScan } from './cameras';
-import type { PictureFeatures } from './features';
+import { grayIn, type PictureFeatures } from './features';
 import { matchAll } from './matches';
 import { handsOn, lineBetween, offLine, realHands, SMALLEST, stillGroups, straightRays, type Compared, type Sight } from './positions';
 import type { Outline } from './shot';
@@ -68,9 +68,9 @@ export async function sortByPrint(
   });
   const viewOf = new Map(usable.map(({ picture }, view) => [picture, view]));
   const pictures: Pictures = {
-    views: usable.map(({ picture, object, gray, colours, outline }) => ({
-      camera: cameras.get(picture) ?? STILL, object, gray, colours, outline: bodyOf(outline), rays: straightRays(object, focal, width, height, lens),
-    })),
+    views: await Promise.all(usable.map(async ({ picture, object, gray, colours, outline }) => ({
+      camera: cameras.get(picture) ?? STILL, object, gray: await grayIn({ gray }), colours, outline: bodyOf(outline), rays: straightRays(object, focal, width, height, lens),
+    }))),
     matches: await matchAll(usable.map(({ object }) => object), log),
     focal, width, height, lens,
   };

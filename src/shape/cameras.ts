@@ -3,7 +3,7 @@
 // scan.
 
 import { runSfM, solveTierOpts } from 'splat.js';
-import type { Features, PictureFeatures, Sightings } from './features';
+import { grayIn, type Features, type PictureFeatures, type Sightings } from './features';
 import type { FeatureAnswer, FeatureJob } from './features.worker';
 import { believable, FEWEST_LIKELY } from './links';
 import { FEWEST, type PairToCheck } from './pairCheck';
@@ -97,6 +97,11 @@ export async function readFeatures(
   }
 }
 
+/** At once. Safari only notices much later that nobody needs it any more. */
+function free({ buffer }: Uint16Array<ArrayBuffer>): void {
+  (buffer as ArrayBuffer & { transfer?(length: number): ArrayBuffer }).transfer?.(0);
+}
+
 export const startReader = () => new Worker(new URL('./features.worker.ts', import.meta.url), { type: 'module' });
 
 export function ask(worker: Worker, job: FeatureJob, signal?: AbortSignal): Promise<FeatureAnswer> {
@@ -150,7 +155,7 @@ export async function solveCameras(
   const used = features.flatMap((f, picture) => (f && !(onlyObject && !f.object.n) ? [{ ...f, picture }] : []));
   if (used.length < 3) return null;
   const { width, height } = used[0];
-  const images = used.map(({ width: fw, height: fh, gray, picture }) => ({ fw, fh, gray, name: String(picture) }));
+  const images = await Promise.all(used.map(async ({ width: fw, height: fh, gray, picture }) => ({ fw, fh, gray: await grayIn({ gray }), name: String(picture) })));
   // Splat.js writes into the features that it is given. A second solve would begin with what the first one made of them.
   const given = used.map(({ room, object }) => {
     const all = onlyObject ? object : by === 'both' ? together(room, object) : room;
@@ -201,6 +206,8 @@ export async function solveCameras(
     // Splat.js reports "these pictures do not fit together" as plain errors.
     if (error instanceof Error && /match|sparse|parallax|focal/i.test(error.message)) return null;
     throw error;
+  } finally {
+    for (const { gray } of images) free(gray);
   }
   return {
     cameras: recon.cams.map(({ imgIdx, R, t }) => ({ picture: used[imgIdx].picture, R: Array.from<number>(R), t: Array.from(t) as Vec3 })).sort((a, b) => a.picture - b.picture),

@@ -207,7 +207,11 @@ export class PictureWork {
 
   /** Whether an earlier build left the picture, read in the same way. */
   private async recall(index: number, { outline, solvePixels }: Given): Promise<boolean> {
-    const kept = await this.fromKeeper(() => this.keeper!.picture(index));
+    const kept = await this.fromKeeper(async () => {
+      const found = await this.keeper!.picture(index);
+      // Storage may be cleared while this is still needed, and the blob with it.
+      return found && { ...found, features: { ...found.features, gray: new Blob([await found.features.gray.arrayBuffer()]) } };
+    });
     if (!kept || kept.solvePixels !== solvePixels || !sameOutline(kept.outline, outline)) return false;
     this.features[index] = kept.features;
     this.ids[index] = kept.id;

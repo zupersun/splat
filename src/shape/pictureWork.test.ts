@@ -20,7 +20,7 @@ let seen: number[] = [];
 let given: number[] = [];
 
 /** What stands for the looks of a picture's features is its number, so that mixed up pictures show. */
-const featuresOf = (index: number) => ({ room: { n: 1, x: [], y: [], look: new Float32Array(1).fill(index) }, object: {} }) as unknown as PictureFeatures;
+const featuresOf = (index: number) => ({ gray: new Blob([Uint8Array.of(index)]), room: { n: 1, x: [], y: [], look: new Float32Array(1).fill(index) }, object: {} }) as unknown as PictureFeatures;
 
 const numberOf = (picture: Blob) => (picture as unknown as { index: number }).index;
 /** Workers that read pictures and were ended. */
@@ -436,6 +436,22 @@ it('reads and compares only the new pictures when a finished scan is filmed on',
   expect(looked.filter((pair) => !/[34]/.test(pair))).toEqual([]);
   expect((await alike)('object', 0, 2)).toEqual([{ a: 0, b: 2 }]);
   expect((await alike)('object', 2, 4)).toEqual([{ a: 2, b: 4 }]);
+});
+
+it('needs storage no longer for what it took from there, as that is cleared when it runs full', async () => {
+  const { keeper, readings } = await built();
+  let isThere = true;
+  for (const [index, kept] of readings) {
+    const { gray } = kept.features;
+    const inStorage = { arrayBuffer: async () => { if (!isThere) throw new Error('gone'); return gray.arrayBuffer(); } } as Blob;
+    readings.set(index, { ...kept, features: { ...kept.features, gray: inStorage } });
+  }
+  const work = new PictureWork(() => {});
+  work.keepIn(keeper);
+  expect(await work.before(inputOf(COUNT))).toMatchObject({ pictures: 3 });
+  isThere = false;
+  const { features } = await work.finish(inputOf(COUNT), quit, () => {}, () => {});
+  expect(await Promise.all(features.map(async (found) => new Uint8Array(await found!.gray.arrayBuffer())[0]))).toEqual([0, 1, 2, 3, 4]);
 });
 
 it('knows them as well when the page was loaded anew and nothing was done while filming', async () => {
