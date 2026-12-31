@@ -80,15 +80,15 @@ it('leaves out what fits nowhere with all that is known, and does not go on for 
 });
 
 it('gives the part of a moment another chance whose other part was laid', async () => {
-  const lay = async (known: string, moments: string[]) => moments.map((moment) => [...moment].map((one) => (one === 'a' || known ? sure(0.2) : null)));
-  const run = (rest?: (moment: string, laid: (Laid | null)[]) => string | null) => layInTurn('', ['ab'], {
+  const lay = async (known: string, moments: string[][]) => moments.map((moment) => moment.map((one) => (one === 'a' || known ? sure(0.2) : null)));
+  const run = (rest?: (moment: string[], laid: (Laid | null)[]) => string[] | null) => layInTurn('', [['a', 'b']], {
     lay,
     rest,
     check: async (_, __, laid) => laid,
-    use: (moment, laid) => [...moment].filter((_, i) => laid[i]),
+    use: (moment, laid) => moment.filter((_, i) => laid[i]),
     learn: (known, used) => known + used.join(''),
   });
-  expect(await run((moment, laid) => [...moment].filter((_, i) => !laid[i]).join('') || null)).toEqual(['a', 'b']);
+  expect(await run((moment, laid) => moment.filter((_, i) => !laid[i]))).toEqual(['a', 'b']);
   expect(await run()).toEqual(['a']);
 }, 10_000);
 

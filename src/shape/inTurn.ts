@@ -47,7 +47,7 @@ export async function layInTurn<K, M, U>(known: K, moments: M[], { lay, check, u
       hasLearned = true;
     }
     if (!hasLearned) break;
-    moments = moments.flatMap((moment) => again.get(moment) ?? []);
+    moments = moments.flatMap((moment) => { const left = again.get(moment); return left ? [left] : []; }); // A moment may itself be a list.
   }
   return out;
 }
