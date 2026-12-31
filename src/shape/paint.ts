@@ -127,8 +127,9 @@ export function paint(points: Points, views: View[], step: number, fine = false,
   const look = looker(points, step);
   // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
   const shown = views.map(look);
-  const insides = views.map(insideOf);
-  const worth = crispness(points, views, shown, insides).map((crisp, s) => crisp ** 2 * (loose.has(s) ? LOOSE : 1));
+  // The rough shapes go without, because what joining takes for a match was measured like that.
+  const insides = views.map((view) => (fine ? insideOf(view) : null));
+  const worth = crispness(points, views, shown).map((crisp, s) => crisp ** 2 * (loose.has(s) ? LOOSE : 1));
   const rims = fine ? findRims(points, step) : null;
   if (rims) views.forEach((view, s) => showRims(rims, points, view, shown[s], worth[s]));
   const lit = rims?.facings(points) ?? points.facing;
@@ -171,7 +172,8 @@ function insideOf({ outline, size }: View): Float32Array {
 }
 
 /** From HARDLY near the outline to 1 well inside. `x` and `y` run from 0 to 1 across the picture. */
-function faded(inside: Float32Array, x: number, y: number): number {
+function faded(inside: Float32Array | null, x: number, y: number): number {
+  if (!inside) return 1;
   const u = Math.max(0, Math.min(COARSE - 1.001, x * COARSE - 0.5));
   const v = Math.max(0, Math.min(COARSE - 1.001, y * COARSE - 0.5));
   const a = Math.floor(u);
@@ -186,11 +188,11 @@ function faded(inside: Float32Array, x: number, y: number): number {
  * that show the same points. Moving the phone blurs some, and which ones is not known otherwise. When only
  * nearness counted, blurred pictures from close by smeared what others showed clearly.
  */
-function crispness(points: Points, views: View[], shown: Int32Array[], insides: Float32Array[]): number[] {
+function crispness(points: Points, views: View[], shown: Int32Array[]): number[] {
   const n = Math.ceil(points.count / CRISP_SAMPLE);
   const values = new Float32Array(n * MOST_SEEN);
   const counts = new Uint8Array(n);
-  const each = views.map((view, s) => steepness(points, view, shown[s], insides[s], values, counts));
+  const each = views.map((view, s) => steepness(points, view, shown[s], values, counts));
   const usual = new Float32Array(n);
   for (let q = 0; q < n; q++) if (counts[q] >= FEWEST_SEEN) usual[q] = values.subarray(q * MOST_SEEN, q * MOST_SEEN + counts[q]).sort()[counts[q] >> 1];
   return each.map(({ point, steep }) => {
@@ -207,7 +209,7 @@ function crispness(points: Points, views: View[], shown: Int32Array[], insides: 
 }
 
 /** How much the colour changes across two pixels, at the points one picture shows. Also adds that to `values`. */
-function steepness(points: Points, view: View, shown: Int32Array, inside: Float32Array, values: Float32Array, counts: Uint8Array): { point: Int32Array; steep: Float32Array } {
+function steepness(points: Points, view: View, shown: Int32Array, values: Float32Array, counts: Uint8Array): { point: Int32Array; steep: Float32Array } {
   const from: Vec3 = positionOf(view.camera);
   const row = view.size * 3;
   const far = view.size - 4;
@@ -221,8 +223,6 @@ function steepness(points: Points, view: View, shown: Int32Array, inside: Float3
     const u = here.x - 0.5;
     const v = here.y - 0.5;
     if (here.square < SQUARE_ON || u < 3 || v < 3 || u > far || v > far) continue;
-    // What shows through at the edge of the object is no print.
-    if (faded(inside, here.x / view.size, here.y / view.size) < 1) continue;
     // One pixel to each side is as far into its own pixel, so the place has to be found only once.
     const at = pixelAt(view, u, v);
     let sum = 0;
@@ -250,8 +250,8 @@ interface Showing {
   worth: number;
   /** Which way the points face for the light, see `rims.ts`. */
   lit: Float32Array;
-  /** How far inside the outline it is, see `insideOf`. */
-  inside: Float32Array;
+  /** How far inside the outline it is, see `insideOf`, if that counts. */
+  inside: Float32Array | null;
 }
 
 /** Tells `rims` what a picture shows. */

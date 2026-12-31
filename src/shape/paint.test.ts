@@ -263,8 +263,8 @@ function softEdged(view: View, times = 3): View {
 it('takes the colour of a place from pictures that show it well inside the object', () => {
   const step = 0.005;
   const points = front(step);
-  // Those from nearer count for more, but there something hides the right part of the front.
-  const near = [-0.2, 0.2].map((y) => softEdged(picture([0, y, 2.4], 0.7, 0.7, 0.2)));
+  // Those from a little nearer count for more, but there something hides the right part of the front.
+  const near = [-0.2, 0.2].map((y) => softEdged(picture([0, y, 3], 0.7, 0.7, 0.2)));
   const far = [-0.2, 0.2].map((y) => softEdged(picture([0.1, y, 3.2], 0.7, 0.7)));
   const { colour, sure } = paint(points, [...near, ...far], step, true);
   const among = (from: number, to: number) => Array.from({ length: points.count }, (_, i) => i).filter((i) => points.at[i * 3] > from && points.at[i * 3] < to && Math.abs(points.at[i * 3 + 1]) < 0.3);

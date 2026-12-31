@@ -187,17 +187,35 @@ it('leaves a thin part its colour, though it was only seen near the edge of the 
   for (let y = 0; y < 40; y++) expect(paint.colour[(y * 40 + 31) * 3]).toBeCloseTo(1);
 });
 
-it('straightens the line between two sides that were filmed with ragged ends', () => {
-  const side = 90;
+it('draws a line between two sides that shows neither their ragged ends nor the steps of the grid', () => {
+  const side = 240;
   const { points, paint } = sheet(side, side);
-  // Teeth of a few steps, on each side by themselves.
-  const teeth = (y: number, by: number) => Math.round(3 * Math.sin(Math.floor(y / 3) * by));
+  const line = (y: number) => 100 + y * 0.2;
+  const teeth = (y: number, by: number) => Math.round(2 * Math.sin(Math.floor(y / 3) * by));
   for (let i = 0; i < points.count; i++) {
     const [x, y] = [i % side, Math.floor(i / side)];
-    if (x > 45) paint.colour.set([0, 0, 1], i * 3);
-    if (x > 41 + teeth(y, 2.3) && x < 50 + teeth(y, 5.1)) paint.filmed[i] = 0;
+    if (x > line(y)) paint.colour.set([0, 0, 1], i * 3);
+    if (Math.abs(x - line(y)) < 5 + teeth(y, x > line(y) ? 2.3 : 5.1)) paint.filmed[i] = 0;
   }
   fillGaps(points, paint, { up: [0, 1, 0] }, 1);
-  const ends = Array.from({ length: 60 }, (_, k) => Array.from({ length: side }, (_, x) => x).findIndex((x) => paint.colour[((k + 15) * side + x) * 3] < 0.5));
-  expect(Math.max(...ends) - Math.min(...ends)).toBeLessThanOrEqual(2);
+  // How far the red reaches in every row, to a fraction of a step.
+  const ends = Array.from({ length: 200 }, (_, k) => Array.from({ length: side }, (_, x) => paint.colour[((k + 20) * side + x) * 3]).reduce((a, b) => a + b));
+  const steps = ends.slice(1).map((v, k) => Math.abs(v - ends[k]));
+  expect(Math.max(...steps)).toBeLessThan(1.25);
+});
+
+it('keeps what was filmed beside a side that nobody filmed, however close to the edge of the object it was seen', () => {
+  // Nothing surer comes from over there. A port in the last steps would be drawn out over the rim instead.
+  const { points, paint } = drum();
+  const sure = new Float32Array(points.count).fill(1);
+  for (let i = 0; i < points.count; i++) {
+    if (!paint.filmed[i] || points.at[i * 3 + 1] > 7) continue;
+    sure[i] = 0.2;
+    if (points.at[i * 3] > 29) paint.colour.fill(0.1, i * 3, i * 3 + 3);
+  }
+  const before = paint.colour.slice();
+  const filmed = paint.filmed.slice();
+  fillGaps(points, { ...paint, sure }, { up: [0, 1, 0] }, 1);
+  for (let i = 0; i < points.count; i++) if (filmed[i]) expect(paint.colour.slice(i * 3, i * 3 + 3)).toEqual(before.slice(i * 3, i * 3 + 3));
+  expect(paint.filmed).toEqual(filmed);
 });
