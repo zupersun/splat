@@ -17,11 +17,11 @@ export function Lower({ words, title, more, children }: { words?: Ref<HTMLDivEle
   );
 }
 
-/** Where the Done button will be. `share` goes from 0 to 1. */
-export function Line({ share, label, isDim = false }: { share: number; label: string; isDim?: boolean }) {
+/** Where the Done button will be. `share` goes from 0 to 1. `isLonger` once the line stands for more than before, so that the same share takes less of it. */
+export function Line({ share, label, isDim = false, isLonger = false }: { share: number; label: string; isDim?: boolean; isLonger?: boolean }) {
   const percent = Math.round(share * 100);
   return (
-    <div className="line" data-dim={isDim || undefined} role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+    <div className="line" data-dim={isDim || undefined} data-longer={isLonger || undefined} role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
       <div style={{ width: `${percent}%` }} />
     </div>
   );

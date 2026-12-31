@@ -20,10 +20,10 @@ import type { Arrival } from '../tools';
 import { boxOn, placeOn, turnedBack, watchTurns, within as turnedWithin } from '../upright';
 import { diedWhileFilming } from './filmingDied';
 import type { Doubt } from './doubt';
-import { cameraProblem, guide, GUIDE_TEXT, isBlurred, isTrouble, shareFilmed, type Guidance, type Hint, type PickHint, type Problem } from './guidance';
+import { cameraProblem, guide, GUIDE_TEXT, isBlurred, isTrouble, nextRound, shareFilmed, shareOfBoth, type Guidance, type Hint, type PickHint, type Problem, type Round } from './guidance';
 import { Dots } from './dots';
 import { Highlight } from './highlight';
-import type { Say } from './coverage';
+import type { Progress, Say } from './coverage';
 import { Close, Line, Lower, Pill, Sign, Waiting } from './Lower';
 import { WayOut } from './WayOut';
 import { hasRoom, MIN_FRAMES } from './limits';
@@ -105,6 +105,15 @@ const [PATIENT_MS, READY_MS] = [300, 1200];
 /** As long as scan.css takes to fade the build's screen, and the dots in front of the camera. */
 const FADE_MS = 600;
 
+/** The line fills up before Continue takes its place, as long as scan.css takes for that. */
+const FILLS_MS = 600;
+/** After Continue it is seen full for so long. */
+const FULL_MS = 150;
+/** Whoever shows nothing new for this long in the second round may finish. Perhaps the object cannot be flipped. */
+const NOTHING_NEW_MS = 5000;
+/** The picture is not blurred for longer than this because the object does not fit in it. It may be too large for that. */
+const CLOSE_MS = 6000;
+
 /** Done may come where "Scan this" was, and a double tap there must not end the scan. */
 const DOUBLE_TAP_MS = 600;
 
@@ -160,6 +169,9 @@ export function ScanPage({ asked, onHome }: Props) {
   const [working, setWorking] = useState<Working | null>(() => (before ? { fraction: before.fraction } : null));
   /** How far the scan is. Neither goes back: the line only grows, and Done stays once it is there. */
   const [filmed, setFilmed] = useState({ share: 0, canFinish: false });
+  const [round, setRound] = useState<Round>('first');
+  /** How much of the way round was filmed since the flip, 0 to 1. A hand that rests on the object would make it begin again, which nobody should see. */
+  const [flipped, setFlipped] = useState(0);
   /** Whether the connection is back is being found out. */
   const [isTrying, setIsTrying] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: 'resuming' });
@@ -228,11 +240,16 @@ export function ScanPage({ asked, onHome }: Props) {
       if (asked) return void start(undefined, asked);
       if (!kept) return void end(OTHER_TAB);
       // The page was loaded again, or opened at this address. So it shows what was there before.
-      const last = kept.find((scan) => scan.pictures >= MIN_FRAMES || isFinished(scan)) ?? kept[0];
-      if (!last) return needsTap() ? goHome() : void start();
+      const [newest] = kept;
+      if (!newest) return needsTap() ? goHome() : void start();
+      const last = kept.find((scan) => scan.pictures >= MIN_FRAMES || isFinished(scan)) ?? newest;
+      // However few pictures it has: it must not vanish behind an older object without a word.
+      const broken = [newest, last].find(({ progress, pictures }) => progress.version === undefined && progress.tap && hasRoom(pictures));
+      if (broken) {
+        lastObject.current = kept.find((scan) => scan.id !== broken.id && isFinished(scan))?.id;
+        return setPhase({ name: 'left', id: broken.id, pictures: broken.pictures });
+      }
       const { id, pictures, progress } = last;
-      const wasFilming = progress.version === undefined && progress.tap && hasRoom(pictures);
-      if (wasFilming) return setPhase({ name: 'left', id, pictures });
       if (pictures < MIN_FRAMES && !isFinished(last)) return goHome();
       void build(id, { failure: progress.attempts >= MOST_ATTEMPTS ? DIED : undefined });
     })();
@@ -296,6 +313,8 @@ export function ScanPage({ asked, onHome }: Props) {
     sight.current = 'looking';
     setWorking(null);
     setFilmed({ share: 0, canFinish: false });
+    setRound('first');
+    setFlipped(0);
     setPhase({ name: 'starting' });
     clearRestarts();
     await allowed;
@@ -338,9 +357,11 @@ export function ScanPage({ asked, onHome }: Props) {
         return void end(TOO_FEW.gone);
       }
       session.current = await ScanSession.start(video.current!, db, {
-        onProgress: (frames, progress) => {
+        onProgress: (frames, progress: Progress & { sinceTurned?: number }) => {
           setPhase((now) => (now.name === 'scanning' ? { ...now, say: progress.say } : now));
           setFilmed((now) => ({ share: Math.max(now.share, shareFilmed(progress, frames)), canFinish: now.canFinish || progress.canFinish }));
+          setRound((now) => nextRound(now, progress, frames));
+          setFlipped((now) => Math.max(now, progress.sinceTurned ?? 0));
           keepLastSeen(video.current!, lastSeen.current!);
         },
         onHint: (hint) => setPhase((now) => (now.name === 'scanning' ? { ...now, hint } : now)),
@@ -528,7 +549,17 @@ export function ScanPage({ asked, onHome }: Props) {
   }, [isFilming]);
 
   /** One at a time, and each for long enough to be read. */
-  const guidance = useSteady(phase.name === 'scanning' ? guide({ ...phase, canFinish: filmed.canFinish}) : undefined) as Guidance | undefined;
+  const guidance = useSteady(phase.name === 'scanning' ? guide({ ...phase, canFinish: filmed.canFinish, isOver: round === 'over' }) : undefined) as Guidance | undefined;
+  const isAsking = useLate(phase.name === 'scanning' && round === 'asking', FILLS_MS);
+  const isLonger = useLate(phase.name === 'scanning' && round === 'second', FULL_MS);
+  const isStillClose = useLate(guidance === 'close', CLOSE_MS);
+  const said = phase.name === 'scanning' ? phase.say : undefined;
+  useEffect(() => {
+    // While the bottom is filmed or a hand flips the object, coverage.ts knows better when nothing more comes.
+    if (round !== 'second' || !said || said === 'settle' || said === 'turning') return;
+    const timer = setTimeout(() => setRound('over'), NOTHING_NEW_MS);
+    return () => clearTimeout(timer);
+  }, [round, said, flipped]);
   const isLooking = useLate(phase.name === 'scanning' && phase.sight === 'looking', GLANCE_MS);
   // The camera is no use without the outline model, which may stop arriving. The first screen says what is wrong.
   const isStuck = phase.name === 'aiming' && arrival === 'missing';
@@ -536,7 +567,7 @@ export function ScanPage({ asked, onHome }: Props) {
     if (isStuck) session.current?.finish();
   }, [isStuck]);
   const isLeaving = (phase.name === 'scanning' || phase.name === 'paused' || phase.name === 'left') && !!phase.isLeaving;
-  const isScanBlurred = phase.name === 'scanning' && (isLeaving || (guidance !== undefined && isBlurred(guidance)));
+  const isScanBlurred = phase.name === 'scanning' && (isLeaving || isAsking || (guidance !== undefined && isBlurred(guidance) && !isStillClose));
 
   /** The words and what is under them, for everything that has the camera's picture behind it. */
   const lower = (): { title?: string; more?: string; controls?: ReactNode } => {
@@ -587,13 +618,14 @@ export function ScanPage({ asked, onHome }: Props) {
           ),
         };
       case 'scanning':
+        if (isAsking) return { ...GUIDE_TEXT.flip, controls: <Pill isMain onClick={() => setRound('second')}>Continue</Pill> };
         if (phase.sight === 'looking') return { title: isLooking ? 'Point at your object' : undefined, controls: <Waiting /> };
         return {
           ...(guidance && GUIDE_TEXT[guidance]),
-          controls: filmed.canFinish ? (
+          controls: round === 'over' ? (
             <button type="button" className="pill main done" onClick={finish}>Done</button>
           ) : (
-            <Line share={filmed.share} label="Scan" isDim={guidance !== undefined && isTrouble(guidance)} />
+            <Line share={round === 'first' ? filmed.share : isLonger ? shareOfBoth(flipped) : 1} label="Scan" isDim={guidance !== undefined && isTrouble(guidance)} isLonger={isLonger} />
           ),
         };
       case 'stopped':
@@ -627,7 +659,7 @@ export function ScanPage({ asked, onHome }: Props) {
           <canvas ref={light} className="camera" />
           <canvas ref={lit} className="camera" aria-hidden="true" />
         </div>
-        {(phase.name === 'paused' || isLeaving) && <div className="veil" />}
+        {(phase.name === 'paused' || isLeaving || isAsking) && <div className="veil" />}
 
         <Cloud is={waitsFor || (hasNoConnection && isTrying) ? 'gathered' : hasNoConnection ? 'lost' : undefined} />
         {phase.name === 'aiming' && <button className="aim" aria-label="Scan what is in the middle of the picture" onClick={(event) => void pick(event)} />}

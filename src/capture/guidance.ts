@@ -4,7 +4,7 @@ import type { Missing } from '../build/missing';
 import type { Doubt } from './doubt';
 import type { Sight } from './sight';
 import { isInApp } from '../outside';
-import { MIN_FRAMES } from './limits';
+import { MAX_FRAMES, MIN_FRAMES } from './limits';
 
 export type Hint = 'good' | 'slower' | 'dark' | 'plain';
 
@@ -32,7 +32,7 @@ export function chooseHint(input: HintInput): Hint {
 export type Lack = NonNullable<Missing> | 'object';
 
 /** What the screen shows while filming. */
-export type Guidance = 'move' | 'flip' | 'done' | 'slow' | 'lost' | 'dark' | 'near';
+export type Guidance = 'move' | 'flip' | 'done' | 'slow' | 'lost' | 'dark' | 'near' | 'close';
 
 /** One short instruction at a time, and nothing at all once everything is there. */
 export const GUIDE_TEXT: Record<Guidance, { title?: string; more?: string }> = {
@@ -43,9 +43,11 @@ export const GUIDE_TEXT: Record<Guidance, { title?: string; more?: string }> = {
   lost: { title: 'Object out of view' },
   dark: { title: 'More light needed', more: 'Turn on a lamp or move near a window' },
   near: { title: 'Move back a little' },
+  /** The object does not fit in the picture. */
+  close: { title: 'Move back a little' },
 };
 /** A blurred picture says that nothing is captured right now. */
-export const isBlurred = (guidance: Guidance): boolean => guidance === 'slow' || guidance === 'lost';
+export const isBlurred = (guidance: Guidance): boolean => guidance === 'slow' || guidance === 'lost' || guidance === 'close';
 /** Something to put right first. */
 export const isTrouble = (guidance: Guidance): boolean => isBlurred(guidance) || guidance === 'dark' || guidance === 'near';
 
@@ -56,6 +58,8 @@ export interface Moment {
   sight?: Sight;
   say: Say;
   canFinish: boolean;
+  /** Done is there. */
+  isOver?: boolean;
   /** What the last build lacked, for somebody who came back to film more. */
   lack?: Lack;
 }
@@ -63,20 +67,46 @@ export interface Moment {
 /** After there was enough, the object was turned, or never seen whole in the first place. */
 const GOES_ON: Say[] = ['start', 'flat', 'missing', 'turning', 'hold', 'settle', 'covered'];
 
+/** A hand is at the object, or it lies flat and may well be larger than the picture. Then nobody has to move back. */
+const MAY_BE_CUT: Say[] = ['enough', 'turning', 'hold', 'covered', 'flat', 'reached'];
+
 /** What to put right first, and otherwise what to do next. */
-export function guide({ hint, doubt, sight, say, canFinish, lack }: Moment): Guidance {
+export function guide({ hint, doubt, sight, say, canFinish, isOver, lack }: Moment): Guidance {
   if (hint === 'dark') return 'dark';
   if (hint === 'slower') return 'slow';
   if (sight === 'gone' || doubt === 'lost' || say === 'gone') return 'lost';
   if (say === 'more') return lack === 'unfilmed' ? 'flip' : 'move';
+  if (doubt === 'cut' && !isOver && !MAY_BE_CUT.includes(say)) return 'close';
   // The pictures that count are there, so nothing small gets in the way.
   if (canFinish) return say === 'enough' ? 'flip' : GOES_ON.includes(say) ? 'move' : 'done';
   // The border may also be wrong in other ways (`grew`, `shrank`). A hand on the object looks the same, and nobody can do much about it.
   return hint === 'plain' || doubt === 'cut' || doubt === 'aside' ? 'near' : 'move';
 }
 
+/**
+ * A scan has two rounds, the second one with the object flipped. In between, the person is
+ * `asking`ed to flip it. Once it is `over`, Done is there, and stays.
+ */
+export type Round = 'first' | 'asking' | 'second' | 'over';
+/** The object was picked up after there was enough, and not filmed from all around since. */
+const FLIPPED: Say[] = ['turning', 'hold', 'settle', 'covered'];
+
+/** Not everything has a second round: a poster, or something that cannot be gone around, is over at once. */
+export function nextRound(round: Round, { say, canFinish }: Pick<Moment, 'say' | 'canFinish'>, pictures: number): Round {
+  if (round === 'over' || !canFinish) return round;
+  if (pictures >= MAX_FRAMES) return 'over';
+  if (say === 'gone') return round;
+  if (say === 'enough') return round === 'first' ? 'asking' : round;
+  return FLIPPED.includes(say) ? 'second' : 'over';
+}
+
 /** The line never looks full, because the button takes its place then. */
 const FULLEST = 0.96;
+/** In the second round the line stands for more, so what filled all of it fills this much. */
+const FIRST_ROUND = 2 / 3;
+
+/** How full the line is in the second round. `sinceTurned` is how much of the way round was filmed since the flip, from 0 to 1. */
+export const shareOfBoth = (sinceTurned = 0): number => FIRST_ROUND + (FULLEST - FIRST_ROUND) * sinceTurned;
 
 /** How much of the scan is done, from 0 to 1. It may go down when the object is turned, which nobody should see. */
 export const shareFilmed = ({ filled }: Pick<Progress, 'filled'>, pictures: number): number =>
