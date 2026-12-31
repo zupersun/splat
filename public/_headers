@@ -5,9 +5,9 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Cross-Origin-Opener-Policy: same-origin
-# These have a new name whenever they change. A lost connection then does not matter once they have arrived.
+# A phone keeps them, so that a lost connection does not matter once they have arrived. For no more than a day: Cloudflare
+# answers a missing file with the start page and the same rule, which a phone would otherwise keep in place of the file.
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
-# These keep their names, so a phone may use an old one for a day.
+  Cache-Control: public, max-age=86400
 /cutout-files/*
   Cache-Control: public, max-age=86400
