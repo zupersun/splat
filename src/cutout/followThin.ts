@@ -12,7 +12,9 @@ import { areaOf, boxAround } from './masks';
 import { boxIn, cutFrom, cutOff, longSide, regionOf, viewAround, type PictureSize, type Region, type View } from './views';
 
 /** The view to look for it in, as many times the size of the object. The wider one is for when it is not there, and the widest, all of the picture, for when it was not in the last one either. */
-const [NEAR, FAR, ANYWHERE] = [1.8, 3, Infinity];
+const NEAR = 1.8;
+const FAR = 3;
+const ANYWHERE = Infinity;
 /** For the outline itself. In a view twice the size of the object, the table inside the frame was taken along. */
 const ROOM = 1.3;
 /** Added on every side of a box to ask with, in its own sizes. */
@@ -30,10 +32,13 @@ const SMALLER = 0.75;
 /** What it was lately counts this much less with every picture. */
 const FADES = 0.92;
 /** What doubling the area is worth in confidence, up to this much more than it was lately. */
-const [SIZE_BONUS, ENOUGH] = [0.1, 1.3];
+const SIZE_BONUS = 0.1;
+const ENOUGH = 1.3;
 /** From one picture to the next it may change this much in area and in length, which grows fast when an arm that was cut off comes into the picture. With the table inside the frame the area is ten times as much. */
-const [MORE, LESS] = [1.8, 0.4];
-const [LONGER, SHORTER] = [1.8, 0.5];
+const MORE = 1.8;
+const LESS = 0.4;
+const LONGER = 1.8;
+const SHORTER = 0.5;
 /** That much more for every picture without it. */
 const LOOSER = 0.15;
 /** After this many looks it starts again from the last good picture, so that a question in between never takes long to make up for. */

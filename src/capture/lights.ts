@@ -20,13 +20,15 @@ const GIVES_WAY = 0.5;
 /** When an outline is further from where the object was thought to be, in shares of the picture's longer side, something else was followed. */
 const ELSEWHERE = 0.08;
 /** Milliseconds in which a dot comes back to where the shape has it, when there is nothing to see around it, and when there is. */
-const [LOOSE, HELD] = [3000, 60000];
+const LOOSE = 3000;
+const HELD = 60000;
 /** Dots go on for at most this many milliseconds without a new look at the camera. */
 const MOST_AHEAD = 100;
 /** Once lost, they are out for so many milliseconds, so that nobody sees them jump to where they come on again. */
 const OUT = 200;
 /** When following them took more milliseconds than this so many times in a row, the phone is slow and stays so. Then they are placed by outline and colours alone. */
-const [SLOW, TIMES] = [12, 3];
+const SLOW = 12;
+const TIMES = 3;
 
 type Small = Pick<Outline, 'mask' | 'width' | 'height'>;
 type Filmed = Seen & { isUseful: boolean };

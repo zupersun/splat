@@ -3,7 +3,7 @@
 
 import { alone, type Crew } from './crew';
 import type { DepthMap } from './depth';
-import { judge, sideOf, spread, type Side, type Verdict, type Worth } from './fit';
+import { judge, settling, sideOf, spread, type Side, type Verdict, type Worth } from './fit';
 import { agreements, matchLandmarks, placeLandmarks, type Agreement, type Landmarks } from './landmarks';
 import type { Paint } from './paint';
 import type { Place } from './place';
@@ -67,13 +67,20 @@ const TRY_EVERY = 15;
 const POOR_FIT = 0.016;
 /** Likewise for the whole score, with colours and patterns. Below it, something besides the shape matches. */
 const DOUBTFUL = 0;
-const [TURNS_APART, SLIDE_TRIES, SLIDE_BY] = [20, 6, 0.35];
+const TURNS_APART = 20;
+const SLIDE_TRIES = 6;
+const SLIDE_BY = 0.35;
 /** Of many tries, each gets this many rounds first, and this share of them the rest. */
-const [FIRST_ROUNDS, PROMISING] = [2, 0.25];
+const FIRST_ROUNDS = 2;
+const PROMISING = 0.25;
 /** Ways to lay it on its side, evenly around, each then turned like the upright one. */
 const TIPS = 8;
 /** Fits kept for each pair of positions, arrangements kept while growing, and arrangements compared in full. */
-const [FITS, ARRANGEMENTS, FINALISTS] = [6, 50, 6];
+const FITS = 6;
+const ARRANGEMENTS = 50;
+const FINALISTS = 6;
+/** With no more arrangements left than this, some helpers would have nothing to do if each took one. */
+const FEW = 2;
 /** What surely matching patterns are worth, against misfits in thousandths of a reach. */
 const ALIKE = 60;
 /** Likewise what it costs when all colours clash. Right joins of 19 test scans had 0 to 17% of them, wrong ones of anything colourful 18% or more. */
@@ -105,7 +112,8 @@ const BY_PATTERN: Worth = { tint: 0.25, pattern: 0.02 };
  * parts that lay the same way, all but one were below 0.52 and none above 0.61.
  * Of 85 that were turned, none was below 0.68.
  */
-const [SURELY_SAME, SAME_PATTERN] = [0.55, 0.63];
+const SURELY_SAME = 0.55;
+const SAME_PATTERN = 0.63;
 /** On a plain object a few spots may match by luck. In the same parts at least 0.82 of the surface could be compared. */
 const MOSTLY = 0.7;
 /** Likewise their misfit in shape, for when the pattern is not sure: at most 0.014 and at least 0.02. It says less, because a few pictures from one side leave the shape too thick. */
@@ -165,7 +173,8 @@ export async function joinParts(parts: Part[], beat: (share: number) => void | P
   const side = (points: number, looks: number) => parts.map((p) => sideOf(p.points, p.paint, p.maps, p.place, points, looks));
   const sizes = [side(220, 8), side(350, 10), side(900, 15)];
   const [coarse, , fine] = sizes;
-  crew.brief(sizes.flat());
+  const briefed = sizes.flat();
+  crew.brief(briefed);
   /** The numbers the crew knows them by. */
   const [ofCoarse, ofMiddling, ofFine] = sizes.map((_, size) => parts.map((_, i) => size * parts.length + i));
 
@@ -210,7 +219,10 @@ export async function joinParts(parts: Part[], beat: (share: number) => void | P
     { keep: 1, sides: ofFine, tries: 250, spread: 0.006, progress: 1 },
   ]) {
     finalists = finalists.slice(0, keep);
-    const settled = await crew.all(finalists.map(({ motions }) => ({ kind: 'settle', sides, start: motions, tries, spread, worth: BY_PATTERN }) as const));
+    const how = { sides, tries, spread, worth: BY_PATTERN };
+    const settled = finalists.length > FEW
+      ? await crew.all(finalists.map(({ motions }) => ({ kind: 'settle', start: motions, ...how }) as const))
+      : await settleShared(crew, sides.map((i) => briefed[i]), finalists.map(({ motions }) => motions), how);
     finalists = settled.map((motions) => ({ motions, ...score(fine, motions) }));
     await beat(progress);
     finalists.sort((p, q) => p.price - q.price);
@@ -226,6 +238,18 @@ export async function joinParts(parts: Part[], beat: (share: number) => void | P
   const [{ fits, hidden = [] }] = pairs;
   const spare = parts.length === 2 && !told ? [...fits.map((fit) => fit.motion), ...hidden].map((motion) => [STILL, motion]) : undefined;
   return { motions, misfit, rival, others, spare, worst: strain.indexOf(Math.max(...strain)) };
+}
+
+/** The same as a `settle` for each of `starts`, but the crew shares out every single try. `how.sides` are the numbers it knows the sides by. */
+export async function settleShared(crew: Crew, sides: Side[], starts: Motion[][], how: { sides: number[]; tries: number; spread: number; worth: Worth }): Promise<Motion[][]> {
+  const all = starts.map((start) => settling(sides, start, how.tries, how.spread));
+  let steps = all.map((one) => one.next());
+  while (steps.some(({ done }) => !done)) {
+    const asked = steps.map((step) => (step.done ? [] : step.value));
+    const misfits = await crew.all(asked.flat().map((motions) => ({ kind: 'misfit', sides: how.sides, motions, worth: how.worth }) as const));
+    steps = steps.map((step, i) => (step.done ? step : all[i].next(misfits.splice(0, asked[i].length))));
+  }
+  return steps.map(({ value }) => value as Motion[]);
 }
 
 /**
@@ -255,6 +279,12 @@ export interface Outlined {
 const CLOSE = 0.01;
 /** Any other way must be this many times as far apart. */
 const CLEARLY = 1.4;
+/**
+ * Of a mirror nothing but the outlines can tell, so less is enough. In 13 builds from two films of a chrome case the
+ * closest way was always the right one, the next at least 1.24 times as far apart, and it could be a hair further apart
+ * than one position is by itself. A cube fits its outline on any side: there the closest was wrong, by 1.11 at most.
+ */
+const OF_A_MIRROR = { clearly: 1.2, roomier: 1.1 };
 
 /**
  * The way that the outlines prove, if any. An open case for earbuds showed 1 to
@@ -262,10 +292,11 @@ const CLEARLY = 1.4;
  * apart, but only in the right one its outlines fit as in one position. For a
  * cube that says nothing, because it fits its own outline on any side.
  */
-export function clearest<W extends Outlined>(ways: W[]): W | undefined {
+export function clearest<W extends Outlined>(ways: W[], isMirror = false): W | undefined {
+  const { clearly, roomier } = isMirror ? OF_A_MIRROR : { clearly: CLEARLY, roomier: 1 };
   const [best, ...rest] = [...ways].sort((p, q) => p.apart - q.apart);
-  if (!best?.good || best.apart > Math.max(CLOSE, best.within)) return undefined;
-  const clear = rest.every(({ motions, apart }) => apart >= best.apart * CLEARLY || !motions.some((m, k) => degreesApart(m.R, best.motions[k].R) > RIVAL_TURN));
+  if (!best?.good || best.apart > Math.max(CLOSE, best.within * roomier)) return undefined;
+  const clear = rest.every(({ motions, apart }) => apart >= best.apart * clearly || !motions.some((m, k) => degreesApart(m.R, best.motions[k].R) > RIVAL_TURN));
   return clear ? best : undefined;
 }
 

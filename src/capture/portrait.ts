@@ -9,7 +9,8 @@ import { LENS, rollAt, uprightAxes, type Axes } from './motion';
 /** Longest side, in pixels, of the pictures this is made from. */
 export const PORTRAIT_PIXELS = 240;
 /** Squares across, and spots looked at in each, both ways. */
-const [SQUARES, SPOTS] = [20, 3];
+const SQUARES = 20;
+const SPOTS = 3;
 /** Width of the whole, in sides of a square as large as the object. */
 const WIDTH = 2;
 /** How far colours differ by chance, squared. Something of one colour is told apart by its outline alone. */

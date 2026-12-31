@@ -9,7 +9,8 @@ import { positionOf } from './vec';
 /** One point in so many is enough. */
 const EVERY = 12;
 /** What is compared: this many spots around a point, by turns this many cubes away and twice as many. */
-const [SPOTS, AWAY] = [8, 1.5];
+const SPOTS = 8;
+const AWAY = 1.5;
 /** Pictures that see a point more slanted than this cosine are left out. */
 const SLANTED = 0.4;
 /** A point this many cubes behind the front one is hidden. */

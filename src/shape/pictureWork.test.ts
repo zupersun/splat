@@ -15,6 +15,9 @@ let silent = false;
 let slow: number | undefined;
 let letGo = () => {};
 let looked: string[] = [];
+/** Whole pictures that were looked at before their outline, and those that this was of use for. */
+let seen: number[] = [];
+let given: number[] = [];
 
 /** What stands for the looks of a picture's features is its number, so that mixed up pictures show. */
 const featuresOf = (index: number) => ({ room: { n: 1, x: [], y: [], look: new Float32Array(1).fill(index) }, object: {} }) as unknown as PictureFeatures;
@@ -22,11 +25,19 @@ const featuresOf = (index: number) => ({ room: { n: 1, x: [], y: [], look: new F
 const numberOf = (picture: Blob) => (picture as unknown as { index: number }).index;
 /** Workers that read pictures and were ended. */
 let ended = 0;
+/** Readers at work just now, and the most there were at once. */
+let open = 0;
+let most = 0;
 vi.mock('./cameras', () => ({
   PHONE_LENS: 0.9,
-  startReader: () => ({ terminate() { ended++; } }),
-  ask: async (_: Worker, { picture }: { picture: Blob }) => {
+  startReader: () => {
+    most = Math.max(most, ++open);
+    return { terminate() { ended++; open--; } };
+  },
+  ask: async (_: Worker, { kind, picture, ahead }: { kind: string; picture: Blob; ahead?: unknown }) => {
     if (silent) return new Promise(() => {});
+    if (kind === 'whole') return { whole: { of: seen[seen.push(numberOf(picture)) - 1] }, took: '' };
+    if (ahead) given.push(numberOf(picture));
     if (numberOf(picture) === slow) {
       slow = undefined;
       await new Promise<void>((resolve) => { letGo = resolve; });
@@ -87,7 +98,7 @@ async function solve(ahead: number[], outlines = pictures.map(() => outline())) 
 }
 
 beforeEach(() => {
-  [read, compared, looked, broken, silent, slow] = [[], [], [], false, false, undefined];
+  [read, compared, looked, broken, silent, slow, seen, given] = [[], [], [], false, false, undefined, [], []];
 });
 
 it('gives the same whether it began while filming or not', async () => {
@@ -211,6 +222,61 @@ it('reads what is missing side by side as soon as filming is over, half of a lon
   const { features } = await work.finish(input, quit, () => {}, () => {}, (i) => i % 2 === 0 || i === 7);
   expect(read).toHaveLength(26);
   expect(features.flatMap((one, i) => (one && i % 2 ? [i] : []))).toEqual([7]);
+  work.end();
+});
+
+it('looks at the last pictures before they have an outline, and reads and compares each as soon as it has one', async () => {
+  const work = new PictureWork(() => {});
+  const come = (i: number) => work.add(i, { picture: pictures[i], outline: outline(), solvePixels: 960 });
+  [0, 1, 2].forEach(come);
+  work.saw(2, {} as never);
+  [3, 4].forEach((i) => work.expect(i, { picture: pictures[i], solvePixels: 960 }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect([...seen, ...read].sort()).toEqual([0, 1, 2]); // The camera needs the phone.
+  work.hurry();
+  await vi.waitFor(() => expect(seen).toEqual([3, 4]));
+  given = [];
+  come(3);
+  await vi.waitFor(() => expect([...compared].sort()).toEqual(['0-1', '0-2', '0-3', '1-2', '1-3', '2-3']));
+  come(4);
+  await vi.waitFor(() => expect([...compared].sort()).toEqual(all.map((pair) => pair.join('-')).sort()));
+  expect(given).toEqual([3, 4]);
+  const kept: number[] = [];
+  const { features, pairs } = await work.finish(inputOf(COUNT), quit, () => {}, (i) => kept.push(i));
+  expect(features.map((found) => found!.room.look[0])).toEqual([0, 1, 2, 3, 4]);
+  expect(await pairs.match(all)).toEqual(all);
+  expect(kept).toEqual([3, 4]);
+  expect(read).toHaveLength(COUNT);
+  expect(compared).toHaveLength(all.length);
+  expect(new Set(looked).size).toBe(looked.length);
+  work.end();
+});
+
+it('never has more than two readers at once beside the outline model', async () => {
+  const work = new PictureWork(() => {});
+  const come = (i: number) => work.add(i, { picture: pictures[i], outline: outline(), solvePixels: 960 });
+  [open, most, slow] = [0, 0, 0];
+  work.saw(0, {} as never);
+  come(0);
+  await vi.waitFor(() => expect(slow).toBeUndefined()); // Busy with it.
+  [1, 2, 3, 4].forEach((i) => work.expect(i, { picture: pictures[i], solvePixels: 960 }));
+  work.hurry();
+  [1, 2, 3, 4].forEach(come);
+  await vi.waitFor(() => expect(read).toContain(4));
+  letGo();
+  await vi.waitFor(() => expect(new Set(read).size).toBe(COUNT));
+  expect(most).toBe(2);
+  work.end();
+});
+
+it('does not wait for outlines that never come', async () => {
+  const work = new PictureWork(() => {});
+  work.expect(4, { picture: pictures[4], solvePixels: 960 });
+  work.hurry();
+  await vi.waitFor(() => expect(seen).toEqual([4]));
+  const { features } = await work.finish(inputOf(3), quit, () => {}, () => {});
+  expect(features).toHaveLength(3);
+  expect(features.every(Boolean)).toBe(true);
   work.end();
 });
 

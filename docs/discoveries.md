@@ -73,6 +73,13 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 51 | A gap between cameras that looks like a turned object | Known idea, new combination |
 | 52 | The nearest picture is not the sharpest | Known idea, new combination |
 | 53 | Turning an object over shows which part of its colour is shadow | Known idea, new setting |
+| 54 | The colours know where an edge is better than the shape does | Known idea, new setting |
+| 55 | Two ways of writing a number that slow Safari down many times over | Plain engineering |
+| 56 | Half a film lost where the phone moved fast | Known ideas, new combination |
+| 57 | Two sides became one, depending on when a pair was checked | An ordinary mistake, and a failed experiment |
+| 58 | Two pictures of a table say little about how the camera moved | Known ideas, new combination |
+| 59 | The guide fell silent right after the flip | An ordinary mistake, and what we measured on the way |
+| 60 | How sure the outlines of a mirror have to be | Our own use of known physics, measured anew |
 
 **Words used below**
 
@@ -1346,7 +1353,7 @@ Foam needed a rule of its own. Splats are normally as large as the surface allow
 
 1. *Ask each position whether its colours are its own.* Print stays where it is when the phone goes round the object. A reflection slides. So the colours of up to 600 places are compared between pictures taken 30 to 60 degrees apart, and we look at which share of the differences between places is gone.
 2. *Colours count as much as they are the object's own.* On chrome that is not at all.
-3. *A mirror is only put together when its outlines prove the way.* They have to fit as well as within one position, and clearly better than in any other way. Otherwise the side is left out, and the person is asked to film more. A missing side is better than a wrong one.
+3. *A mirror is only put together when its outlines prove the way.* They have to fit as well as within one position, and clearly better than in any other way. Otherwise the side is left out, and the person is asked to film more. A missing side is better than a wrong one. How much better is in [60](#60-how-sure-the-outlines-of-a-mirror-have-to-be).
 4. *When a position has been left out, the outlines are asked again about the others.* This holds for all objects. Before, one bad position could take a good one with it.
 
 | Share of the differences that is gone | |
@@ -1402,18 +1409,23 @@ With 30% of the pictures of the first chrome film taken away at random, eight ti
 
 The third mistake only showed in whole builds. The step was tried 19 times on one recorded set of measurements, with other pictures each time, and always found the right way. Eight whole builds, each with other random numbers, used it three times. In four of them the usual joining had already put two positions together wrongly, with the red side twice, and everything else was laid over that. Starting with the position that was seen from the widest angle was worse: refused six times of six, because that start itself ended up half a turn wrong. All others were right among themselves and vouched for each other, and once it was believed. The start had only been checked roughly, as its depths are its own. Without them it can be looked at like the others: in eight series a wrong start was behind by 0.16 to 0.25, and a right one ahead by 0.15 to 0.23.
 
-**Evidence.** The film of the cube, built eight times in the browser on a Mac, with other random numbers each time.
+**What live scans showed later.** The first evidence for this came from one recorded set of measurements, and it said more than was true: 8 of 8 builds used the step. That recording did not hold which pictures have a hand in them. When the same film was scanned live, a hand was seen in 37 to 46% of the pictures (33 runs). Above 40% the build believed in none of them, so by chance it took all hands seriously or none. With none, pictures of a moving object got into the positions. With all, half of the positions shrank to three or four pictures, fewer than the five a position needs, and never reached this step. Four changes followed:
 
-| | Without | With |
+1. *Hands are believed in up to half of the pictures.*
+2. *Three pictures are enough for a position here,* once all others were seen from one spot too.
+3. *What contradicts the rest is laid again over the rest,* instead of being given up, the start included. Only where most of what it shows was filmed: anything fits where nothing is known. In made-up boxes, sides went 90 degrees wrong that way, and then vouched for others.
+4. *More than two thirds of the positions have to go together.* The one in the middle has to be ahead by 0.15 instead of 0.18, because right results were refused at 0.17.
+
+**Evidence.** The same film of a cube, against where every picture really belongs. "Before" is the version without the four changes.
+
+| | Before | With |
 |---|---|---|
-| Builds that used the step | | 8 of 8 |
-| Pictures not used, of 57 | 49 (one build) | 8 |
-| Surface that no picture shows | 60% (one build) | 0.1 to 1.4% |
-| Last step | 5.2 s (one build) | 16.1 to 18.9 s |
+| Live scans: pictures used, of 64 to 66 | 32, 35, 7 | 33, 36, 35 |
+| Four recordings, built once each: pictures used, of 60 to 67 | 22 (4 of them wrong), 32, 6, and one not built | 35, 35, 35, 35 (none wrong) |
+| The same with other random numbers | 8, two not built, 7 | 6, 35, 35, 7 (none wrong) |
+| Live scans: time to build | 21 to 23 s | 23 to 31 s |
 
-All six sides had their own colour in the five results that were looked at. Edges are still smeared in places, and in one build a yellow side has blue patches. Three bottles and a chrome case never get as far as this step, and are refused when it is tried on them.
-
-**Limits.** One real film of one cube, taken apart in many ways, is no proof for other objects. Something round tells nothing by its outline, so bottles are refused and come out as before. So is anything that is turned while held in the hand. In a few runs the side that was tipped over last lay 20 to 26 degrees off. It costs 11 to 14 s on a Mac, more than we want. Not timed on an iPhone.
+**Limits.** This is one film of one cube, so it is no proof for other objects. Two of the eight builds with the changes still refused to lay the positions and used 6 or 7 pictures. On 50 made-up boxes filmed from one spot, tried while the limit was still 0.18, the step was sure and wrong for a side in four, all of which the version before got wrong too. Something round tells nothing by its outline: a bottle comes out exactly as before. So does anything that is turned while held in the hand. Not timed on an iPhone.
 
 **How new.** *Known idea, new combination.* Finding shapes and turns from outlines is decades old. We have not searched for its use on a scan where a hand did the turning.
 
@@ -1462,7 +1474,7 @@ When an object really was turned, thousands of matches hold the cameras, and no 
 
 **Evidence.** Pictures were chosen from the films of the chrome case and of a glass jar, neither of which was touched, in different ways. Of 13 choices that were split, 9 became one position or a larger one, and nothing changed in the other 4. Six were built whole, with 34, 28, 28, 44, 33 and 34 pictures instead of 18, 14, 17, 37, 17 and 18. In all but the fourth, a side that had been grey, white or black got the colour that it has in better builds. In nine real scans with turns none of 61 pairs of positions became one, also when firmly held ones were tried too.
 
-**Limits.** In the fourth build nothing had been missing, and a red stripe on the case became paler with the seven added pictures. A scan in four pieces is only changed when its largest position grows: without that rule one came out worse. An object that is turned exactly where the phone moves fast may be taken for lying still. With 99% of the room's matches taken away on purpose, that happened in 16 of 684 trials, with a bottle, a cube and a chrome case. Sides that were far off were seen in one film only. Pictures that have no camera at all are not helped by this.
+**Limits.** In the fourth build nothing had been missing, and a red stripe on the case became paler with the seven added pictures. A scan in four pieces is only changed when its largest position grows: without that rule one came out worse. An object that is turned exactly where the phone moves fast may be taken for lying still. With 99% of the room's matches taken away on purpose, that happened in 16 of 684 trials, with a bottle, a cube and a chrome case. Sides that were far off were seen in one film only. Pictures that have no camera at all are not helped by this, but by [56](#56-half-a-film-lost-where-the-phone-moved-fast).
 
 **How new.** *Known idea, new combination.* Adjusting cameras by outlines is known. We have not searched for its use to tell a gap from a turn.
 
@@ -1483,7 +1495,7 @@ When an object really was turned, thousands of matches hold the cameras, and no 
 
 **Evidence.** Ten recordings of real objects, with and without the change, in the viewer's light. A judge who knew neither the change nor the versions preferred the new one in eight: 96% sure for the scrambled cube, 88% for a white case, 60 to 72% for the other six. An open white case and a glass jar looked about the same. The brand on a tissue box can be read now.
 
-**Limits.** On the long side of the chrome case the reflections broke into patches with harder edges, although the judge preferred the whole. Where two sides meet, the colours are still a little soft. If all pictures of a place are blurred, nothing helps. The time was not measured on an iPhone.
+**Limits.** On the long side of the chrome case the reflections broke into patches with harder edges, although the judge preferred the whole. Where two sides meet, the colours looked soft for another reason ([54](#54-the-colours-know-where-an-edge-is-better-than-the-shape-does)). If all pictures of a place are blurred, nothing helps. The time was not measured on an iPhone.
 
 **How new.** *Known idea, new combination.* Leaving out blurred pictures is common. Here each picture is compared only at the places it shares with others, and none is left out. We have not searched for the same.
 
@@ -1507,3 +1519,193 @@ When an object really was turned, thousands of matches hold the cameras, and no 
 **Limits.** An object that was never turned over keeps its shadow, and so does one filmed without the motion sensor, since nobody knows then which way was up. A white case and a chrome case did not change. One curve stands for the whole room, so a window on one side is not covered.
 
 **How new.** *Known idea, new setting.* Telling colour from light by moving the object is old. We have not searched for its use with the turn that people make anyway.
+
+## 54. The colours know where an edge is better than the shape does
+
+**The problem.** Where two sides of a cube meet, the colours seemed to run into each other. A cream tile got a dirty band along its edge.
+
+**What it was not.** We measured 24 edges of a scrambled cube. In the paint the change from one colour to the next was 2.7 steps wide, where a step is the distance between two splats. In the pictures it was 2.9, and 2.5 in the sharpest fifth of them. So the paint was about as sharp as the film. Smaller splats would have changed nothing.
+
+**What it was.** Before pictures are mixed, the light is taken out of them ([42](#42-light-that-stays-in-the-room), [53](#53-turning-an-object-over-shows-which-part-of-its-colour-is-shadow)). How much depends on which way the surface faces. The measured surface is a little rounder than the object, so it turns from one side to the other over about ten steps, and the colour edge may lie 4.5 steps away from the middle of that. Everything in between got light taken out as if it faced half the other way. A side in shadow kept a dark band, and a lit side got a bright one. In the film the cream tile was equally bright right up to its edge. In the paint it lost a fifth.
+
+**What we do instead** ([`rims.ts`](../src/shape/rims.ts)).
+
+1. Near a bend we look for the flat parts on both sides of it, or on all three in the corner of a box.
+2. Every picture that shows two of them says for each place in between which of the two colours it has.
+3. For a short stretch of the edge, all pictures together say where the one colour ends and the other begins.
+4. Up to there a side counts as flat, but only for the light. The shape stays as it is.
+
+Where the colours change nowhere clearly, as on a box of one colour, nothing is changed. The same goes for round things, and for corners that go inwards, where sides shade each other.
+
+**Attempts that failed.** Making the measured directions flatter by themselves hardly helped and left thin frayed lines, because the edge in the colours is not where the shape has it. Letting every place decide by itself left blotches, so a stretch of the edge decides together.
+
+**Evidence.** Ten recordings of real objects were painted again with and without the change, on the same shape. The dark bands on two cubes are gone to the eye. We also drew both cubes from the film's own cameras and measured the colour change across their edges. On the plain cube it went from 6.3 to 4.6 pixels, with 5.1 in the film. On the scrambled one it stayed about the same, 4.1 and 4.3, with 3.5 in the film: there the band went, and the edge itself did not get sharper. The colours of two white cases, three chrome ones, a tissue box and a chain changed by 0.12% or less on average, and those of a glass jar by 0.41%. A judge who did not know the versions preferred the new colours on both cubes, but only 60 and 62% sure, and saw no difference on a tissue box, a white case, a chrome case and a chain.
+
+**Limits.** An edge between two sides of the same colour keeps its band. Edges with white still look slightly frayed when seen from very close, as before. The time was not measured on an iPhone.
+
+**How new.** *Known idea, new setting.* Letting the edges in pictures sharpen a rough shape is common. Here they only decide which light a place had. We have not searched for the same.
+
+## 55. Two ways of writing a number that slow Safari down many times over
+
+**The problem.** The last stretch of a build took far longer on an iPhone than the same work took in Chrome on a Mac. Part of that was not the phone but the way the code was written. Neither cause shows in Chrome.
+
+**What we found.** Both were found by running the real work, on a real cube scan, in the JavaScript engine of Safari without the browser around it.
+
+1. **Constants that come from a list.** `const [BAND, NEAR] = [3, 1.5];` at the top of a file looks the same as two lines. But the tool that packs the page does not put these numbers into the code that uses them, and Safari looks them up again each time. One loop took 280 ms with the list, and 20 with a line for each.
+2. **Objects that were made elsewhere.** Safari makes a function fast for the kind of object it has seen. Objects that arrive from another worker have the same names in them, but count as another kind. The function then fell back to its slow form, again and again, before it was made fast anew. Comparing two positions of an object took 2190 ms instead of 378 for the same work.
+
+**What we do instead.** Every constant has a line of its own, and a test makes sure of that ([`constants.test.ts`](../src/constants.test.ts)). The functions that run millions of times take only numbers and lists of numbers. A short one around them takes the objects apart first (`inLook` in [`fit.ts`](../src/shape/fit.ts)).
+
+**Evidence.** With the same cube in Safari's engine on a Mac, joining its two positions took 1.4 seconds of work instead of 3.5, and the final surface with its colours 3.4 instead of 4.7. That includes some smaller savings. The results are the same to the last bit. In the whole page's code, run in the same engine with its graphics, the time from the solved cameras to the finished cube went from 13.1 to 7.8 seconds. That was one build of each, and part of it comes from other changes: three pictures share the graphics chip, and a known object is measured once.
+
+**What did not help.** A long loop was split into a function for each point, and small functions were replaced by lists. Neither made a difference.
+
+**Limits.** The gain on an iPhone is not measured yet. Chrome gains next to nothing.
+
+**How new.** *Plain engineering.* That such objects slow an engine down is known. We write it down because nothing in the code looks slow, and measuring in Chrome hides it.
+
+## 56. Half a film lost where the phone moved fast
+
+**The problem.** Of a chrome glasses case and a glass jar, filmed in one quick round, up to half of the pictures were not used. The step of [51](#51-a-gap-between-cameras-that-looks-like-a-turned-object) should have helped and often did nothing.
+
+**What we found.** There are two causes, and neither has to do with the object.
+
+- *The cameras are bent, not broken.* Where the phone moves fast, each camera fits its neighbours, but small mistakes add up to a few degrees over the stretch. No side can then be moved as a whole to where everything fits. In one scan the right place had been found, and was given up because only 12 of 16 pictures lay together there and not 80%. The last pictures of the round lay a little beside the first ones.
+- *The solver gives up at a thin place.* It adds a picture by places that two earlier ones show. Between pictures 11 and 12 of the chrome case only that one pair had enough in common. In about a quarter of the recordings the twelve pictures before it got no camera at all, though they fit each other well. The end of the round showed the same part of the room as its beginning, which was never used.
+
+**What we do instead.**
+
+1. *Every camera moves a little by itself* ([`bend.ts`](../src/shape/bend.ts)), to where the matches of the room and the outlines of the object are least off together. This is only tried when moving a side as a whole did not help. At least 200 matches have to hold the two sides together, and 98% of those that agreed have to agree still.
+2. *Single pictures beside the largest position* are taken in the same way, when each keeps 80% of its matches.
+3. *Pictures without a camera are solved by themselves* ([`leftOut.ts`](../src/shape/leftOut.ts)), and then moved as a whole as in 51. At least three pairs of pictures have to hold them to the others, and 95% of the matches have to agree.
+
+**Why three pairs.** One pair of pictures does not tell how large the other side is, and then almost any outlines fit. Without this rule, sides that had really been turned were joined in 69 of 1080 trials with most of the room's matches taken away. In 56 of the 69 it was one or two pairs that held them.
+
+**Evidence.** 40 recordings of three films were built whole with and without the change. In 16 of them more pictures were used, such as 35 instead of 23, 35 instead of 20 and 32 instead of 18. In one there was one picture less, and in the others as many as before. In one recording the old way had placed all pictures by a longer search. There the twelve that were solved by themselves came to lie within 1.2 degrees and 0.6% in size of that. Ten control scans, seven of them with objects turned by hand, gave the same file to the last bit. Two judges who did not know which was which compared 18 pairs of objects. Both preferred the new one in 11 and saw no difference in 5. Of the other two, one judge preferred the old one in each. The largest gains were crumpled cases that became whole.
+
+**Limits.** With most matches taken away on purpose, turned objects were joined by the first two steps in 66 of 1440 trials, where 51 alone did so in 59. With new random choices the third step did so in 5 of 2160. None of our scans with real turns lost a camera, so the third step was never tried on one of those as it was filmed. Solving the left out pictures takes about 0.6 seconds on a Mac. Where it helps, it saves a longer search. In five recordings it did not help, and cost 0.5 to 0.8 seconds, in one of them 1.4. More pictures did not always make a better object: the jar has less grey, but in some builds a new dent or a tear in its label. Its blurred and dark pictures at the end still have no camera. Three recordings of the chrome case still have a stretch that is left out, and three more still use only 16 to 21 pictures.
+
+**Attempts that failed.** The page takes no pictures while it says that the phone is too fast, and that stays on the screen for 0.8 seconds. Taking pictures again as soon as the phone was slow enough did not lead to more used ones in eight recordings, so it was taken out.
+
+**How new.** *Known ideas, new combination.* Adjusting all cameras together, and solving a film in parts that are joined later, are both common. Here the outlines of the object take part in both, and decide whether it was turned. We have not searched for the same.
+
+## 57. Two sides became one, depending on when a pair was checked
+
+**The problem.** After filming, an iPhone took 22 seconds until it began with the shape. For part of that time nobody worked on the last pictures. While looking for the reason we found that work done early did not always give what the build finds later, which [6](#6-work-moves-into-the-filming-and-the-result-stays-the-same) promises.
+
+**What we found.**
+
+- *The last pictures waited for all outlines.* When filming ends, the outline model is still busy with up to 16 pictures. Those were only read once the last outline was there. Most of the reading is to find what stands out in the whole picture, and that needs no outline.
+- *The same pair could get two answers.* For every two pictures, the page checks which matches one motion of the camera explains. While filming it used the places of the features as they were read. The solver moves them by parts of a pixel first, and pairs that were checked after that used those. In one scan that changed the number of matches that agree by about 150 of 600,000, and it was enough: a cube was tipped so that orange came to lie on top instead of blue, and the pictures before and after were taken for one position. With 16 pictures left at the end this happened, with 30 left or none read ahead it did not.
+
+**What we do instead.** A picture is looked at as a whole while it waits for its outline, and read and compared as soon as it has one. A pair is always checked with the places as they were read, whoever asks first ([`pictureWork.ts`](../src/shape/pictureWork.ts)).
+
+**Evidence.** 21 recordings were given to the page's own worker on a Mac, with the last 16 outlines arriving one by one within 2.4 seconds after filming. With the second change in both versions, the first one gave the same cameras and positions to the last bit in all 21, and the shape could begin 1.3 to 2.6 seconds sooner (1.6 in the middle), after 4.8 to 9.8 seconds instead of 7.1 to 12.2. In Safari's engine two of them gave the same, 1.6 and 1.7 seconds sooner. The result also stayed the same to the last bit whether 7 or 16 pictures were read after filming (four recordings) or all of them (three), which was not so before.
+
+**Limits.** All of this was measured on a Mac. On an iPhone the outline model and two readers share fewer cores, and how much is won there is not known. That the two sides of the cube are apart now does not make the test that joined them any safer: it was a close call, and a scan like it can still go wrong. Built three times with other random numbers, that cube came out broken twice before and once after, because of the joining that follows. Three builds do not show that it got better.
+
+**Attempts that failed.** The cameras of the first three quarters of the pictures can be found while the last outlines are made, and the others added to those. That saved about another second, and in seven of ten recordings the object lay the same way in the same pictures as before. In a scan of a chrome glasses case that was turned over, though, both sides were taken for one, and half of the pictures seemed enough. Another scan lost a side of seven pictures. It was taken out.
+
+**How new.** Plain engineering.
+
+## 58. Two pictures of a table say little about how the camera moved
+
+**The problem.** After filming, the page first works out where the phone was for every picture. Splat.js begins with two pictures, and adds the others one after the other. When fewer than 60% find a place, our page starts again from other pairs, up to five times ([19](#19-a-broken-camera-solve-needs-another-start-not-another-lens)). In the logs of 315 such searches, 75 had to start again, and 43 of those went through all five. One film of an open earbud case, turned over halfway, took 12 seconds instead of 3 that way, or lost two thirds of its pictures, depending on which pictures were kept.
+
+**What is normally done.** To learn how the camera moved between two pictures, a program takes eight matches at random, works out the motion they imply, and counts how many other matches agree. It does that many times, and the motion with the most votes wins. Splat.js does this as well.
+
+**What we found.** Eight matches determine the motion only when they are not all on something flat. From above, a table is nearly all that two pictures share. Many motions then explain most matches about equally well, and the one with the most votes is often wrong. We compared this with the known cameras of that film: of the 160 pairs that share the most, the motion was right within 5 degrees for 18. Only three of them passed as a start, one of those was wrong, and the five tries had little else to choose from. We had first suspected starts between which the camera moved too little. That was only how it looked: wrong motions often claim a small angle.
+
+A second thing kept films searching for nothing. In another film, of a closed earbud case on a bare table, some pictures share so little with the rest that no start can ever place 60%.
+
+**What we do instead.**
+
+- *A guess at the flat thing.* If the two pictures show something flat, it is stretched from one to the other in a way that leaves only two motions. That is a known method (Ma, Soatto, Košecká and Sastry). Both are tried, beside 15 guesses from eight matches. Each guess is moved to where it fits best before it is judged, and a place that would lie behind the phone counts against it ([`startMotion.ts`](../src/shape/startMotion.ts)).
+- *The largest part first.* Where a scan hangs together by few places, the search begins in the largest part, and the next try is in another one.
+- *Enough is what can be reached.* The page counts how many pictures could be added at all, and stops once 90% of those have a place ([`starts.ts`](../src/shape/starts.ts)).
+
+**Evidence.** In the film of the open case the motion is now right for 155 of the 160 pairs, and 138 instead of three can serve as a start, none of them wrong. It takes about 3.5 thousandths of a second per pair.
+
+The search alone was run on 21 recordings of 15 films, each with all of its pictures and with seven choices of about 88% of them, on a Mac:
+
+| | Searches | Started again, before | After | Pictures placed, before | After | Seconds, before | After |
+|---|---|---|---|---|---|---|---|
+| Open earbud case, turned over | 8 | 4 | 0 | 403 of 444 | 444 | 6.4 (at most 12.0) | 3.4 (4.3) |
+| Closed earbud case on a bare table | 24 | 13 | 0 | 463 of 742 | 461 | 1.5 (4.1) | 0.5 (0.7) |
+| Glass jar on a bare table | 24 | 17 | 13 | 512 of 868 | 538 | 1.4 (2.5) | 0.8 (1.6) |
+| Chrome glasses case | 16 | 6 | 5 | 398 of 502 | 366 | 1.0 (2.0) | 0.9 (1.5) |
+| Two more that sometimes start again | 16 | 7 | 1 | 586 of 591 | 587 | 2.5 (6.4) | 1.4 (3.1) |
+| Nine films that never did | 80 | 0 | 0 | 3404 of 3404 | 3404 | 1.6 (3.1) | 1.5 (3.0) |
+
+With other random numbers instead of other pictures (four recordings, eight searches each), 5 of 32 had to start again instead of 12, and just as many pictures were placed.
+
+In a browser on the same Mac, with all steps from the end of filming to the start of the shape, the open earbud case took 7.8 seconds instead of 8.8 (16 runs each, at most 8.4 instead of 12.7). Two recordings of the closed one took 4.7 instead of 6.6 and 5.2 instead of 12.0. Films that never had to start again took as long as before.
+
+**Limits.**
+
+- All of this was measured on a Mac. In the log of the iPhone, all 13 builds got by with the first start, so nobody has seen these seconds there yet.
+- Whether the search of the chrome case ends in one part of the film or goes on into the other is still luck. In the search alone, that film lost pictures: 366 instead of 398. The steps after it bring such a part back. With all of them, over twelve choices of its pictures, 329 pictures ended up in the object where 320 did before, but in single cases it went either way (16 instead of 31 in one, 28 instead of 16 in another).
+- For the films that share little nobody measured where the phone really was. More pictures with a place does not prove that the places are right.
+
+**Attempts that failed.** Moving the usual guesses to where they fit best, without the guess at the flat thing, was right for 86 of the 160 pairs with 15 guesses and for 129 with 60, and in made-up tables it still missed every second one. Using the new motion only after a first search had failed kept every other scan the same to the last bit, but took 37 seconds instead of 26 for the same eight choices of the open case's pictures. Taking the starts simply by their score, without looking at parts, placed 1977 pictures instead of 2089 in 96 searches of the glass jar and the chrome case.
+
+**How new.** *Known ideas, new combination.* That eight matches fail on something flat, and what to do about it, is in the textbooks. Large programs for this check for it. We found it missing in the one that runs in a browser.
+
+## 59. The guide fell silent right after the flip
+
+**The problem.** People are meant to put an object on a table, go around it, turn it over, and go around it once more. In six real scans the object was picked up after a full or nearly full round. This is how far the phone went around it afterwards:
+
+| Scan | Degrees after it was put down | What came of that side |
+|---|---|---|
+| Open earbud case | 378 | used |
+| Chrome glasses case, put back the same way up | 354 | mostly left out, but it showed nothing new |
+| Scrambled cube | 86 | used |
+| Chrome glasses case, turned over | 83 | mostly left out |
+| Cube, turned over twice | 7 and 1 | not left out |
+| Solved cube | 1 | its last position left out, and the underside taken from pictures with a hand in them |
+
+**What we found.** The guide asks for one thing at a time: go around it, then turn it over. After the first round there was enough to finish, and from then on that answer came before every other. So after the flip the screen said nothing at all, and people pressed Done. A test even required it.
+
+A second thing was lost in a redesign. The page knew when a side was missing, and no longer told anybody.
+
+**What we do instead.**
+
+1. *Ask again.* After the object was put down in a new way, the guide asks to go around it until 225 degrees of it were shown, or until nothing new has come for five seconds. Done can be pressed all the while ([`coverage.ts`](../src/capture/coverage.ts)).
+2. *Measure each time it lay still.* When the object is finished, the page knows for every such time how far the phone went around it, and whether those pictures are in the object ([`makeObject.ts`](../src/shape/makeObject.ts), `Stay`).
+3. *Give one reason, or none* ([`advice.ts`](../src/build/advice.ts)). It was moved again and again. It was turned over, and the phone did not go around far enough. The underside was never shown. Or a side did not fit and nobody knows why, and then nobody is blamed.
+
+**Evidence.** Two cube films were played through the page again. The guide now asked to go on for nearly all the time after the flip, where it had been silent. Of ten films, played once each, the three in which nothing went wrong got no reason. The cube and the bottle that were turned by hand got "it was moved", and the solved cube and the chrome case that was turned over got "not far enough".
+
+**Attempts that failed.**
+
+- *Saying it while filming.* We also counted how often the object seemed to be moved before a round was complete. It seemed so for a tissue box that nobody touched, and for both chrome cases, where the reflections change with every step. A wrong warning is worse than none, so we took it out. Asking to go on does no harm when it is wrong.
+- *How far is far enough.* We cut the second round of two scans shorter and shorter. The earbud case was joined from 45 degrees on. For the chrome case we first believed that it took 180. But in that scan the case had been put back the same way up, so it says nothing about turning over. The 225 degrees are a choice, not a finding.
+
+**Limits.** A film cannot show whether people follow the guide. That needs new scans. Nobody has filmed chrome all the way around after turning it over. In the film of a glass jar the reason was "not far enough", where blurred pictures were part of the cause.
+
+**How new.** Not new. It is a mistake of ours, and a reminder to look at what people were told before blaming what they did.
+
+## 60. How sure the outlines of a mirror have to be
+
+**The problem.** A chrome glasses case was filmed all round, turned over, and filmed again from 83 degrees around. The page had pictures of the underside and left them out nearly every time, so the underside was grey.
+
+**What we found.** On a mirror the colours are those of the room, so only the outlines can tell how it was turned ([48](#48-what-a-mirror-shows-is-not-its-colour)). We asked that no other way fits within 1.4 times as far apart. That number came from other objects, for which the colours decide first. For chrome we printed how far apart the outlines are in every way that was tried, and compared it with what the films show:
+
+| | Closest way | Is it the right one? | How far apart the next one is, against the closest |
+|---|---|---|---|
+| Chrome case, turned over: all pictures, and four times 70% of them | 0.012 to 0.014 | 5 of 5 | 1.24 to 1.48 times |
+| Chrome case, put back the same way up: all pictures, and seven times 70% | 0.009 to 0.018 | 8 of 8 | 1.31 and 1.43 times, in the other six 1.8 to 3.1 |
+| Open white earbud case, turned over: all pictures, and four times 70% | 0.006 to 0.007 | 5 of 5 | 1.7 to 2.2 times |
+| Scrambled cube, laid on another side: four times 70% | 0.006 to 0.008 | 0 of 4 | at most 1.11 times |
+
+A cube shows what happens when outlines cannot tell. It fits its own on any side, so the closest way is luck, but then the lead is small.
+
+**What we do instead** ([`clearest` in `join.ts`](../src/shape/join.ts)). For objects that mirror the room, and only for those, a lead of 1.2 is enough, and the outlines may be a tenth further apart than within one position.
+
+**Evidence.** The two chrome films with all pictures, both shortened versions of the second, and 16 random choices of 70% of the pictures were built with both rules. Seven builds had lost a side that they now keep, among them both complete films. In all seven it is the way that the film shows. Three still leave a side out. All other objects take the old path.
+
+**Attempts that failed.** Comparing all pictures instead of 14 from each position, or taking the middle or the mean of the distances instead of the upper quarter, did not make the right way any clearer.
+
+**Limits.** All of this is one chrome case in two films. The limit of 1.2 lies between 1.11 and 1.24, which is not much room. With three positions the outlines are still only asked once two are left, and in one of the builds that cost the largest one.
+
+**How new.** *Our own use of known physics, measured anew.* The lesson is an old one: a limit that was measured on some objects says nothing about others.

@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
-import { judge, sideOf } from './fit';
+import { alone, type Crew } from './crew';
+import { judge, settleTogether, sideOf } from './fit';
 import { carve } from './grid';
-import { clearest, fallBack, hintedByPrint, joinParts, looksTheSame, weigh, weightOf, type Part } from './join';
+import { clearest, fallBack, hintedByPrint, joinParts, looksTheSame, settleShared, weigh, weightOf, type Part } from './join';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
@@ -52,6 +53,17 @@ test('the outlines tell how two sides go together that share next to nothing', (
   expect(clearest([way(0, 0.0075, false), reversed])).toBeUndefined();
   // One that contradicts itself but fits as closely leaves it open too.
   expect(clearest([right, way(90, 0.0078, false)])).toBeUndefined();
+});
+
+test('of a mirror, a smaller lead of the outlines is enough', () => {
+  const way = (degrees: number, apart: number) => ({ motions: [STILL, { R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] as Vec3 }], apart, within: 0.013, good: true });
+  // A chrome case, once turned over and once put back the same way up.
+  const [turnedOver, again] = [way(152, 0.0134), way(0, 0.0173)];
+  expect(clearest([turnedOver, again])).toBeUndefined();
+  expect(clearest([turnedOver, again], true)).toBe(turnedOver);
+  // One that fits its own outline on any side stays open, and so does one that fits nowhere.
+  expect(clearest([way(0, 0.0125), way(90, 0.0138)], true)).toBeUndefined();
+  expect(clearest([way(0, 0.0165), way(90, 0.03)], true)).toBeUndefined();
 });
 
 const HALF: Vec3 = [0.5, 0.3, 0.2];
@@ -178,3 +190,18 @@ test('two positions that the print put together stay together when others join t
   expect(degreesApart(motions[1].R, motions[2].R)).toBeGreaterThan(170);
 }, 60_000);
 
+
+test('the last arrangements are settled try by try, so that every helper has work, with the same outcome', async () => {
+  const [a, b] = [part(0), part(12)];
+  const sides = [side(a), side(b)];
+  const crew = alone();
+  crew.brief(sides);
+  const kinds: string[] = [];
+  const counted: Crew = { ...crew, all: (pieces) => (kinds.push(...pieces.map(({ kind }) => kind)), crew.all(pieces)) };
+  const starts = [2, 9].map((degrees): Motion[] => [STILL, { R: turnAround([0, 1, 0], (degrees * Math.PI) / 180), t: [0.02, 0, 0.01] }]);
+  const how = { sides: [0, 1], tries: 60, spread: 0.02, worth: { tint: 0.25, pattern: 0.02 } };
+  const shared = await settleShared(counted, sides, starts, how);
+  expect(shared).toEqual(starts.map((start) => settleTogether(sides, start, how.tries, how.spread, how.worth)));
+  expect(new Set(kinds)).toEqual(new Set(['misfit']));
+  expect(kinds.length).toBeGreaterThan(100);
+}, 60_000);

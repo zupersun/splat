@@ -84,7 +84,8 @@ const BEHIND = 1e-6;
  * to where 60 steps put them: within 0.002 degrees, against 0.006. Starting at
  * 1e-6 failed when there were only 12 cameras.
  */
-const [CAUTION, ENOUGH] = [1e-5, 1e-4];
+const CAUTION = 1e-5;
+const ENOUGH = 1e-4;
 
 export function bundleAdjust(problem: Problem, options: AdjustOptions = {}): Adjusted {
   const { maxIters = 25, huberPx: huber = 1.5, refineDistortion = true, refineF = true, log = () => {} } = options;
@@ -483,7 +484,7 @@ function takeOut(n: number, lenses: number, Wc: Float64Array, Xc: Float64Array, 
 }
 
 /** Solves H x = g by Cholesky's method and leaves x in `g`. Reads only the half below the diagonal. False when there is no answer. */
-function solve(H: Float64Array, g: Float64Array, n: number): boolean {
+export function solve(H: Float64Array, g: Float64Array, n: number): boolean {
   for (let i = 0; i < n; i++) {
     const row = i * n;
     let j = 0;

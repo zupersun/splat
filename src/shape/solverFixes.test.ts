@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { fixSolver } from './solverFixes';
 
 describe('fixSolver', () => {
-  it('changes thirteen lines of the installed Splat.js', () => {
+  it('changes sixteen lines of the installed Splat.js', () => {
     const before = solver.split('\n');
     const after = fixSolver(solver).split('\n');
     expect(after).toHaveLength(before.length);
     const changed = after.filter((line, i) => line !== before[i]);
-    expect(changed).toHaveLength(13);
+    expect(changed).toHaveLength(16);
     expect(changed[0]).toContain('/shape/match.ts');
     expect(changed[1]).toContain('/shape/adjust.ts');
     expect(changed[1]).toContain('/shape/starts.ts');
@@ -19,9 +19,12 @@ describe('fixSolver', () => {
     expect(changed[7]).toContain('opts.checkPairs');
     expect(changed[8]).toContain('opts.checkPairs');
     expect(changed[9]).toContain('pairsToStart(');
-    expect(changed[10]).toContain('opts.leastAgreeing');
-    expect(changed[11]).toContain('opts.leastAgreeing');
-    expect(changed[12]).toContain('startAgain(');
+    expect(changed[10]).toContain('startMotion(');
+    expect(changed[11]).toContain('{ pose } = res');
+    expect(changed[12]).toContain('inTurn(');
+    expect(changed[13]).toContain('opts.leastAgreeing');
+    expect(changed[14]).toContain('opts.leastAgreeing');
+    expect(changed[15]).toContain('startAgain(');
   });
 
   it('stops the build when Splat.js has changed', () => {

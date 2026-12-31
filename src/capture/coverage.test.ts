@@ -155,8 +155,8 @@ describe('a phone that stays put while the object is turned', () => {
     // It may only have seemed so, and when nothing moves no more pictures come.
     expect(begun.later(6000).canFinish).toBe(true);
     const done = film([...around(0, 360), ...hand(360), ...still(1080, 6)]);
-    expect(done.end.say).toBe('again');
-    expect(done.end.canFinish).toBe(true);
+    // The phone has not moved yet, so the build cannot tell its shape.
+    expect(done.end).toMatchObject({ say: 'settle', canFinish: true });
   });
 
   it('says something else while it is being turned', () => {
@@ -167,7 +167,18 @@ describe('a phone that stays put while the object is turned', () => {
     expect(film([...around(0, 60), ...hand(60), ...around(60, 30, 90)]).end.say).not.toBe('hold');
     // It suddenly looks different, but the phone went on meanwhile.
     expect(film([...around(0, 60), ...around(75, 85, 120)]).end.say).not.toBe('hold');
-    expect(film([...around(0, 360), ...around(375, 385, 1080)]).end.say).toBe('again');
+    expect(film([...around(0, 360), ...around(375, 385, 1080)]).end.say).not.toBe('hold');
+  });
+
+  it('asks to go around the object again once it was turned over, though there is enough to finish', () => {
+    const over = (arc: number) => film([...around(0, 360), ...hand(360), ...around(360, 360 + arc, 1080)]);
+    for (const arc of [0, 40, 100]) expect(over(arc).end.say, `after ${arc} degrees`).not.toBe('again');
+    expect(over(60).end).toMatchObject({ say: 'settle', canFinish: true });
+    expect(over(360).end.say).toBe('again');
+    // Laid back as it was, there is nothing new to film.
+    expect(film([...around(0, 360), ...hand(360), ...around(360, 400)]).end.say).not.toBe('settle');
+    // Perhaps there is no way around it.
+    expect(over(60).later(6000).say).toBe('again');
   });
 
   it('counts the pictures that the page has not got round to yet', () => {

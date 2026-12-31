@@ -37,8 +37,16 @@ export function eyeOf(camera: Motion, motion: Motion, { rays, cutOff }: Hull): E
   return { from: positionOf(moved), rays: rays.map((ray) => turn(back, ray)), cutOff };
 }
 
-/** For the plane on either side of the object, how far apart the two pictures put it, in reaches. */
-export function planesOff(p: Eye, q: Eye, { centre, reach }: Middle): [number | null, number | null] | null {
+/** The planes through two cameras that touch the object, one on either side of it. */
+export interface Touching {
+  /** How far apart the two pictures put each, in reaches. Null where one of them is cut off there. */
+  off: [number | null, number | null];
+  /** The corners that they touch, of the one outline and of the other. A camera that moves very little is still judged by those. */
+  corners: [[number, number], [number, number]];
+}
+
+/** Null when the line between the two cameras runs through the object, or close by. */
+export function touching(p: Eye, q: Eye, { centre, reach }: Middle): Touching | null {
   if (!p.rays.length || !q.rays.length) return null;
   const line = normalize(subtract(q.from, p.from));
   const ahead = subtract(centre, p.from);
@@ -54,12 +62,18 @@ export function planesOff(p: Eye, q: Eye, { centre, reach }: Middle): [number | 
       if (angle < low) [low, lowest] = [angle, i];
       if (angle > high) [high, highest] = [angle, i];
     }
-    return { low, high, lowCut: cutOff[lowest], highCut: cutOff[highest] };
+    return { low, high, lowest, highest, lowCut: cutOff[lowest], highCut: cutOff[highest] };
   };
   const [a, b] = [range(p), range(q)];
   if (Math.max(a.high, b.high, -a.low, -b.low) > WIDEST) return null;
-  return [a.lowCut || b.lowCut ? null : ((a.low - b.low) * far) / reach, a.highCut || b.highCut ? null : ((a.high - b.high) * far) / reach];
+  return {
+    off: [a.lowCut || b.lowCut ? null : ((a.low - b.low) * far) / reach, a.highCut || b.highCut ? null : ((a.high - b.high) * far) / reach],
+    corners: [[a.lowest, a.highest], [b.lowest, b.highest]],
+  };
 }
+
+/** For the plane on either side of the object, how far apart the two pictures put it, in reaches. */
+export const planesOff = (p: Eye, q: Eye, middle: Middle): Touching['off'] | null => touching(p, q, middle)?.off ?? null;
 
 /** Degrees between two cameras. From nearly the same place, an object that was turned may well have the same outline. */
 const NEAR_BY = 10;
@@ -121,11 +135,25 @@ function readHull({ rgba, size, camera, edge }: Shot): Hull {
   };
 }
 
+interface Corners {
+  n: number;
+  x: Float32Array;
+  y: Float32Array;
+  cutOff: boolean[];
+}
+/** The same outlines are looked at again whenever cameras have moved. */
+const cornersKnown = new WeakMap<Outline, { wide: number; corners: Corners }>();
+
 /** The outermost corners of the outline in a whole picture `wide` pixels wide, and which of them may be cut off. */
-export function cornersOf({ mask, width, height }: Outline, wide: number): { n: number; x: Float32Array; y: Float32Array; cutOff: boolean[] } {
+export function cornersOf(outline: Outline, wide: number): Corners {
+  const before = cornersKnown.get(outline);
+  if (before?.wide === wide) return before.corners;
+  const { mask, width, height } = outline;
   const hull = outermost(edgeOf((x, y) => mask[y * width + x], width, height));
   const [x, y] = [0, 1].map((k) => Float32Array.from(hull, (point) => (point[k] * wide) / width));
-  return { n: hull.length, x, y, cutOff: cutFrom(hull, width, height) };
+  const corners = { n: hull.length, x, y, cutOff: cutFrom(hull, width, height) };
+  cornersKnown.set(outline, { wide, corners });
+  return corners;
 }
 
 /** Which corners may be cut off: those at the picture's edge, and those near an edge that the outline touches. */

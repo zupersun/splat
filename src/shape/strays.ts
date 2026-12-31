@@ -29,23 +29,31 @@ export interface Laid {
 /** Ways to turn the object that are tried first. No turn is then further than about 12 degrees from one of them. */
 const TURNS = 3000;
 /** Points of the surface, and pixels a side, for every stage. */
-const [ROUGH, MIDDLING, FINE] = [{ points: 700, size: 32 }, { points: 1500, size: 48 }, { points: 5000, size: 96 }];
+const ROUGH = { points: 700, size: 32 };
+const MIDDLING = { points: 1500, size: 48 };
+const FINE = { points: 5000, size: 96 };
 /** Ways that go on to the next stage. */
-const [PROMISING, FINALISTS] = [30, 5];
+const PROMISING = 30;
+const FINALISTS = 5;
 /** Ways closer together than this many degrees are the same one, and end up in the same place. */
-const [SAME, RIVAL] = [10, 25];
+const SAME = 10;
+const RIVAL = 25;
 /** What a pixel costs on one side of the outline only, compared with one of a wrong colour. */
 const OUTLINE = 3;
 /** What a side of unknown colour costs. At half of this, real pictures of a cube with its white side up seemed to show the side that nobody had filmed. */
 const UNKNOWN = 0.6;
 /** Logarithms of colour this far apart are different colours. Brightness changes with the light, so it says little. */
-const [OTHER_TINT, OTHER_LIGHT, LIGHT_WORTH] = [0.6, 1.2, 0.3];
+const OTHER_TINT = 0.6;
+const OTHER_LIGHT = 1.2;
+const LIGHT_WORTH = 0.3;
 /** The camera changes a whole picture by this much at most. */
-const [MOST_LIGHT, MOST_TINT] = [1, 0.25];
+const MOST_LIGHT = 1;
+const MOST_TINT = 0.25;
 /** Added before taking logarithms, so that noise in the dark does not count. */
 const DARK = 0.06;
 /** Outline values in between are neither on the object nor beside it. */
-const [BESIDE, ON] = [90, 166];
+const BESIDE = 90;
+const ON = 166;
 
 /** Points of the object around its middle, in reaches, so that all numbers below are about 1. */
 interface Model {
@@ -153,7 +161,8 @@ export interface Stray {
 }
 
 /** How badly a picture may fit, and how much better than in any other way. In computer-made scans and a real one, the right ones had at most 0.57 and at least 0.07. Three with 0.57 to 0.70, and 0.06 to 0.08, were 32 to 147 degrees off. */
-const [FITS, SURELY] = [0.6, 0.065];
+const FITS = 0.6;
+const SURELY = 0.065;
 export const isSure = ({ misfit, lead }: Pick<Laid, 'misfit' | 'lead'>): boolean => misfit < FITS && lead > SURELY;
 /** Where it was laid before, it may fit this much worse once more is known. A side of unknown colour costs UNKNOWN, one of the wrong colour up to 1. */
 const WORSE_NOW = 0.02;
@@ -161,7 +170,8 @@ const WORSE_NOW = 0.02;
 const WORSE = 0.12;
 
 /** Pictures of a moment that say how the object lay, and ways that they are asked about. Only the first and the last propose any: they differ the most. */
-const [JUDGES, PROPOSED] = [4, 12];
+const JUDGES = 4;
+const PROPOSED = 12;
 
 /**
  * Lays all pictures of a moment over the object as one. A single picture may fit
@@ -199,7 +209,8 @@ function layAsOne({ ways, asOne }: Over, strays: Stray[]): (Laid | null)[] | nul
   });
 }
 /** When several agree, each may fit a little worse. In 188 moments with known answers, 130 were then right and 2 wrong. Each picture by itself: 124 and 19. */
-const [FIT_AS_ONE, SURELY_AS_ONE] = [0.7, 0.075];
+const FIT_AS_ONE = 0.7;
+const SURELY_AS_ONE = 0.075;
 
 /**
  * Lays each of them over the object. Null for those that fit nowhere, or in more
@@ -418,24 +429,25 @@ function unlike(a: Float32Array, i: number, b: Float32Array, q: number, add: Flo
 }
 
 /** Moves the object in smaller and smaller steps for as long as it fits better. Steps are in radians and reaches. */
-function refine(score: (pose: Motion) => number, pose: Motion, from: number, to: number): { pose: Motion; misfit: number } {
+export function refine(score: (pose: Motion) => number, pose: Motion, from: number, to: number): { pose: Motion; misfit: number } {
   let misfit = score(pose);
   for (let step = from; step >= to; step /= 2) {
-    for (let better = true, round = 0; better && round < 6; round++) {
-      better = false;
-      for (let way = 0; way < 6; way++) {
-        for (const by of [step, -step]) {
-          const next = stepped(pose, way, by);
-          const now = score(next);
-          if (now >= misfit) continue;
-          [pose, misfit, better] = [next, now, true];
-          break;
-        }
+    // Once no way has helped since the last move, all that follow were tried from here already.
+    for (let n = 0, inVain = 0; n < 6 * ROUNDS && inVain < 6; n++) {
+      inVain++;
+      for (const by of [step, -step]) {
+        const next = stepped(pose, n % 6, by);
+        const now = score(next);
+        if (now >= misfit) continue;
+        [pose, misfit, inVain] = [next, now, 0];
+        break;
       }
     }
   }
   return { pose, misfit };
 }
+/** So often each way is tried at most, with steps of the same size. */
+const ROUNDS = 6;
 
 /** Turned around its own middle, or moved. */
 function stepped({ R, t }: Motion, way: number, by: number): Motion {

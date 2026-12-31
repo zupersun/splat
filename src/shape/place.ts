@@ -36,6 +36,16 @@ export function placeOf(shots: Shot[], points: Vec3[]): Place {
   return { centre, reach, ...findTable(points.filter((X) => !isOnObject(X, shots)), centre, reach, roughlyUp(shots)) };
 }
 
+/** Degrees that the camera went around the object, seen from above. What lies on the far side of the largest gap was not filmed. */
+export function goneAround(shots: Shot[], points: Vec3[]): number {
+  const { centre, up } = placeOf(shots, points);
+  const front = normalize(cross(up, Math.abs(up[0]) < 0.7 ? [1, 0, 0] : [0, 1, 0]));
+  const side = cross(up, front);
+  const ways = shots.map(({ camera }) => subtract(positionOf(camera), centre)).map((way) => (Math.atan2(dot(way, side), dot(way, front)) * 180) / Math.PI).sort((a, b) => a - b);
+  const gaps = ways.map((way, i) => (ways[i + 1] ?? ways[0] + 360) - way);
+  return 360 - Math.max(...gaps);
+}
+
 /** Up by the motion sensor, however the phone was held. Without one, up is where most pictures have their upper edge. */
 function roughlyUp(shots: Shot[]): Vec3 {
   const inRoom = (up: (shot: Shot) => Vec3, some: Shot[]) => scale(some.reduce<Vec3>((sum, shot) => add(sum, turn(transpose(shot.camera.R), up(shot))), [0, 0, 0]), 1 / some.length);

@@ -102,6 +102,8 @@ export class ScanSession {
   private lastProgress = -Infinity;
   private readonly ahead: LookAhead;
   private canFinish = false;
+  /** What the guide said last, as it stands in the log. */
+  private logged = '';
   /** The picture that the person chooses the object in. It becomes the first one. */
   private first: { image: Promise<Blob>; turn: Quaternion | undefined; turned?: Turned } | undefined;
   private outliner: Outliner | undefined;
@@ -569,8 +571,17 @@ export class ScanSession {
       const progress = this.coverage.progress(now);
       // A button that comes and goes could not be relied on.
       this.canFinish ||= this.frameCount >= MIN_FRAMES && (progress.canFinish || this.isFull);
+      this.logGuide(progress);
       this.handlers.onProgress(this.frameCount, { ...progress, canFinish: this.canFinish }, turn !== undefined);
     }
+  }
+
+  /** For finding out later why somebody filmed the way they did. */
+  private logGuide({ say, canFinish }: Progress): void {
+    const now = `${say}${canFinish ? ', may finish' : ''}`;
+    if (now === this.logged) return;
+    this.logged = now;
+    phoneLog('the guide:', now, 'at picture', this.frameCount);
   }
 
   /** Pictures that are not understood yet count as well, or several of one view would be taken meanwhile. */

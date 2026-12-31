@@ -6,9 +6,13 @@ import type { Points } from './surface';
 import { add, dot, levelAxes, move, normalize, positionOf, scale, subtract, type Vec3 } from './vec';
 
 /** Degrees between two looks at the same place, after which a reflection has moved away from it. Further apart, few places show in both. */
-const [SLID, FAR] = [30, 60];
+const SLID = 30;
+const FAR = 60;
 /** Places and pictures that are enough to tell, and how many places two pictures must share, and all of them together. */
-const [PLACES, TOLD_BY, IN_BOTH, ENOUGH] = [600, 28, 15, 300];
+const PLACES = 600;
+const TOLD_BY = 28;
+const IN_BOTH = 15;
+const ENOUGH = 300;
 /** The size of a place, in reaches to each side. Smaller ones miss each other where the surface is measured a little wrong, as at the edges of a cube. */
 const PLACE = 0.12;
 /** Differences in colour, as logarithms, that light and shine make on anything. On something white there are hardly any others. */
@@ -19,11 +23,13 @@ const USUAL = 0.2;
  * 0.28 in twelve others: two cubes, two white cases, a carton, a car key, six of
  * bottles, and a glass jar.
  */
-const [ITS_OWN, THE_ROOMS] = [0.35, 0.5];
+const ITS_OWN = 0.35;
+const THE_ROOMS = 0.5;
 /** Below this, colours say so little that nothing may be decided by them. */
 export const MIRROR = 0.5;
 /** How flat a place may be seen, as a cosine, and how far a picture's depth may be from it, in reaches. */
-const [SQUARE, DEPTH_SLACK] = [0.35, 0.05];
+const SQUARE = 0.35;
+const DEPTH_SLACK = 0.05;
 /** Added to a colour before taking logarithms, so that dark spots do not count for too much. */
 const DARK = 0.06;
 /** Outline values from here on are surely on the object. */

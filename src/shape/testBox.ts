@@ -5,7 +5,9 @@ import type { DepthMap } from './depth';
 import type { Shot, View } from './shot';
 import { cross, dot, multiply, normalize, scale, subtract, transpose, turn, undo, type Mat3, type Motion, type Vec3 } from './vec';
 
-const [WIDTH, HEIGHT, FOCAL] = [540, 960, 760];
+const WIDTH = 540;
+const HEIGHT = 960;
+const FOCAL = 760;
 const COLOURS = [[0.8, 0.2, 0.2], [0.9, 0.6, 0.1], [0.9, 0.9, 0.9], [0.8, 0.8, 0.2], [0.2, 0.3, 0.8], [0.2, 0.7, 0.3]];
 const noise = (a: number, b: number, c: number) => (((Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453) % 1) + 1) % 1;
 

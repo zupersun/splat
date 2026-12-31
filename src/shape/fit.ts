@@ -167,7 +167,7 @@ function patternsOf(at: Float32Array, facing: Float32Array, looks: Look[], reach
       .sort((u, v) => v.square - u.square)
       .slice(0, PATTERN_LOOKS);
     const mine = pattern.subarray(i * SPOTS, (i + 1) * SPOTS);
-    for (const { look } of best) if (readPattern(look, look.camera, at, steps, i, one)) for (let s = 0; s < SPOTS; s++) mine[s] += one[s] / best.length;
+    for (const { look } of best) if (readPattern(look.light, look.size, numbersOf(look.camera), at, steps, i, one)) for (let s = 0; s < SPOTS; s++) mine[s] += one[s] / best.length;
   }
   return { steps, pattern };
 }
@@ -181,15 +181,19 @@ function squareness({ camera: k, from, size, depth }: Look, p: Vec3, facing: Flo
   return (dx * facing[i * 3] + dy * facing[i * 3 + 1] + dz * facing[i * 3 + 2]) / Math.hypot(dx, dy, dz);
 }
 
+/** A camera as the functions below take it: how it is turned, where it is, its focal length, its middle, and where it stands. */
+const numbersOf = ({ R, t, f, cx, cy }: Camera, from: Vec3 = [0, 0, 0]) => Float64Array.from([...R, ...t, f, cx, cy, ...from]);
+
 /** Reads the pattern around point `i` from a picture. False when part of it lies outside. */
-function readPattern({ light, size }: Look, { R, t, f, cx, cy }: Camera, at: Float32Array, steps: Float32Array, i: number, out: Float32Array): boolean {
+function readPattern(light: Float32Array, size: number, camera: Float64Array, at: Float32Array, steps: Float32Array, i: number, out: Float32Array): boolean {
+  const f = camera[12];
   const p = i * 3;
   const x = at[p];
   const y = at[p + 1];
   const z = at[p + 2];
-  const d = R[6] * x + R[7] * y + R[8] * z + t[2];
-  const px = (f * (R[0] * x + R[1] * y + R[2] * z + t[0])) / d;
-  const py = (f * (R[3] * x + R[4] * y + R[5] * z + t[1])) / d;
+  const d = camera[6] * x + camera[7] * y + camera[8] * z + camera[11];
+  const px = (f * (camera[0] * x + camera[1] * y + camera[2] * z + camera[9])) / d;
+  const py = (f * (camera[3] * x + camera[4] * y + camera[5] * z + camera[10])) / d;
   // The spots are so close together that steps along the surface are straight steps in the picture.
   const j = i * 6;
   const ax = steps[j];
@@ -198,14 +202,14 @@ function readPattern({ light, size }: Look, { R, t, f, cx, cy }: Camera, at: Flo
   const bx = steps[j + 3];
   const by = steps[j + 4];
   const bz = steps[j + 5];
-  const ad = R[6] * ax + R[7] * ay + R[8] * az;
-  const bd = R[6] * bx + R[7] * by + R[8] * bz;
-  const au = (f * (R[0] * ax + R[1] * ay + R[2] * az) - px * ad) / d;
-  const av = (f * (R[3] * ax + R[4] * ay + R[5] * az) - py * ad) / d;
-  const bu = (f * (R[0] * bx + R[1] * by + R[2] * bz) - px * bd) / d;
-  const bv = (f * (R[3] * bx + R[4] * by + R[5] * bz) - py * bd) / d;
-  const middleU = px + cx - 0.5;
-  const middleV = py + cy - 0.5;
+  const ad = camera[6] * ax + camera[7] * ay + camera[8] * az;
+  const bd = camera[6] * bx + camera[7] * by + camera[8] * bz;
+  const au = (f * (camera[0] * ax + camera[1] * ay + camera[2] * az) - px * ad) / d;
+  const av = (f * (camera[3] * ax + camera[4] * ay + camera[5] * az) - py * ad) / d;
+  const bu = (f * (camera[0] * bx + camera[1] * by + camera[2] * bz) - px * bd) / d;
+  const bv = (f * (camera[3] * bx + camera[4] * by + camera[5] * bz) - py * bd) / d;
+  const middleU = px + camera[13] - 0.5;
+  const middleV = py + camera[14] - 0.5;
   const wideU = 1.5 * (Math.abs(au) + Math.abs(bu));
   const wideV = 1.5 * (Math.abs(av) + Math.abs(bv));
   if (!(middleU - wideU >= 0 && middleV - wideV >= 0 && middleU + wideU < size - 1 && middleV + wideV < size - 1)) return false;
@@ -261,158 +265,188 @@ function misfits(a: Side, b: Side, r: Motion, whole: Worth, out?: Float32Array, 
   const own = whole.tint || whole.pattern ? ownOf([a, b]) : 0;
   const worth = { tint: whole.tint * own, pattern: whole.pattern * own };
   if (!worth.tint && !worth.pattern && !tints) return misfitsInShape(a, b, r, out);
-  const seen = new Float32Array(SPOTS);
-  const { R, t } = r;
-  const { reach } = a;
-  let unlike = 0;
-  let compared = 0;
-  let total = 0;
-  let k = 0;
-  for (const look of a.looks) {
-    const { size, edge, depth, agree, tint, from } = look;
-    const camera = { ...look.camera, ...chain(look.camera, r) };
-    const { f, cx, cy, R: M, t: T } = camera;
-    for (let i = 0; i < b.count; i++, k++) {
-      const x = b.at[i * 3];
-      const y = b.at[i * 3 + 1];
-      const z = b.at[i * 3 + 2];
-      const d = M[6] * x + M[7] * y + M[8] * z + T[2];
-      let u = (f * (M[0] * x + M[1] * y + M[2] * z + T[0])) / d + cx;
-      let v = (f * (M[3] * x + M[4] * y + M[5] * z + T[1])) / d + cy;
-      let past = 0; // How far beyond the window.
-      if (u < 0.5) { past += 0.5 - u; u = 0.5; }
-      if (v < 0.5) { past += 0.5 - v; v = 0.5; }
-      if (u > size - 1) { past += u - size + 1; u = size - 1; }
-      if (v > size - 1) { past += v - size + 1; v = size - 1; }
-      const px = Math.min(size - 1.01, u - 0.5);
-      const py = Math.min(size - 1.01, v - 0.5);
-      const left = px | 0;
-      const top = py | 0;
-      const q = top * size + left;
-      const fx = px - left;
-      const fy = py - top;
-      const away = (edge[q] * (1 - fx) + edge[q + 1] * fx) * (1 - fy) + (edge[q + size] * (1 - fx) + edge[q + size + 1] * fx) * fy;
-      const outside = ((away + past) * d) / f / reach;
-      let misfit = 0;
-      if (outside > 0) misfit = Math.min(MOST, outside);
-      else {
-        const j = (v | 0) * size + (u | 0);
-        if (depth[j] && agree[j]) {
-          const before = (depth[j] - d) / reach;
-          if (before > DEPTH_SLACK) misfit = Math.min(MOST, before - DEPTH_SLACK);
-          else if (before > -0.06 && faces(b, i, R, t, x, y, z, from)) {
-            let off = 0;
-            for (let c = 0; c < 3; c++) {
-              const above = tint[q * 3 + c] * (1 - fx) + tint[q * 3 + 3 + c] * fx;
-              const below = tint[(q + size) * 3 + c] * (1 - fx) + tint[(q + size) * 3 + 3 + c] * fx;
-              off += Math.abs(above * (1 - fy) + below * fy - b.tint[i * 3 + c]);
-            }
-            off = Math.min(MOST_TINT, off);
-            misfit = worth.tint * off;
-            if (tints) {
-              tints.count++;
-              if (off > CLASH) {
-                let paler = off;
-                for (let step = 1; step <= 3; step++) {
-                  const less = 1 - (PALER * step) / 3;
-                  let [here, there] = [0, 0];
-                  for (let c = 0; c < 3; c++) {
-                    const above = tint[q * 3 + c] * (1 - fx) + tint[q * 3 + 3 + c] * fx;
-                    const below = tint[(q + size) * 3 + c] * (1 - fx) + tint[(q + size) * 3 + 3 + c] * fx;
-                    const seen = above * (1 - fy) + below * fy;
-                    const own = b.tint[i * 3 + c];
-                    here += Math.abs(GREY + (seen - GREY) * less - own);
-                    there += Math.abs(seen - GREY - (own - GREY) * less);
-                  }
-                  paler = Math.min(paler, here, there);
-                }
-                tints.clashing++;
-                if (paler > CLASH) tints.certain++;
-              }
-            }
-            if ((worth.pattern || tints) && readPattern(look, camera, b.at, b.steps, i, seen)) {
-              // Weighted by how much pattern there is, so plain areas have no say.
-              let alike = 0;
-              let own = 0;
-              let other = 0;
-              for (let s = 0; s < SPOTS; s++) {
-                const mine = b.pattern[i * SPOTS + s];
-                alike += mine * seen[s];
-                own += mine * mine;
-                other += seen[s] * seen[s];
-              }
-              const says = Math.max(own, other);
-              compared += says;
-              unlike += says - alike;
-              if (tints) {
-                tints.compared += says;
-                tints.unlike += says - alike;
-              }
-            }
-          }
-        }
-      }
-      if (out) out[k] = misfit;
-      total += misfit;
-    }
-  }
+  const sums: Sums = { total: 0, unlike: 0, compared: 0 };
+  const taken = Float64Array.from([...r.R, ...r.t]);
+  a.looks.forEach(({ camera, size, edge, depth, agree, tint, light, from }, l) => {
+    const { R, t } = chain(camera, r);
+    const seenFrom = numbersOf({ ...camera, R, t }, from);
+    inLook(size, edge, depth, agree, tint, light, seenFrom, taken, a.reach, b.count, b.at, b.facing, b.tint, b.steps, b.pattern, worth.tint, worth.pattern, sums, out?.subarray(l * b.count) ?? null, tints ?? null);
+  });
+  const { total, unlike, compared } = sums;
+  const k = a.looks.length * b.count;
   const few = k * FEW_PATTERNS;
   if (tints) tints.few += few;
   if (!worth.pattern) return total / k;
   return total / k + (worth.pattern * (unlike + few)) / (compared + few);
 }
 
+/** What was found so far. */
+interface Sums {
+  total: number;
+  /** For the patterns: how much is unlike, of how much there is. */
+  unlike: number;
+  compared: number;
+}
+const seen = new Float32Array(SPOTS);
+
+/**
+ * One picture's part. It takes numbers and lists of numbers only: Safari gives up its fastest form of a function for
+ * hundreds of calls when an object comes in that was made elsewhere, as those from another worker are. `camera` holds how it is
+ * turned, where, its focal length, its middle, and its place among b's; `taken` how b's places are turned and moved to a's.
+ */
+function inLook(size: number, edge: Float32Array, depth: Float32Array, agree: Uint8Array, tint: Float32Array, light: Float32Array, camera: Float64Array, taken: Float64Array, reach: number, count: number, at: Float32Array, facing: Float32Array, tintB: Float32Array, steps: Float32Array, pattern: Float32Array, worthTint: number, worthPattern: number, sums: Sums, out: Float32Array | null, tints: Tints | null): void {
+  const f = camera[12];
+  const cx = camera[13];
+  const cy = camera[14];
+  let total = sums.total;
+  let unlike = sums.unlike;
+  let compared = sums.compared;
+  for (let i = 0; i < count; i++) {
+    const x = at[i * 3];
+    const y = at[i * 3 + 1];
+    const z = at[i * 3 + 2];
+    const d = camera[6] * x + camera[7] * y + camera[8] * z + camera[11];
+    let u = (f * (camera[0] * x + camera[1] * y + camera[2] * z + camera[9])) / d + cx;
+    let v = (f * (camera[3] * x + camera[4] * y + camera[5] * z + camera[10])) / d + cy;
+    let past = 0; // How far beyond the window.
+    if (u < 0.5) { past += 0.5 - u; u = 0.5; }
+    if (v < 0.5) { past += 0.5 - v; v = 0.5; }
+    if (u > size - 1) { past += u - size + 1; u = size - 1; }
+    if (v > size - 1) { past += v - size + 1; v = size - 1; }
+    const px = Math.min(size - 1.01, u - 0.5);
+    const py = Math.min(size - 1.01, v - 0.5);
+    const left = px | 0;
+    const top = py | 0;
+    const q = top * size + left;
+    const fx = px - left;
+    const fy = py - top;
+    const away = (edge[q] * (1 - fx) + edge[q + 1] * fx) * (1 - fy) + (edge[q + size] * (1 - fx) + edge[q + size + 1] * fx) * fy;
+    const outside = ((away + past) * d) / f / reach;
+    let misfit = 0;
+    if (outside > 0) misfit = Math.min(MOST, outside);
+    else {
+      const j = (v | 0) * size + (u | 0);
+      if (depth[j] && agree[j]) {
+        const before = (depth[j] - d) / reach;
+        if (before > DEPTH_SLACK) misfit = Math.min(MOST, before - DEPTH_SLACK);
+        else if (before > -0.06 && faces(facing, i, taken, x, y, z, camera)) {
+          let off = 0;
+          for (let c = 0; c < 3; c++) {
+            const above = tint[q * 3 + c] * (1 - fx) + tint[q * 3 + 3 + c] * fx;
+            const below = tint[(q + size) * 3 + c] * (1 - fx) + tint[(q + size) * 3 + 3 + c] * fx;
+            off += Math.abs(above * (1 - fy) + below * fy - tintB[i * 3 + c]);
+          }
+          off = Math.min(MOST_TINT, off);
+          misfit = worthTint * off;
+          if (tints) {
+            tints.count++;
+            if (off > CLASH) {
+              let paler = off;
+              for (let step = 1; step <= 3; step++) {
+                const less = 1 - (PALER * step) / 3;
+                let [here, there] = [0, 0];
+                for (let c = 0; c < 3; c++) {
+                  const above = tint[q * 3 + c] * (1 - fx) + tint[q * 3 + 3 + c] * fx;
+                  const below = tint[(q + size) * 3 + c] * (1 - fx) + tint[(q + size) * 3 + 3 + c] * fx;
+                  const shown = above * (1 - fy) + below * fy;
+                  const own = tintB[i * 3 + c];
+                  here += Math.abs(GREY + (shown - GREY) * less - own);
+                  there += Math.abs(shown - GREY - (own - GREY) * less);
+                }
+                paler = Math.min(paler, here, there);
+              }
+              tints.clashing++;
+              if (paler > CLASH) tints.certain++;
+            }
+          }
+          if ((worthPattern || tints) && readPattern(light, size, camera, at, steps, i, seen)) {
+            // Weighted by how much pattern there is, so plain areas have no say.
+            let alike = 0;
+            let own = 0;
+            let other = 0;
+            for (let s = 0; s < SPOTS; s++) {
+              const mine = pattern[i * SPOTS + s];
+              alike += mine * seen[s];
+              own += mine * mine;
+              other += seen[s] * seen[s];
+            }
+            const says = Math.max(own, other);
+            compared += says;
+            unlike += says - alike;
+            if (tints) {
+              tints.compared += says;
+              tints.unlike += says - alike;
+            }
+          }
+        }
+      }
+    }
+    if (out) out[i] = misfit;
+    total += misfit;
+  }
+  sums.total = total;
+  sums.unlike = unlike;
+  sums.compared = compared;
+}
+
 /** The same when only the shape counts. Most of joining is spent here, and phones run it faster without the rest. */
 function misfitsInShape({ looks, reach }: Side, { at, count }: Side, r: Motion, out?: Float32Array): number {
   let total = 0;
   looks.forEach(({ camera, size, edge, depth, agree }, l) => {
-    const { R: M, t: T } = chain(camera, r);
-    const { f, cx, cy } = camera;
-    for (let i = 0; i < count; i++) {
-      const x = at[i * 3];
-      const y = at[i * 3 + 1];
-      const z = at[i * 3 + 2];
-      const d = M[6] * x + M[7] * y + M[8] * z + T[2];
-      let u = (f * (M[0] * x + M[1] * y + M[2] * z + T[0])) / d + cx;
-      let v = (f * (M[3] * x + M[4] * y + M[5] * z + T[1])) / d + cy;
-      let past = 0;
-      if (u < 0.5) { past += 0.5 - u; u = 0.5; }
-      if (v < 0.5) { past += 0.5 - v; v = 0.5; }
-      if (u > size - 1) { past += u - size + 1; u = size - 1; }
-      if (v > size - 1) { past += v - size + 1; v = size - 1; }
-      const px = Math.min(size - 1.01, u - 0.5);
-      const py = Math.min(size - 1.01, v - 0.5);
-      const left = px | 0;
-      const top = py | 0;
-      const q = top * size + left;
-      const fx = px - left;
-      const fy = py - top;
-      const away = (edge[q] * (1 - fx) + edge[q + 1] * fx) * (1 - fy) + (edge[q + size] * (1 - fx) + edge[q + size + 1] * fx) * fy;
-      const outside = ((away + past) * d) / f / reach;
-      let misfit = 0;
-      if (outside > 0) misfit = Math.min(MOST, outside);
-      else {
-        const j = (v | 0) * size + (u | 0);
-        if (depth[j] && agree[j]) {
-          const before = (depth[j] - d) / reach;
-          if (before > DEPTH_SLACK) misfit = Math.min(MOST, before - DEPTH_SLACK);
-        }
-      }
-      if (out) out[l * count + i] = misfit;
-      total += misfit;
-    }
+    total = inLookByShape(size, edge, depth, agree, numbersOf({ ...camera, ...chain(camera, r) }), reach, count, at, total, out?.subarray(l * count) ?? null);
   });
   return total / (looks.length * count);
 }
 
-function faces({ facing }: Side, i: number, R: number[], t: Vec3, x: number, y: number, z: number, from: Vec3): boolean {
+/** One picture's part of that, added to `total`. Numbers and lists of numbers only, as above. */
+function inLookByShape(size: number, edge: Float32Array, depth: Float32Array, agree: Uint8Array, camera: Float64Array, reach: number, count: number, at: Float32Array, total: number, out: Float32Array | null): number {
+  const f = camera[12];
+  const cx = camera[13];
+  const cy = camera[14];
+  for (let i = 0; i < count; i++) {
+    const x = at[i * 3];
+    const y = at[i * 3 + 1];
+    const z = at[i * 3 + 2];
+    const d = camera[6] * x + camera[7] * y + camera[8] * z + camera[11];
+    let u = (f * (camera[0] * x + camera[1] * y + camera[2] * z + camera[9])) / d + cx;
+    let v = (f * (camera[3] * x + camera[4] * y + camera[5] * z + camera[10])) / d + cy;
+    let past = 0;
+    if (u < 0.5) { past += 0.5 - u; u = 0.5; }
+    if (v < 0.5) { past += 0.5 - v; v = 0.5; }
+    if (u > size - 1) { past += u - size + 1; u = size - 1; }
+    if (v > size - 1) { past += v - size + 1; v = size - 1; }
+    const px = Math.min(size - 1.01, u - 0.5);
+    const py = Math.min(size - 1.01, v - 0.5);
+    const left = px | 0;
+    const top = py | 0;
+    const q = top * size + left;
+    const fx = px - left;
+    const fy = py - top;
+    const away = (edge[q] * (1 - fx) + edge[q + 1] * fx) * (1 - fy) + (edge[q + size] * (1 - fx) + edge[q + size + 1] * fx) * fy;
+    const outside = ((away + past) * d) / f / reach;
+    let misfit = 0;
+    if (outside > 0) misfit = Math.min(MOST, outside);
+    else {
+      const j = (v | 0) * size + (u | 0);
+      if (depth[j] && agree[j]) {
+        const before = (depth[j] - d) / reach;
+        if (before > DEPTH_SLACK) misfit = Math.min(MOST, before - DEPTH_SLACK);
+      }
+    }
+    if (out) out[i] = misfit;
+    total += misfit;
+  }
+  return total;
+}
+
+function faces(facing: Float32Array, i: number, taken: Float64Array, x: number, y: number, z: number, camera: Float64Array): boolean {
   const nx = facing[i * 3];
   const ny = facing[i * 3 + 1];
   const nz = facing[i * 3 + 2];
-  const dx = from[0] - (R[0] * x + R[1] * y + R[2] * z + t[0]);
-  const dy = from[1] - (R[3] * x + R[4] * y + R[5] * z + t[1]);
-  const dz = from[2] - (R[6] * x + R[7] * y + R[8] * z + t[2]);
-  const along = (R[0] * nx + R[1] * ny + R[2] * nz) * dx + (R[3] * nx + R[4] * ny + R[5] * nz) * dy + (R[6] * nx + R[7] * ny + R[8] * nz) * dz;
+  const dx = camera[15] - (taken[0] * x + taken[1] * y + taken[2] * z + taken[9]);
+  const dy = camera[16] - (taken[3] * x + taken[4] * y + taken[5] * z + taken[10]);
+  const dz = camera[17] - (taken[6] * x + taken[7] * y + taken[8] * z + taken[11]);
+  const along = (taken[0] * nx + taken[1] * ny + taken[2] * nz) * dx + (taken[3] * nx + taken[4] * ny + taken[5] * nz) * dy + (taken[6] * nx + taken[7] * ny + taken[8] * nz) * dz;
   return along > SQUARE * Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
@@ -527,12 +561,33 @@ export function improve(a: Side, b: Side, start: Motion, rounds: number): { moti
   return { motion, misfit };
 }
 
+/** How badly the positions fit each other when they are moved like this. */
+export function misfitOf(sides: Side[], motions: Motion[], worth: Worth): number {
+  let sum = 0;
+  for (let i = 0; i < sides.length; i++) {
+    for (let k = i + 1; k < sides.length; k++) {
+      const r = chain(undo(motions[i]), motions[k]);
+      sum += misfits(sides[i], sides[k], r, worth) + misfits(sides[k], sides[i], undo(r), worth);
+    }
+  }
+  return sum;
+}
+
+/** Does all of `settling` by itself. */
+export function settleTogether(sides: Side[], start: Motion[], tries: number, spread: number, worth: Worth): Motion[] {
+  const steps = settling(sides, start, tries, spread);
+  let step = steps.next();
+  while (!step.done) step = steps.next(step.value.map((motions) => misfitOf(sides, motions, worth)));
+  return step.value;
+}
+
 /**
  * Moves all positions but the first at the same time until all fit each other,
  * by trying variations and learning which ones go together (CMA-ES, Hansen
  * 2016). The misfit has many small dips, in which `improve` gets stuck.
+ * Gives a few ways at a time, which can be tried side by side, and has to be told the misfit of each.
  */
-export function settleTogether(sides: Side[], start: Motion[], tries: number, spread: number, worth: Worth): Motion[] {
+export function* settling(sides: Pick<Side, 'centre' | 'reach' | 'up'>[], start: Motion[], tries: number, spread: number): Generator<Motion[][], Motion[], number[]> {
   const ways = waysToMove(sides[0].up);
   const n = (sides.length - 1) * ways.length;
   const random = dice(7);
@@ -541,17 +596,6 @@ export function settleTogether(sides: Side[], start: Motion[], tries: number, sp
   const place = (x: ArrayLike<number>) => {
     const by = Array.from(x, (v, i) => (ways[i % ways.length].turns ? v : v * 0.5));
     return start.map((m, k) => (k ? nudge(m, sides[k], ways, by, (k - 1) * ways.length) : m));
-  };
-  const misfitOf = (x: ArrayLike<number>) => {
-    const motions = place(x);
-    let sum = 0;
-    for (let i = 0; i < sides.length; i++) {
-      for (let k = i + 1; k < sides.length; k++) {
-        const r = chain(undo(motions[i]), motions[k]);
-        sum += misfits(sides[i], sides[k], r, worth) + misfits(sides[k], sides[i], undo(r), worth);
-      }
-    }
-    return sum;
   };
 
   const batch = 4 + Math.floor(3 * Math.log(n));
@@ -572,7 +616,7 @@ export function settleTogether(sides: Side[], start: Motion[], tries: number, sp
   const pathS = new Float64Array(n);
   const C = Array.from({ length: n }, (_, i) => Float64Array.from({ length: n }, (_, j) => +(i === j)));
   let sigma = spread;
-  let best = { x: Array.from(middle), misfit: misfitOf(middle) };
+  let best = { x: Array.from(middle), misfit: (yield [place(middle)])[0] };
   for (let used = 1; used < tries && sigma > 6e-4; used += batch) {
     const L = C.map((row) => row.slice()); // Cholesky: L times its transpose is C.
     for (let i = 0; i < n; i++) {
@@ -582,12 +626,14 @@ export function settleTogether(sides: Side[], start: Motion[], tries: number, sp
         L[i][j] = i === j ? Math.sqrt(Math.max(1e-12, s)) : s / L[j][j];
       }
     }
-    const tried = Array.from({ length: batch }, () => {
+    const drawn = Array.from({ length: batch }, () => {
       const z = Array.from({ length: n }, bell);
       const y = z.map((_, i) => { let s = 0; for (let k = 0; k <= i; k++) s += L[i][k] * z[k]; return s; });
       const x = y.map((v, i) => middle[i] + sigma * v);
-      return { z, y, x, misfit: misfitOf(x) };
-    }).sort((a, b) => a.misfit - b.misfit);
+      return { z, y, x };
+    });
+    const found = yield drawn.map(({ x }) => place(x));
+    const tried = drawn.map((one, i) => ({ ...one, misfit: found[i] })).sort((a, b) => a.misfit - b.misfit);
     if (tried[0].misfit < best.misfit) best = tried[0];
     const mix = (pick: 'y' | 'z', k: number) => share.reduce((s, w, i) => s + w * tried[i][pick][k], 0);
     for (let k = 0; k < n; k++) {

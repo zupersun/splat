@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { placeOf } from './place';
+import { goneAround, placeOf } from './place';
 import { ring, shoot } from './testBox';
 import { chain, dice, turn, turnAround, type Motion, type Vec3 } from './vec';
 
@@ -36,4 +36,12 @@ it.each([['upside down', () => 180], ['sideways', () => 90], ['turned halfway th
 it('goes by the pictures when the motion sensor speaks of something else', () => {
   const shots = ring(30, 1.6).map((camera, i) => ({ ...shoot([0.4, 0.4, 0.4], camera, camera, i, { size: 80 }), up: [1, 0, 0] as Vec3 }));
   expect(placeOf(shots, []).up[1]).toBeGreaterThan(0.99);
+});
+
+it('tells how far the phone went around the object, from wherever it began', () => {
+  const half: Vec3 = [0.4, 0.4, 0.4];
+  const all = ring(36, 1.6).map((camera, i) => ({ ...shoot(half, camera, camera, i, { size: 80 }), up: turn(camera.R, [0, 1, 0]) }));
+  expect(goneAround(all, [])).toBeCloseTo(350, 0);
+  for (const from of [0, 13, 30]) expect(goneAround([...all, ...all].slice(from, from + 10), [])).toBeCloseTo(90, -1);
+  expect(goneAround(all.slice(4, 5), [])).toBe(0);
 });

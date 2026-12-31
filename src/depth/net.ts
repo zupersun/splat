@@ -4,7 +4,9 @@
 // Its numbers stay in 8 bits on the graphics chip. The attention never writes its table down: every place adds up its
 // answer while it goes over all others. Both keep memory small, which phones are short of.
 
-const [WIDTH, HEADS, LAYERS] = [384, 6, 12];
+const WIDTH = 384;
+const HEADS = 6;
+const LAYERS = 12;
 /** Pixels of a patch along a side. */
 export const PATCH = 14;
 /** From this layer on, every second one looks at all pictures at once. */

@@ -63,7 +63,8 @@ export interface PlacedGroup {
 }
 
 /** Pixels that a feature may be off. The first is for finding, the second for keeping. */
-const [NEAR, OFF] = [4, 2.5];
+const NEAR = 4;
+const OFF = 2.5;
 /** Degrees between two cameras, from which on they can place a point. */
 const APART = 3;
 /** Degrees between two cameras, from which on they see different sides. */
@@ -307,7 +308,8 @@ function linedUp(pictures: Pictures, base: Bunch, one: Bunch, way: Way): Way {
 }
 
 /** What two bunches must score together, for each picture that shows some of the same. The first will do when nothing better is left. */
-const [LIKELY, SURE] = [1.5, 3];
+const LIKELY = 1.5;
+const SURE = 3;
 /** And by how much more than in any other way. */
 const CLEARLY = 2;
 /**
@@ -358,7 +360,9 @@ export function sureWay(ways: Way[], least = LIKELY): Way | null {
  * wrong, all of a cube or a plain teapot. It is no proof: folding a real juice
  * box, with nearly the same print on its front and back, had 9 against 62.
  */
-const [WORTH_A_LOOK, SEVERAL, CONTRADICTED] = [2, 12, 0.35];
+const WORTH_A_LOOK = 2;
+const SEVERAL = 12;
+const CONTRADICTED = 0.35;
 export const isLikely = ({ score, agree, differ }: Pick<Way, 'score' | 'agree' | 'differ'>) => score >= WORTH_A_LOOK && agree >= SEVERAL && differ <= agree * CONTRADICTED;
 
 /** The way in which a single picture goes with one of several bunches, when it agrees far less with the others. */
@@ -599,7 +603,8 @@ function findPoints({ views, matches, focal }: Pictures, cameras: Cameras): Poin
 }
 
 /** Spots are compared on squares of so many by so many, so many pixels apart. */
-const [SQUARE, SPACING] = [9, 1.6];
+const SQUARE = 9;
+const SPACING = 1.6;
 /** They may be off by so many pixels. */
 const SHIFT = 3;
 /** Degrees between two cameras to which a spot is compared. */
@@ -607,7 +612,8 @@ const ALIKE = 60;
 /** The least a surface must face a camera to be seen well, as a cosine. */
 const SEEN = 0.45;
 /** The same for both cameras when they are more than so many degrees apart. */
-const [WELL_SEEN, WIDE] = [0.6, 30];
+const WELL_SEEN = 0.6;
+const WIDE = 30;
 /** Points compared for each picture. */
 const LOOKED_AT = 150;
 /** A large prime. */
@@ -619,7 +625,8 @@ const CELLS = 5;
  * often below BAD, with 5, 15, 25, 35 and more degrees between the cameras. Different
  * spots do so whatever the angle. From the first real scan with print.
  */
-const [GOOD, BAD] = [0.6, 0.4];
+const GOOD = 0.6;
+const BAD = 0.4;
 const SAME_SPOT: [good: number, bad: number][] = [[0.9, 0.06], [0.75, 0.17], [0.6, 0.3], [0.48, 0.4], [0.42, 0.42]];
 const OTHER_SPOT = [0.1, 0.67];
 /** Pictures of a group that are looked at. */
@@ -627,7 +634,8 @@ const MANY = 12;
 /** What the points in a cell must say together for it to count as right or wrong. */
 const TELLS = 1.5;
 /** The chance that a cell of the right place looks wrong, from glare or a hand, and that one of a wrong place looks right, from print that repeats. */
-const [HIDDEN, REPEATED] = [0.05, 0.2];
+const HIDDEN = 0.05;
+const REPEATED = 0.2;
 
 /**
  * How well pictures of the group look like what is already there, all over the

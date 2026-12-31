@@ -6,12 +6,14 @@
 // than two seconds.
 
 /** Pairs in one round, and rounds under way at the same time, so that the chip never waits for the next. */
-const [PAIRS, ROUNDS] = [64, 2];
+const PAIRS = 64;
+const ROUNDS = 2;
 /** Searches handed over at once. iPhones end work that runs long, and this is some 15 ms there. Fewer would be slower: Safari takes about a millisecond to hand anything over. They take up 512 bytes, and a buffer can only be cut at multiples of 256. */
 const JOBS = 16;
 const NOTHING = 0xffffffff;
 /** Numbers that describe a job, and that come back for every feature. */
-const [JOB, ANSWER] = [8, 3];
+const JOB = 8;
+const ANSWER = 3;
 /** Numbers that describe a feature: 128 bytes. */
 const LOOK = 32;
 

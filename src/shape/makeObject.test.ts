@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { outlinesAgree } from './check';
-import { alone } from './crew';
+import { alone, type Crew } from './crew';
 import type { Side } from './fit';
 import { placeOf } from './place';
 import { isSeen } from './reflections';
@@ -66,6 +66,8 @@ it('leaves a group out, and says so, when nothing solid comes out of it', async 
   half = BOX;
   const made = await make(position(ring(24, 1.4)), position(ring(5, 1.2, 0, 300), 90, 2));
   expect(made.leftOut).toBe(5);
+  expect(made.stays.map(({ isUsed }) => isUsed)).toEqual([true, false]);
+  expect(made.stays[0].around).toBeGreaterThan(300);
   expect(made.onSurface).toBeGreaterThan(0.97);
 }, 60_000);
 
@@ -90,6 +92,55 @@ it('does not call it a left out position when a picture from in between fits now
   const made = await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress() {}, strays, log: (line) => lines.push(line) });
   expect(lines.filter((line) => line.includes('fits nowhere'))).toHaveLength(3);
   expect(made.leftOut).toBe(0);
+}, 60_000);
+
+it('measures the next position while a helper makes the surface of the one before', async () => {
+  half = BOX;
+  measured = [];
+  const crew = alone();
+  const before: number[][] = [];
+  const busy: Crew = { ...crew, all: async (pieces) => {
+    if (pieces[0]?.kind === 'skin') {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      before.push([...measured]);
+    }
+    return crew.all(pieces);
+  } };
+  await makeObject(null as never, [position(ring(16, 1.4)), position(ring(12, 1.4), 90)], [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: busy, onProgress() {} });
+  expect(before[0]).toEqual([16, 12]);
+}, 60_000);
+
+it('measures many pictures of the known object once, and keeps the depths that others are laid over when there are few', async () => {
+  half = BOX;
+  const [camera] = ring(12, 1.4, 5, 365);
+  const measuredFor = async (count: number) => {
+    measured = [];
+    const strays = [{ shot: shoot([0.15, 0.5, 0.15], camera, camera, pictures++) }];
+    await makeObject(null as never, [position(ring(count, 1.4))], [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress() {}, strays });
+    return measured;
+  };
+  expect(await measuredFor(48)).toEqual([48]);
+  // Asked for twice, but nothing has to be measured again the second time. See stillHolds.
+  expect(await measuredFor(16)).toEqual([16, 16]);
+}, 60_000);
+
+it('goes on with the final surface while a helper makes the rough shape that others are laid over', async () => {
+  half = BOX;
+  const [camera] = ring(12, 1.4, 5, 365);
+  const strays = [{ shot: shoot([0.15, 0.5, 0.15], camera, camera, pictures++) }];
+  const crew = alone();
+  const kinds: string[] = [];
+  let hasBegun = () => {};
+  const begun = new Promise<void>((resolve) => { hasBegun = resolve; });
+  // Whoever makes the rough shape only gets to it once the final surface is being worked on.
+  const slow: Crew = { ...crew, all: async (pieces) => {
+    kinds.push(...pieces.map(({ kind }) => kind));
+    if (pieces[0]?.kind === 'skin') await begun;
+    return crew.all(pieces);
+  } };
+  const onProgress = (step: string, share: number) => { if (step === 'finishing' && share === 0.25) setTimeout(hasBegun, 50); };
+  await makeObject(null as never, [position(ring(16, 1.4))], [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: slow, onProgress, strays });
+  expect(kinds.slice(0, 2)).toEqual(['skin', 'lay']);
 }, 60_000);
 
 it('measures nothing for pictures in between that are all cut off by the edge', async () => {
@@ -295,4 +346,16 @@ it('puts a box together that a hand turned in front of a phone that stayed in on
   expect(made.leftOut).toBe(0);
   // All of them together say how deep it is, though none of them does.
   expect(Math.max(...made.at.map(([x, , z]) => Math.hypot(x, z)))).toBeCloseTo(Math.hypot(half[0], half[2]), 1);
+}, 180_000);
+
+it('also uses the moments in which the object lay still too shortly for a position, when a hand turned it', async () => {
+  half = BOX;
+  tooDeep = true;
+  const spot = (degrees = 0) => position(ring(3, 1.6, -6, 12), degrees).map((shot) => ({ ...shot, up: turn(shot.camera.R, [0, 1, 0]) }));
+  const positions = [spot(), spot(230)];
+  const strays = [70, 135, 300].flatMap((degrees, lay) => spot(degrees).map((shot) => ({ shot, room: shot.camera, lay })));
+  const lines: string[] = [];
+  const made = await makeObject(null as never, positions, [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress() {}, strays, log: (line) => lines.push(line) }).finally(() => { tooDeep = false; });
+  expect(lines.some((line) => line.startsWith('turned by hand') && line.includes('and sure of it'))).toBe(true);
+  expect(made.cameras).toHaveLength(15);
 }, 180_000);

@@ -28,6 +28,57 @@ export function* pairsToStart(shortlist: Shared[], all: Shared[], found: ArrayLi
   for (let from = 0; from < others.length && !found.length; from += AT_ONCE) yield* others.slice(from, from + AT_ONCE);
 }
 
+/** A place in the room, and the pictures it was seen in. The solver adds to them, and `n0` says how many there were before. */
+interface Track {
+  obs: { img: number }[];
+  n0?: number;
+}
+/** Splat.js looks for the camera of a picture as soon as it shows so many known places. */
+const LEAST = 8;
+/** With so many it is hardly ever wrong. In a glass jar's film, whose two parts share fewer, about every second search from one part got no further than that part. */
+const FIRM = 30;
+
+/** The pictures that can be added to these one after the other, each by `least` places that two of those before it show. */
+function reachedFrom(tracks: Track[], pictures: number, from: number[], least: number): Set<number> {
+  const shownIn = Array.from({ length: pictures }, (): number[] => []);
+  const before = tracks.map(({ obs, n0 }) => (n0 === undefined ? obs : obs.slice(0, n0)));
+  before.forEach((obs, k) => obs.forEach(({ img }) => shownIn[img].push(k)));
+  const seen = new Uint16Array(tracks.length);
+  const known = new Uint32Array(pictures);
+  const reached = new Set<number>();
+  const next = [...from];
+  while (next.length) {
+    const picture = next.pop()!;
+    if (reached.has(picture)) continue;
+    reached.add(picture);
+    for (const k of shownIn[picture]) if (++seen[k] === 2) for (const { img } of before[k]) if (++known[img] === least) next.push(img);
+  }
+  return reached;
+}
+
+/** So many pictures can get a place at most, whatever the start: those that hang together with the ones that were placed, or all others if they are more. */
+export function mostThatFit(tracks: Track[], pictures: number, placed: number[]): number {
+  const { size } = reachedFrom(tracks, pictures, placed, LEAST);
+  return Math.max(size, pictures - size);
+}
+
+/**
+ * The pairs to start from in their order, the best first. Where the scan hangs together by few places the solver often
+ * gets no further than those, so the largest part comes first, and the next start is in another one.
+ */
+export function inTurn<T extends { p: { i: number; j: number }; score: number }>(starts: T[], tracks: Track[], pictures: number): T[] {
+  const parts: { reached: Set<number>; starts: T[] }[] = [];
+  for (const start of [...starts].sort((a, b) => b.score - a.score)) {
+    const { i, j } = start.p;
+    let part = parts.find(({ reached }) => reached.has(i) && reached.has(j));
+    if (!part) parts.push((part = { reached: reachedFrom(tracks, pictures, [i, j], FIRM), starts: [] }));
+    part.starts.push(start);
+  }
+  parts.sort((a, b) => b.reached.size - a.reached.size);
+  const most = Math.max(0, ...parts.map((part) => part.starts.length));
+  return Array.from({ length: most }, (_, k) => parts.flatMap((part) => part.starts.slice(k, k + 1))).flat();
+}
+
 /** What Splat.js found out, as far as this needs it. */
 export interface Outcome {
   /** One for every picture that was placed. */
@@ -57,17 +108,20 @@ const ENOUGH = 0.6;
  * share, the first search may just have gone badly.
  */
 const ENOUGH_AGAIN = 0.5;
+/** So is this share of the pictures that could get a place at all. */
+const NEARLY_ALL = 0.9;
 
-/** `run` solves the scan, quickly or thoroughly. `first` is what there is already, and `before` how many pictures an earlier search placed. Gives whichever placed the most. */
+/** `run` solves the scan, quickly or thoroughly. `first` is what there is already, `before` how many pictures an earlier search placed, and `most` how many can be placed at all. Gives whichever placed the most. */
 export async function startAgain<T extends Outcome>(
   run: (lens: number, start: number, thorough: boolean) => Promise<T | null>,
   first: T | null,
   pictures: number,
   before = Infinity,
+  most = pictures,
   log: (line: string) => void = () => {},
 ): Promise<T | null> {
   const placed = (found: T | null) => found?.cams.length ?? 0;
-  const enough = Math.min(pictures * ENOUGH, Math.max(pictures * ENOUGH_AGAIN, before));
+  const enough = Math.min(pictures * ENOUGH, Math.max(pictures * ENOUGH_AGAIN, before), most * NEARLY_ALL);
   if (placed(first) >= enough) return first;
   let best: { found: T; lens: number; start: number } | undefined;
   for (const { lens, start } of TRIES) {

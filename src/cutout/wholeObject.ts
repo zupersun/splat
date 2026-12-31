@@ -17,7 +17,8 @@ type AskIn = (view: View) => (prompt: Prompt) => Promise<Answer>;
 /** Below this the object may not fit the view close to the tap at all. */
 const CONVINCING = 0.9;
 /** For a view that fits an object, as many times its size, and as a share of the picture's short side. */
-const [ROOM, MIN_VIEW] = [1.35, 0.5];
+const ROOM = 1.35;
+const MIN_VIEW = 0.5;
 /**
  * What doubling the size is worth in confidence. A cup that seemed to touch the
  * box in front of it made the model 0.01 less sure, and so did a whole figure
@@ -29,7 +30,8 @@ const LARGER = 1.03;
 /** The larger one has nearly all of the other. */
 const HOLDS = 0.9;
 /** So much of an outline shows again in another view. What is thin is mostly edge, so less of it. */
-const [AGAIN, AGAIN_THIN] = [0.8, 0.65];
+const AGAIN = 0.8;
+const AGAIN_THIN = 0.65;
 
 /** Null when there is nothing at the tap, which is in shares of the picture. */
 export async function findWhole(askIn: AskIn, tap: Point, size: PictureSize): Promise<Tapped | null> {

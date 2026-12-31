@@ -3,10 +3,10 @@ import { carve } from './grid';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
-import { evenTurns, gist, isSure, layAll, layer, moments, newlyShown, mostlyFilmed, partsOf, type Known } from './strays';
+import { evenTurns, gist, isSure, layAll, layer, moments, newlyShown, mostlyFilmed, partsOf, refine, type Known } from './strays';
 import { joinDepths, pointsOn } from './surface';
 import { lookAt, ring, shoot, trueDepths } from './testBox';
-import { chain, degreesApart, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
+import { chain, degreesApart, STILL, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
 
 const HALF: Vec3 = [0.5, 0.4, 0.3];
 
@@ -146,4 +146,16 @@ it('knows whether most of the object was filmed', () => {
   expect(mostlyFilmed(filmed(0.6))).toBe(false);
   expect(mostlyFilmed(filmed(0.8))).toBe(true);
   expect(mostlyFilmed({ filmed: new Uint8Array(0) })).toBe(false);
+});
+
+it('stops trying once every way was in vain from where it is', () => {
+  let asked = 0;
+  const { pose, misfit } = refine(({ R, t }) => {
+    asked++;
+    return Math.abs(t[0] - 0.2) + Math.abs(t[1]) + Math.abs(t[2] - 1) + degreesApart(R, STILL.R);
+  }, { ...STILL, t: [0, 0, 1] }, 0.1, 0.1);
+  expect(pose.t[0]).toBeCloseTo(0.2, 9);
+  expect(misfit).toBeLessThan(1e-6);
+  // Two moves, 5 ways in vain before each of them and all 6 after the last, each to both sides. The first move comes after 3.
+  expect(asked).toBe(1 + 6 + 1 + 10 + 1 + 12);
 });

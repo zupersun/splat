@@ -9,7 +9,7 @@ import type { Job } from './object.worker';
 import type { State } from './BuildScreen';
 
 const SOLVED = { positions: [[0, 1, 2, 3, 4, 5, 6, 7, 8]], outlines: [] };
-const BUILT = { bytes: new ArrayBuffer(1), start: [0, 0, 1], leftOut: 0, open: false, unseen: 0, filled: 1, positions: 1, pictures: 9, splats: 5, flat: false };
+const BUILT = { bytes: new ArrayBuffer(1), start: [0, 0, 1], leftOut: 0, stays: [], open: false, unseen: 0, filled: 1, positions: 1, pictures: 9, splats: 5, flat: false };
 let job: (job: Job) => Promise<unknown>;
 let slow = false;
 let mayReload = true;
@@ -305,7 +305,7 @@ it.each([[undefined, undefined, true], [7, 7, true], [7, undefined, false], [7, 
   await store.saveProgress(scanId, { tap: { picture: 0, x: 0.5, y: 0.5, at } });
   const take = vi.fn();
   const pictures = (await store.frames(scanId)).map(({ image }) => image);
-  const live = new LiveOutlines(outliner.real, { picture: 0, x: 0.5, y: 0.5, at: liveAt }, { onPicked() {}, onOutline() {}, solving: { outline() {}, stop() {}, take } as never }, { pictures, outlines: [] });
+  const live = new LiveOutlines(outliner.real, { picture: 0, x: 0.5, y: 0.5, at: liveAt }, { onPicked() {}, onOutline() {}, solving: { waiting() {}, outline() {}, stop() {}, take } as never }, { pictures, outlines: [] });
   expect((await run(undefined, undefined, live)).at(-1)).toMatchObject({ name: 'done' });
   expect(take).toHaveBeenCalledTimes(uses ? 1 : 0);
 });

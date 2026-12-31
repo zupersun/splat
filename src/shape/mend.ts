@@ -20,9 +20,11 @@ const OFF = 3;
 /** Pixels a known point may be off when a picture is placed by it. */
 const POINT_OFF = 4;
 /** Matches with known points that must agree with a new place, and which share of them. Places with 12 to 16 were wrong, those with 24 or more right. */
-const [FEWEST_POINTS, SHARE] = [20, 0.3];
+const FEWEST_POINTS = 20;
+const SHARE = 0.3;
 /** From so many on, and with this share, a place is taken without waiting for a better one. In a real scan that was filmed on, the 32 new ones had 387 or more and a share of 0.74 or more. */
-const [PLENTY_OF_POINTS, CLEAR_SHARE] = [100, 0.6];
+const PLENTY_OF_POINTS = 100;
+const CLEAR_SHARE = 0.6;
 /** Cameras put right by which the solver was led astray altogether. For fewer, adjusting all again made computer-made scans worse. */
 const LED_ASTRAY = 5;
 /** The cameras stay as the solver had them only when more matches agree by this. In 24 scans it was 1.005 where the solver was right after all, and 1.0001 at most by luck. */
@@ -134,7 +136,7 @@ function adjustTogether(solved: SolvedScan, sure: Pair[], features: (PictureFeat
 }
 
 /** Which features of all pictures are the same spot: picture and number of each. Left out where two are in one picture. */
-function tracksOf(sure: Pair[]): [number, number][][] {
+export function tracksOf(sure: Pair[]): [number, number][][] {
   const MOST = 1e6;
   const next = new Map<number, number>();
   const last = (key: number): number => {

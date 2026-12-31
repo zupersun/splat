@@ -60,7 +60,8 @@ const ASIDE = [-12, -6, 0, 6, 12];
 /** The furthest of these has to look better by this much. Many things look the same a little further on. */
 const FAR = 0.15;
 /** Dots seen flatter than the first go by the others alone, since what is behind the object shows next to them. From the second on they count in full. */
-const [FLAT, STRAIGHT] = [0.2, 0.5];
+const FLAT = 0.2;
+const STRAIGHT = 0.5;
 /** All the same, they tell where the edge of the object is, which on something plain is all there is to see. */
 const EDGE = 0.25;
 

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { paint } from './paint';
 import type { View } from './shot';
+import type { Points } from './surface';
 import { lookAt } from './testBox';
 import { turn, undo, type Vec3 } from './vec';
 
@@ -149,32 +150,40 @@ it('tells a shiny surface from a dull one', () => {
   expect(lampIn(0.1)).toBeLessThan(lampIn(1));
 });
 
-/** The front and the right side of a cube of one colour, each as bright as given: first in three pictures with the front on top, then in two after a turn. */
-function turnedOver(own: Vec3, first: [number, number], then: [number, number], up: Vec3): { front: number[]; right: number[] } {
-  const step = 0.02;
+/** Points on the front and the right side in turns. Within `round` of the edge between them the surface seems to turn towards the other side. */
+function twoSides(step: number, round = 0): Points {
   const [at, facing]: number[][] = [[], []];
   for (let a = -HALF + step; a < HALF; a += step) {
+    const bent = round && (Math.PI / 4) * Math.max(0, 1 - (HALF - a) / round);
     for (let y = -HALF + step; y < HALF; y += step) {
       at.push(a, y, HALF, HALF, y, a);
-      facing.push(0, 0, 1, 1, 0, 0);
+      facing.push(Math.sin(bent), 0, Math.cos(bent), Math.cos(bent), 0, Math.sin(bent));
     }
   }
-  const points = { count: at.length / 3, at: Float32Array.from(at), facing: Float32Array.from(facing) };
+  return { count: at.length / 3, at: Float32Array.from(at), facing: Float32Array.from(facing) };
+}
+
+/** A cube of one colour with its front and its right side each as bright as given: first in three pictures with the front on top, then in two after a turn. */
+function turnedOver(own: Vec3, first: [number, number], then: [number, number], up: Vec3, round = 0, fine = false) {
+  const step = 0.02;
+  const points = twoSides(step, round);
   const front = [-0.3, 0, 0.3].map((y) => picture([1.6, y, 2.6], ...first, HALF, own));
   const right = [-0.2, 0.2].map((y) => picture([2.6, y, 1.6], ...then, HALF, own));
   const ups = [...front.map(({ camera }) => turn(camera.R, [0, 0, 1])), ...right.map(({ camera }) => turn(camera.R, up))];
-  const { colour } = paint(points, [...front, ...right], step, false, ups);
-  const average = (axis: number) => {
+  const { colour } = paint(points, [...front, ...right], step, fine, ups);
+  /** The mean colour of a side, between two distances from its middle towards the edge. */
+  const average = (side: number, from = -0.3, to = 0.3) => {
     const sum = [0, 0, 0];
     let count = 0;
-    for (let i = 0; i < points.count; i++) {
-      if (!facing[i * 3 + axis] || at.slice(i * 3, i * 3 + 3).some((v) => Math.abs(v) > 0.3 && Math.abs(v) < HALF)) continue;
+    for (let i = side; i < points.count; i += 2) {
+      const along = points.at[i * 3 + side * 2];
+      if (Math.abs(points.at[i * 3 + 1]) > 0.3 || along < from || along > to) continue;
       for (let k = 0; k < 3; k++) sum[k] += colour[i * 3 + k];
       count++;
     }
     return sum.map((v) => v / count);
   };
-  return { front: average(2), right: average(0) };
+  return { front: average(0), right: average(1), average };
 }
 
 it('takes out the light from above, once the object was turned over', () => {
@@ -182,6 +191,11 @@ it('takes out the light from above, once the object was turned over', () => {
   // Both alike, and brighter than halfway between what the pictures show. A little of the shadow stays.
   expect(front[0] / right[0]).toBeCloseTo(1, 1);
   expect(front[0]).toBeGreaterThan((0.75 * 200) / 255);
+});
+
+it('leaves no band along an edge that was measured too round', () => {
+  const { average } = turnedOver([200, 200, 200], [0.9, 0.5], [0.5, 0.9], [1, 0, 0], 0.24, true);
+  for (const side of [0, 1]) expect(Math.abs(average(side, 0.4, 0.46)[0] / average(side)[0] - 1)).toBeLessThan(0.05);
 });
 
 it('keeps the hue of what that makes too bright', () => {

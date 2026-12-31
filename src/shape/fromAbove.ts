@@ -48,7 +48,9 @@ const MOST = Math.log(2);
 /** So much of it is taken away. Without any shadow, sides looked like stickers, and red and yellow like neon. */
 const SHARE = 0.65;
 /** What each colour adds to brightness. */
-const [RED, GREEN, BLUE] = [0.3, 0.6, 0.1];
+const RED = 0.3;
+const GREEN = 0.6;
+const BLUE = 0.1;
 
 /** Finds the light from above in pictures of an object that was turned over between them. */
 export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]): FromAbove {
@@ -73,11 +75,14 @@ export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]):
     }
   });
   let [seen, turned] = [0, 0];
+  // Only one point in many is looked at. Counted anew, they lie close together in memory.
+  const numbers = new Int32Array(count);
   for (let i = 0; i < count; i++) {
     if (highest[i] === -Infinity) continue;
-    seen++;
+    numbers[i] = seen++;
     if (highest[i] - lowest[i] > TURNED) turned++;
   }
+  for (let j = 0; j < sees; j++) of[j] = numbers[of[j]];
   const sure = Math.min(1, turned / seen / ENOUGH);
   if (!turned) return NONE;
 
@@ -87,8 +92,8 @@ export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]):
   for (let round = 0; round < ROUNDS; round++) {
     // The own colour of every point, then the brightness of every picture, then the light. Heights are taken from the average
     // of each point: only how a point changes from picture to picture says something about light.
-    const own = meanBy(of, count, weight, (j) => bright[j] - exposure[by[j]]);
-    const [high, higher] = [meanBy(of, count, weight, (j) => height[j]), meanBy(of, count, weight, (j) => height[j] ** 2)];
+    const own = meanBy(of, seen, weight, (j) => bright[j] - exposure[by[j]]);
+    const [high, higher] = [meanBy(of, seen, weight, (j) => height[j]), meanBy(of, seen, weight, (j) => height[j] ** 2)];
     let [hh, hq, qq, hv, qv] = [HOLD * sees, 0, HOLD * sees, 0, 0];
     for (let j = 0; j < sees; j++) {
       const i = of[j];
@@ -105,7 +110,7 @@ export function fromAbove(facing: Float32Array, count: number, pictures: Lit[]):
     a = (qq * hv - hq * qv) / all;
     b = (hh * qv - hq * hv) / all;
     const light = (j: number) => a * height[j] + b * height[j] ** 2;
-    const plain = meanBy(of, count, weight, (j) => bright[j] - exposure[by[j]] - light(j));
+    const plain = meanBy(of, seen, weight, (j) => bright[j] - exposure[by[j]] - light(j));
     exposure.set(meanBy(by, pictures.length, weight, (j) => bright[j] - plain[of[j]] - light(j)));
     for (let j = 0; j < sees; j++) weight[j] = square[j] / (1 + ((bright[j] - plain[of[j]] - exposure[by[j]] - light(j)) / ODD) ** 2);
   }

@@ -17,7 +17,7 @@ import type { DepthMap } from './depth';
 import { spread, type Middle } from './fit';
 import { skinOf } from './inTurn';
 import { viewOf, type Shot, type View } from './shot';
-import { closeBy, gist, mostlyFilmed, waysOver } from './strays';
+import { closeBy, gist, mostlyFilmed, newlyShown, waysOver } from './strays';
 import { lineUpOutlines } from './touching';
 import { add, chain, degreesApart, dot, levelAxes, move, multiply, normalize, percentile, positionOf, scale, STILL, subtract, transpose, turn, turnAround, undo, type Motion, type Vec3 } from './vec';
 
@@ -33,39 +33,49 @@ export interface ByHand {
 }
 
 /** Pixels along a side of the pictures that are compared, per part of the picture that the object fills. Finer ones cost far more and are no surer. */
-const [FINE, COARSE] = [18, 10];
+const FINE = 18;
+const COARSE = 10;
 const MOST_PIXELS = 64;
 /** Cubes along a side of the space, for every pixel. */
 const CUBES = 1.25;
 /** Degrees between the pictures of a position that are compared. */
 const UNLIKE_VIEWS = 8;
 /** Turns on the table that are tried, and the most ways that are looked at closely. */
-const [TURNS, FINALISTS] = [24, 4];
+const TURNS = 24;
+const FINALISTS = 4;
 /** Radians between ways up that are taken for the same. */
 const NEARLY = 0.35;
 /** Other turns that a position is checked against in full. */
 const RIVALS = 3;
 /** Times that all are laid and lined up again, unless they go together before. */
 const ROUNDS = 2;
+/** And again, when some that were left out have found another place. */
+const AGAIN = 2;
 
 /** Degrees between ways that count as different. */
 const RIVAL = 25;
 /** Share of the known outlines that a cube may lie outside of. */
 const WRONG_OUTLINES = 0.08;
 /** What a part of the object counts that disappears, and one that nobody else has seen. Colours that are nothing alike count 1. */
-const [GONE, UNSHARED] = [3, 0.35];
+const GONE = 3;
+const UNSHARED = 0.35;
 /** Colours, as shares of red, green and blue, that count as the same, and how much more is nothing alike. */
-const [ALIKE, UNLIKE] = [0.12, 0.2];
+const ALIKE = 0.12;
+const UNLIKE = 0.2;
 /** Keeps the shares of dark colours from being noise. */
 const DARK = 0.02;
 /** Once all are together: how far the outlines of a position may be from all others, in reaches. For a real cube it was .007 to .018 at the right way, and mostly .03 and more when it was 12 degrees off. */
 const APART = 0.025;
 /** How much better each has to fit than turned otherwise, by finer colours. Wrong ways of a real cube, half a turn off, were behind by .16 and more, and right ones mostly ahead by .10 and more. */
 const CLOSELY_AHEAD = 0.05;
-/** That of the one in the middle. When two halves of a real cube lay half a turn apart, each vouched for its own, and it was .13 at most, but .21 to .35 when all was right. */
-const MOSTLY_AHEAD = 0.18;
-/** And how much more of the outlines has to be gone when it is turned by 45 degrees. Bottles had .006 at most, a cube .023 and more. */
+/** That of the one in the middle. When two halves of a real cube lay half a turn apart, each vouched for its own, and it was .13 at most, but mostly .21 to .35 when all was right, and .17 twice. */
+const MOSTLY_AHEAD = 0.15;
+/** And how much more of the outlines has to be gone when the one in the middle is turned by 45 degrees. Bottles had .006 at most, a cube .023 and more. A single position of a cube may have .005 all the same. */
 const TELLS = 0.012;
+/** More than this share of the positions has to go together. When a third and more contradicts the rest, it is not known which of them are right: four of seven went together with .40, and one of the four was 92 degrees off. */
+const TOGETHER = 2 / 3;
+/** One that is laid again may show this much of the surface that no other has filmed, as a share of all. Anything fits where nothing is known: sides of made-up boxes went 90 degrees wrong that way, showing .18 to .24, and then vouched for others. Right ones of a real cube showed .02 at most. */
+const UNFILMED = 0.12;
 
 /** A small picture. */
 interface Look {
@@ -85,6 +95,8 @@ interface Held {
   told: string;
   /** How far a further position is ahead of its rivals. */
   lead?: number;
+  /** How much its outlines say about how it is turned. */
+  outline?: number;
 }
 
 interface Told {
@@ -96,7 +108,7 @@ interface Told {
 
 /**
  * How the object lies in each of the others, as motions from the known position to the room: null for those
- * that are in doubt, and nothing at all when most contradict each other or fewer than three are left. Something
+ * that are in doubt, and nothing at all when a third or more are, or fewer than three are left. Something
  * round tells nothing by its outline, and something that was held in the hand did not turn on the table.
  */
 export function turnedByHand({ known, maps, middle, others }: ByHand): { ways: (Motion | null)[] | null; lead: number; told: string } {
@@ -126,19 +138,18 @@ export function turnedByHand({ known, maps, middle, others }: ByHand): { ways: (
   };
   const misfitBy = (told: (way: Motion) => Told) => (way: Motion) => told(way).misfit;
 
-  /** What was found for positions that are not laid yet, and how many were laid by then. */
-  const answers = new Map<number, Way & { free: boolean; lead: number; by: number }>();
-  while (ways.includes(null)) {
-    const by = ways.filter(Boolean).length;
-    const laid = positions.flatMap(({ shots }, i) => (ways[i] ? withWay(shots, ways[i]!) : []));
-    const skin = { ...skinOf(laid, laid.map((shot) => viewOf(shot, shot.size)), maps, middle, SKIN_DETAIL), middle };
-    const fits = mostlyFilmed(skin.paint) ? waysOver(gist(skin)) : null;
+  /** Where a position fits best among those of `by`, and how far ahead of every other way. */
+  const over = (by: number[]) => {
+    const laid = by.flatMap((i) => withWay(positions[i].shots, ways[i]!));
+    const seen = laid.map((shot) => viewOf(shot, shot.size));
+    const skin = { ...skinOf(laid, seen, by.includes(0) ? maps : seen.map(withoutDepth), middle, SKIN_DETAIL), middle };
+    const less = gist(skin);
+    const fits = mostlyFilmed(skin.paint) ? waysOver(less) : null;
     // Every way up in which it has lain so far.
-    const rests = ways.reduce<Motion[]>((out, way) => (way && out.every((other) => tilt(other, way, middle.up) > NEARLY) ? [...out, way] : out), []);
-    const next = order.flatMap((i, at) => (!ways[i] && [order[at - 1], order[at + 1]].some((j) => j !== undefined && ways[j]) ? [i] : []));
+    const rests = by.reduce<Motion[]>((out, i) => (out.every((other) => tilt(other, ways[i]!, middle.up) > NEARLY) ? [...out, ways[i]!] : out), []);
     const ask = (i: number) => {
       const { shots, looks } = positions[i];
-      const { finely, roughly } = askedOf(i);
+      const { finely, roughly } = askedOf(i, by);
       const [misfit, rough] = [misfitBy(finely), misfitBy(roughly)];
       const shot = shots[shots.length >> 1];
       const standing = rests.flatMap((rest) => spins(rest, middle, looks[coarse][0], TURNS)).map((way) => ({ ...settle(way, rough, middle, [0.08], false), free: false }));
@@ -149,39 +160,58 @@ export function turnedByHand({ known, maps, middle, others }: ByHand): { ways: (
       }) : [];
       const best = distinct([...standing, ...free], 20, FINALISTS).map(({ way, free }) => ({ ...settle(way, misfit, middle, [0.06, 0.03, 0.015], free), free }));
       const [first, second] = distinct(best, RIVAL, 2);
-      return { ...first, lead: (second?.misfit ?? Infinity) - first.misfit, by };
+      return { ...first, lead: (second?.misfit ?? Infinity) - first.misfit };
     };
+    /** Puts it there, as exactly as the outlines tell. */
+    const lay = (i: number, { way, free }: Way & { free: boolean }) => {
+      ways[i] = way;
+      isTipped[i] = free;
+      const { motions } = lineUpOutlines([laid, withWay(positions[i].shots, way)], middle, [true, isUpright(way, middle.up)]);
+      const lined = chain(way, motions[1]);
+      if (outlinesApart(laid, withWay(positions[i].shots, lined), middle).apart! < APART) ways[i] = lined;
+    };
+    const isKnown = (i: number) => {
+      const { shots } = positions[i];
+      return newlyShown(less, chain(shots[shots.length >> 1].camera, ways[i]!)) < UNFILMED;
+    };
+    return { ask, lay, isKnown };
+  };
+
+  /** What was found for positions that are not laid yet, and how many were laid by then. */
+  const answers = new Map<number, Way & { free: boolean; lead: number; by: number }>();
+  while (ways.includes(null)) {
+    const laid = ways.flatMap((way, i) => (way ? [i] : []));
+    const { ask, lay } = over(laid);
+    const by = laid.length;
+    const next = order.flatMap((i, at) => (!ways[i] && [order[at - 1], order[at + 1]].some((j) => j !== undefined && ways[j]) ? [i] : []));
     // The surest is laid. Older answers hold until one of them is the surest: then it is asked again.
     let i: number;
     do {
-      for (const j of next) if (!answers.has(j)) answers.set(j, ask(j));
+      for (const j of next) if (!answers.has(j)) answers.set(j, { ...ask(j), by });
       i = next.reduce((a, b) => (answers.get(b)!.lead > answers.get(a)!.lead ? b : a));
-      if (answers.get(i)!.by < by) answers.set(i, ask(i));
+      if (answers.get(i)!.by < by) answers.set(i, { ...ask(i), by });
       else break;
     } while (true);
-    const { way, lead, free } = answers.get(i)!;
-    ways[i] = way;
-    isTipped[i] = free;
-    const { motions } = lineUpOutlines([laid, withWay(positions[i].shots, way)], middle, [true, isUpright(way, middle.up)]);
-    const lined = chain(way, motions[1]);
-    if (outlinesApart(laid, withWay(positions[i].shots, lined), middle).apart! < APART) ways[i] = lined;
-    leads.push(`${positions[i].shots[0].picture} by ${lead.toFixed(2)}`);
+    const answer = answers.get(i)!;
+    lay(i, answer);
+    leads.push(`${positions[i].shots[0].picture} by ${answer.lead.toFixed(2)}`);
   }
 
-  /** What the outlines say against a position between the others of `kept`: they contradict it, or are the same however it is turned. */
+  /** What the outlines say against a position between the others of `kept`, and how much they would if it were turned. */
   const outlinesOf = (i: number, kept: number[]): Held => {
     const { finely } = askedOf(i, kept);
     const outline = [-Math.PI / 4, Math.PI / 4].reduce((sum, by) => sum + finely(nudged(ways[i]!, middle, 0, by)).gone / 2, -finely(ways[i]!).gone);
     const apart = outlinesApart(kept.flatMap((j) => (j === i ? [] : withWay(positions[j].shots, ways[j]!))), withWay(positions[i].shots, ways[i]!), middle).apart ?? Infinity;
-    return { i, doubt: Math.max(apart / APART - 1, 1 - outline / TELLS), told: `apart ${apart.toFixed(3)}, outline ${outline.toFixed(3)}` };
+    return { i, outline, doubt: apart / APART - 1, told: `apart ${apart.toFixed(3)}, outline ${outline.toFixed(3)}` };
   };
   /** Where a position fits best close to a way, by finer colours, over what the others of `kept` show. */
   const closerOver = (i: number, kept: number[]) => {
     const shots = spread(positions[i].shots.length, 2).map((k) => positions[i].shots[k]);
-    const rest = kept.flatMap((j) => (j === i ? [] : withWay(positions[j].shots, ways[j]!)));
+    const by = kept.filter((j) => j !== i);
+    const rest = by.flatMap((j) => withWay(positions[j].shots, ways[j]!));
     const seen = rest.map((shot) => viewOf(shot, shot.size));
     // The depths are those of the known one, which would only be compared with itself.
-    const closer = closeBy(gist({ ...skinOf(rest, seen, i ? maps : seen.map(withoutDepth), middle, SKIN_DETAIL), middle }));
+    const closer = closeBy(gist({ ...skinOf(rest, seen, by.includes(0) ? maps : seen.map(withoutDepth), middle, SKIN_DETAIL), middle }));
     const [views, back] = [shots.map((shot) => viewOf(shot, STRAY_PIXELS)), undo(shots[0].camera)];
     const steps = shots.map(({ camera }) => chain(camera, back));
     return (way: Motion): Way | null => {
@@ -205,44 +235,76 @@ export function turnedByHand({ known, maps, middle, others }: ByHand): { ways: (
   };
   const nameOf = (i: number) => positions[i].shots[0].picture;
 
+  /** Moves all of them together, so that the known one lies as it did. */
+  const asKnown = () => {
+    const back = undo(ways[0]!);
+    ways.forEach((way, i) => { ways[i] = chain(way!, back); });
+  };
+  /** Lays those that are not in `kept` over the rest, wherever that is sure. While little was known, they may have been laid as a side that only looks alike. */
+  const layAgain = (kept: number[]): number[] => {
+    const found: number[] = [];
+    for (let isNew = true; isNew; ) {
+      const by = [...kept, ...found];
+      const { ask, lay, isKnown } = over(by);
+      const asked = positions.flatMap((_, i) => (by.includes(i) ? [] : [{ i, answer: ask(i) }])).sort((a, b) => b.answer.lead - a.answer.lead);
+      const next = asked.find(({ i, answer }) => {
+        lay(i, answer);
+        return isKnown(i) && [outlinesOf, rivalsOf].every((test) => test(i, [...by, i]).doubt <= 0);
+      });
+      if (next) found.push(next.i);
+      if (next?.i === 0) asKnown();
+      isNew = !!next && asked.length > 1;
+    }
+    return found;
+  };
+
   // The first ones were laid while little was known. Now each has all the others. Colours alone leave them some ten
   // degrees off, and outlines alone stay in whatever way is close by, so they take turns.
   let told = '';
-  for (let round = 0; round < ROUNDS; round++) {
-    for (let i = 0; i < ways.length; i++) {
-      const { finely, roughly } = askedOf(i);
+  let those = positions.map((_, i) => i);
+  let again = 0;
+  for (let round = 0; round < ROUNDS + again; round++) {
+    for (const i of those) {
+      const { finely, roughly } = askedOf(i, those);
       const starts = [0, -0.45, -0.22, 0.22, 0.45].map((by) => settle(nudged(ways[i]!, middle, 0, by), misfitBy(roughly), middle, [0.08], isTipped[i]));
       ways[i] = settle(starts.reduce((a, b) => (b.misfit < a.misfit ? b : a)).way, misfitBy(finely), middle, [0.08, 0.04, 0.02], isTipped[i]).way;
     }
     // Outlines alone say little about how far a side was tipped over, and its colours a lot.
-    isTipped.forEach((tipped, i) => { if (tipped) ways[i] = closerOver(i, positions.map((_, j) => j))(ways[i]!)?.way ?? ways[i]; });
-    const back = undo(ways[0]!);
-    ways.forEach((way, i) => { ways[i] = chain(way!, back); });
-    const { motions } = lineUpOutlines(positions.map(({ shots }, i) => withWay(shots, ways[i]!)), middle, ways.map((way) => isUpright(way!, middle.up)));
-    ways.forEach((way, i) => { ways[i] = chain(way!, motions[i]); });
+    for (const i of those) if (isTipped[i]) ways[i] = closerOver(i, those)(ways[i]!)?.way ?? ways[i];
+    if (those.includes(0)) asKnown();
+    const { motions } = lineUpOutlines(those.map((i) => withWay(positions[i].shots, ways[i]!)), middle, those.map((i) => isUpright(ways[i]!, middle.up)));
+    those.forEach((i, k) => { ways[i] = chain(ways[i]!, motions[k]); });
 
     // Whatever contradicts the others or could lie in another way too is left out, one after the other: a side that is missing is better than a wrong one.
-    let kept = positions.map((_, i) => i);
-    const out: number[] = [];
+    let kept = those;
     const lines: string[] = [];
+    let lead = -Infinity;
     // What takes the least time is asked first. When most contradict each other, the first ones were laid wrongly. One that could lie in two ways says nothing against the rest.
-    for (let tests = [outlinesOf, rivalsOf]; tests.length && kept.length > 2 && (tests.length < 2 || kept.length * 2 > positions.length); ) {
+    let tests = [outlinesOf, rivalsOf];
+    while (tests.length && kept.length > 2 && (tests.length < 2 || kept.length * 2 > positions.length)) {
       const checks = kept.map((i) => tests[0](i, kept));
       const worst = checks.reduce((a, b) => (b.doubt > a.doubt ? b : a));
       lines.push(checks.map(({ i, told }) => `${nameOf(i)} ${told}`).join('; '));
-      if (worst.doubt <= 0) {
+      if (worst.doubt > 0) kept = kept.filter((i) => i !== worst.i);
+      else if (percentile(checks.map(({ outline }) => outline ?? Infinity), 0.5) < TELLS) break;
+      else {
         tests = tests.slice(1);
-        const lead = percentile(checks.flatMap(({ lead }) => lead ?? []), 0.5);
-        if (!tests.length && lead < MOSTLY_AHEAD) break;
-        if (!tests.length) return { lead, ways: ways.slice(1).map((way, i) => (kept.includes(i + 1) ? way : null)), told: `laid ${leads.join(', ')}. Together after ${round + 1}${out.length ? `, without ${out.map(nameOf).join(', ')}` : ''}: ${lines.slice(-2).join('; ')}` };
-        continue;
+        lead = percentile(checks.flatMap(({ lead }) => lead ?? []), 0.5);
       }
-      // The others were laid over this one.
-      if (checks[0].doubt > 0) break;
-      kept = kept.filter((i) => i !== worst.i);
-      out.push(worst.i);
     }
     told = lines.slice(-2).join('; ');
+    if (tests.length) continue;
+    const found = kept.length < positions.length && again < AGAIN ? layAgain(kept) : [];
+    if (found.length) {
+      those = [...kept, ...found].sort((a, b) => a - b);
+      again++;
+      continue;
+    }
+    if (lead < MOSTLY_AHEAD) continue;
+    // The others were laid over this one, and nothing else has depths.
+    if (!kept.includes(0) || kept.length <= positions.length * TOGETHER) break;
+    const out = positions.flatMap((_, i) => (kept.includes(i) ? [] : [nameOf(i)]));
+    return { lead, ways: ways.slice(1).map((way, i) => (kept.includes(i + 1) ? way : null)), told: `laid ${leads.join(', ')}. Together after ${round + 1}${out.length ? `, without ${out.join(', ')}` : ''}: ${told}` };
   }
   return { ways: null, lead: -Infinity, told: `laid ${leads.join(', ')}. Together: ${told}` };
 }
@@ -255,7 +317,8 @@ function unlike(shots: Shot[], { centre }: Place): Shot[] {
 }
 
 /** Cubes along a side for the rough skin, and pixels of a picture laid over it. */
-const [SKIN_DETAIL, STRAY_PIXELS] = [56, 128];
+const SKIN_DETAIL = 56;
+const STRAY_PIXELS = 128;
 
 /** A smaller copy that everything here can work with, and that costs little to hand to a worker. */
 export function smallShot(shot: Shot, pixels: number): Shot {

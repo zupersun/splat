@@ -10,7 +10,8 @@ import type { Points } from './surface';
 import { add, chain, cross, degreesApart, dot, multiply, normalize, scale, STILL, subtract, transpose, turn, turnAround, undo, type Mat3, type Motion, type Vec3 } from './vec';
 
 /** What clashing colours and matching patterns are worth, against misfits in thousandths of a reach. As in join.ts. */
-const [CLASHING, ALIKE] = [100, 60];
+const CLASHING = 100;
+const ALIKE = 60;
 const costOf = ({ shape, clash, alike }: Verdict) => shape * 1000 + clash * CLASHING - alike * ALIKE;
 /**
  * The best side to lie on must be ahead by this much, added up over all pairs of
@@ -55,9 +56,11 @@ interface Given {
 }
 
 /** Degrees around the axis that no edge or handle of anything repeats itself after. */
-const [ONCE, AGAIN] = [40, 110];
+const ONCE = 40;
+const AGAIN = 110;
 /** Turns after which the outlines show where the axis really is. The second is larger and so more exact. */
-const [LITTLE, MORE] = [20, 60];
+const LITTLE = 20;
+const MORE = 60;
 /** Pulled back by more than this share of the turn, it is not round. */
 const PULLED = 0.5;
 
@@ -225,7 +228,8 @@ interface Label {
   seen: Uint16Array;
 }
 /** Squares around the axis, and along it over both reaches. A turn is one square. */
-const [TURNS, ROWS] = [120, 32];
+const TURNS = 120;
+const ROWS = 32;
 /** Turns that are still the same way, only less exact. */
 const SAME = 4;
 /** Turns that are worth making. Fewer is left to spin.ts, which is more exact. */

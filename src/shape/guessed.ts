@@ -29,9 +29,11 @@ export interface WindowGuess extends Guess {
 }
 
 /** Only every so many pixels are compared, at least this far inside the outline. */
-const [EVERY, INSIDE] = [3, -3];
+const EVERY = 3;
+const INSIDE = -3;
 /** How much deeper or flatter the object may be than the guess says, once the lens is allowed for, and how far off in the middle, in reaches. */
-const [RELIEF, OFF] = [1.6, 0.06];
+const RELIEF = 1.6;
+const OFF = 0.06;
 /** Rounds in which places that do not fit count less and less. */
 const ROUNDS = 12;
 /** Fewer places than this say nothing. */

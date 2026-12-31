@@ -37,6 +37,11 @@ export class SolveAhead {
     this.tell({ kind: 'scan', scanId });
   }
 
+  /** A picture whose outline comes later. */
+  waiting(index: number, picture: Blob): void {
+    this.tell({ kind: 'waiting', index, waiting: { picture, solvePixels: LEVELS[0].solvePixels } });
+  }
+
   /** `behind` is how many pictures still wait for theirs. */
   outline(index: number, picture: Blob, { mask, width, height, around }: Outline, behind = 0): void {
     if (this.isOver || behind > KEEPING_UP) this.guessing.wait();

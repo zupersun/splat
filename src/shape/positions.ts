@@ -39,15 +39,20 @@ const WRONG_SHARE = 0.5;
 /** Many matches between two pictures are not independent, so together they may say this much at most. */
 const LOUDEST = 15;
 /** Without matches, a picture and the nearest one that fits it probably show the same position, unless a hand was there in between. */
-const [NO_HAND, HAND] = [1.5, -6];
+const NO_HAND = 1.5;
+const HAND = -6;
 /** Its spots say this much, over all pictures nearby, when the object surely lies as in those. */
 const SURELY_STILL = 30;
 /** Its outline is compared with those of so many pictures before and after, and is whole when it is off by at most this many times as much as is usual. On a real cube it was at most 1.5, and 1.9 and 2.3 where a finger hid the tip of a key. */
-const [AROUND, WHOLE] = [12, 1.7];
+const AROUND = 12;
+const WHOLE = 1.7;
 /** The spots of two pictures say this much, or more, when both surely show the object lying in the same way. */
 const LINKED = 5;
-/** When more pictures than this seem to have a hand in them, that must be a mistake. */
-const MOST_HANDS = 0.4;
+/**
+ * When more pictures than this seem to have a hand in them, that must be a mistake. Someone who held the phone still
+ * and turned a cube bit by bit had one in 37 to 46% of them, in 33 runs of the same film.
+ */
+const MOST_HANDS = 0.5;
 /**
  * The solver sometimes puts a camera in the wrong place, or fits two halves of
  * a scan together wrongly. The room shows it. One wrong camera is enough to
@@ -73,11 +78,14 @@ export const SMALLEST = 5;
  * still in 3 of 9 runs, 8 of them with a quarter of the pictures left out. With 2 it never did, and in one of 9 the
  * chrome that nobody touched came out as two positions.
  */
-const [STILL_APART, RAGGED_APART, TIMES] = [0.012, 0.045, 2];
+const STILL_APART = 0.012;
+const RAGGED_APART = 0.045;
+const TIMES = 2;
 /** Outlines of something round say nothing when it is turned on the spot. Its print then says at most this for each two pictures; in the pairs of one position above, at least -6. */
 const TURNED_ON_THE_SPOT = -8;
 /** An outline this many times as far off as is usual in its group contradicts it, and one this far off, in reaches, always does. */
-const [RAGGED, MOST_OFF] = [3, 0.045];
+const RAGGED = 3;
+const MOST_OFF = 0.045;
 /** Planes that an outline is judged by. */
 const ENOUGH = 8;
 /** With fewer matches, the share that agrees says nothing. */

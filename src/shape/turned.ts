@@ -41,7 +41,8 @@ const LOOSE = 1;
  * smeared. In 24 test scans, pictures up to here were off by 1 to 9 pixels,
  * which is too much to add to better ones, and beyond it by up to 200.
  */
-const [LOOSE_ALONE, ALONE] = [1.6, 25];
+const LOOSE_ALONE = 1.6;
+const ALONE = 25;
 /** Every position is shaped by itself first, which takes time. Smaller ones than the largest few are added to those instead. */
 const MOST_POSITIONS = 6;
 
@@ -88,7 +89,8 @@ export async function sortByPrint(
 }
 
 /** How far away the object is, compared with what is seen around its lower half. In 57 groups of test pictures it was 0.8 to 0.94. */
-const [CLOSEST, FURTHEST] = [0.77, 1];
+const CLOSEST = 0.77;
+const FURTHEST = 1;
 /** Pixels off the line on which a spot must appear. */
 const OFF = 3;
 /** Room points around the object that are enough to compare with, and points on it. */

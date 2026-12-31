@@ -10,14 +10,15 @@ import { findFlat, type Flat } from './flat';
 import { guessFor, type WindowGuess } from './guessed';
 import { inHalf, isEnough, whichToAdd } from './half';
 import { Helpers } from './helpers';
-import { withoutHinges } from './hinge';
+import { withoutHinges, WORTH_IT } from './hinge';
 import { makeObject, type Made, type MakeOptions, type MakeStep } from './makeObject';
+import { withLeftOut } from './leftOut';
 import { mendCameras, surelyShared } from './mend';
 import { looselyHeld } from './links';
 import { newFit, withNew } from './more';
 import { PictureWork, type Work, type WorkInput } from './pictureWork';
 import { sortWithout } from './looseParts';
-import { handsOn, largeOnes, stillGroups, straightRays, type Sight } from './positions';
+import { handsOn, largeOnes, SMALLEST, stillGroups, straightRays, type Sight } from './positions';
 import { turnedAsFelt } from './sensor';
 import { paintSheet, viewSheet, type SheetView } from './sheet';
 import { touchesEdge, type CutOut, type CutShot, type Outline, type Shot } from './shot';
@@ -233,24 +234,40 @@ async function placeCameras(
   if (!start) onLens?.(found);
   const seen = withRefined(features, found);
   let solved = { ...await mendCameras(found, seen, pairs, log, !!start) };
-  const placed = solved.cameras.length;
-  const stretches = solved.cameras.map(({ picture }) => pauses.filter((from) => from <= picture).length);
-  const trusted = turnedAsFelt(solved.cameras, solved.cameras.map(({ picture }) => turns[picture]), stretches);
+  let placed = solved.cameras.length;
+  const asFelt = ({ cameras }: SolvedScan) => turnedAsFelt(cameras, cameras.map(({ picture }) => turns[picture]), cameras.map(({ picture }) => pauses.filter((from) => from <= picture).length));
+  const trusted = asFelt(solved);
   if (trusted) solved.cameras = solved.cameras.filter((_, i) => trusted[i]);
-  let sights = solved.cameras.flatMap((camera): Sight[] => {
+  const sightsOf = ({ cameras }: SolvedScan) => cameras.flatMap((camera): Sight[] => {
     const picture = seen[camera.picture];
     const outline = outlines[camera.picture];
     return picture && outline ? [{ ...camera, object: picture.object, room: picture.room, outline, hand: hands[camera.picture] }] : [];
   });
+  let sights = sightsOf(solved);
   const known = await compared;
   /** Also those that are too small for a position. */
   let groups: number[][] = [];
   const sort = () => sortWithout(sights, solved, (some) => largeOnes(groups = stillGroups(some, solved, known)), log);
   let sorted = sort();
-  if (sorted.positions.length > 1) {
+  if (sorted.positions.length > 1 || sights.length - Math.max(0, ...groups.map((group) => group.length)) >= WORTH_IT) {
     const sure = await surelyShared(sights.map(({ picture }) => picture), seen, pairs);
     const lying = withoutHinges({ solved, sights, groups }, sure, seen, (some, scan) => stillGroups(some, scan, known), log);
     if (lying.solved !== solved) {
+      ({ solved, sights } = lying);
+      sorted = sort();
+    }
+  }
+  const pictures = seen.flatMap((f, i) => (f ? [i] : []));
+  if (!start && !withObject && pictures.length - solved.cameras.length >= SMALLEST) {
+    const before = { solved, sights, groups };
+    const lying = await withLeftOut(before, {
+      features: seen,
+      sure: await surelyShared(pictures, seen, pairs),
+      solve: (some) => solveCameras(some, 'room', signal, log, () => {}, pairs, undefined, solved.focal),
+      sightsOf,
+    }, (some, scan) => stillGroups(some, scan, known), log);
+    if (lying !== before && (!trusted || asFelt(lying.solved)?.every(Boolean))) {
+      placed += lying.solved.cameras.length - solved.cameras.length;
       ({ solved, sights } = lying);
       sorted = sort();
     }

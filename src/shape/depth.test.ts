@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { shareOutside, stillHolds, type Measured } from './depth';
+import { describe, expect, it, vi } from 'vitest';
+import { measureDepths, shareOutside, stillHolds, type Measured } from './depth';
 import type { View } from './shot';
 import { ring } from './testBox';
 import { chain, turnAround, undo, type Motion } from './vec';
@@ -37,4 +37,33 @@ it('counts the depths that lie where the object cannot be', () => {
   const grid = { side: 1, cell: 2, origin: [-1, -1, 1], allowed: new Uint8Array([1]) } as unknown as Parameters<typeof shareOutside>[2];
   expect(shareOutside(new Float32Array([1.5, 1.5, 2, 0]), view, grid)).toBe(0);
   expect(shareOutside(new Float32Array([1.5, 0.5, 9, 1.5]), view, grid)).toBe(0.5);
+});
+
+it('lets a few pictures share the graphics chip, and does more of the other work the longer they take', async () => {
+  const shares: number[] = [];
+  const made = { setBindGroup() {}, setPipeline() {}, end() {}, dispatchWorkgroups: (_: number, __?: number, pictures = 1) => { shares.push(pictures); } };
+  const encoder = { beginComputePass: () => made, copyBufferToBuffer() {}, finish() {} };
+  let waits = 0;
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const device = new Proxy({
+    queue: { writeTexture() {}, writeBuffer() {}, submit() {}, onSubmittedWorkDone: async () => { waits++; await null; now += Math.max(0, 40 - (now % 40)); } },
+    createBuffer: ({ size }: { size: number }) => ({ destroy() {}, unmap() {}, mapAsync: async () => {}, getMappedRange: () => new ArrayBuffer(size) }),
+    createTexture: () => ({ destroy() {}, createView() {} }),
+    createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+    createCommandEncoder: () => encoder,
+    popErrorScope: async () => null,
+  }, { get: (known, name) => known[name as keyof typeof known] ?? (() => ({})) }) as unknown as GPUDevice;
+  const flags = new Proxy({}, { get: () => 1 });
+  for (const name of ['GPUBufferUsage', 'GPUTextureUsage', 'GPUShaderStage', 'GPUMapMode']) vi.stubGlobal(name, flags);
+  const seven = ring(7, 1).map(viewed);
+  const grid = { side: 1, cell: 2, origin: [-1, -1, -1], allowed: new Uint8Array([1]) } as unknown as Parameters<typeof shareOutside>[2];
+  let steps = 0;
+  const maps = await measureDepths(device, seven, seven.map(() => 0), { centre: [0, 0, 0], reach: 1 }, grid, 5, undefined, { pictures: seven.map((_, i) => i), measured: new Map(), meanwhile: () => { now += 2; return ++steps < 18; } });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  expect(maps).toHaveLength(7);
+  expect([waits, Math.max(...shares)]).toEqual([3, 3]);
+  // One for each of the first three, as nobody knows yet how long they take. Then for half of the 40 ms that those took, and no longer than there is something to do.
+  expect(steps).toBe(3 + 10 + 5);
 });

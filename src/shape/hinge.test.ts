@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SolvedScan } from './cameras';
 import type { PictureFeatures } from './features';
 import { withoutHinges } from './hinge';
+import { withLeftOut } from './leftOut';
 import type { Pair } from './mend';
 import { findPositions, stillGroups, type Sight } from './positions';
 import type { Outline } from './shot';
@@ -43,10 +44,10 @@ const whereWas = (i: number) => cameraAt(i < numbers.length ? i : i - 15.5);
 const FEATURES = [...numbers, ...LAST].map((i) => ({ width: WIDTH, height: HEIGHT, room: seen(whereWas(i), ROOM) }) as unknown as PictureFeatures);
 
 /** `believed` is where the solver put the cameras after the gap, and `after` how the object lay there. */
-function scan(believed: (from: Motion) => Motion, after = OBJECT, pictures = numbers) {
-  const cameras = pictures.map((i) => ({ picture: i, ...(i < GAP ? cameraAt(i) : believed(whereWas(i))) }));
+function scan(believed: (from: Motion) => Motion, after = OBJECT, pictures = numbers, bent: (i: number) => number = () => 0, gap = GAP) {
+  const cameras = pictures.map((i) => ({ picture: i, ...(i < gap && !bent(i) ? cameraAt(i) : swungBy(bent(i), 1 + bent(i) / 100, [bent(i) * 0.02, 0, 0])(believed(whereWas(i)))) }));
   const solved: SolvedScan = { cameras, focal: FOCAL, width: WIDTH, height: HEIGHT, lens: { k1: 0, k2: 0 }, points: [] };
-  const sights = cameras.map((camera, i): Sight => ({ ...camera, object: seen(whereWas(i), []), room: seen(whereWas(i), []), outline: outlineOf(whereWas(i), i < GAP ? OBJECT : i < numbers.length ? after : ELSE), hand: false }));
+  const sights = cameras.map((camera, i): Sight => ({ ...camera, object: seen(whereWas(i), []), room: seen(whereWas(i), []), outline: outlineOf(whereWas(i), i < gap ? OBJECT : i < numbers.length ? after : ELSE), hand: false }));
   return { solved, sights, groups: stillGroups(sights, solved) };
 }
 
@@ -63,8 +64,12 @@ const swungBy = (degrees: number, grow: number, slide: Vec3) => ({ R, t }: Motio
 };
 /** The last pictures share all with those after the gap, and this much with the first one. */
 const sharedByLast = (across: number): Pair[] => LAST.flatMap((b) => [[0, across], [GAP + 7, ROOM.length]].map(([a, count]) => ({ a, b, agreeing: Array.from({ length: count }, (_, k) => [k, k]).flat(), of: count })));
+/** Every picture shares this much also with the two after the next one. */
+const near = (count: number): Pair[] => numbers.flatMap((a) => [a + 2, a + 3].filter((b) => b < numbers.length).map((b) => ({ a, b, agreeing: Array.from({ length: count }, (_, k) => [k, k]).flat(), of: count })));
 const settle = (start: ReturnType<typeof scan>, across: number, more: Pair[] = []) => withoutHinges(start, [...shared(across), ...more], FEATURES, stillGroups);
 const asIs = (camera: Motion) => camera;
+/** By how many degrees the worst camera is off, as the first one sees it. */
+const mostTurned = ({ cameras }: SolvedScan) => Math.max(...cameras.map(({ picture, R }) => degreesApart(chain(undo(cameras[0]), { R, t: [0, 0, 0] }).R, chain(undo(cameraAt(0)), cameraAt(picture)).R)));
 
 describe('withoutHinges', () => {
   it('finds an object lying still that the cameras after a gap saw from elsewhere', () => {
@@ -72,7 +77,7 @@ describe('withoutHinges', () => {
     expect(findPositions(start.sights, start.solved)).toHaveLength(2);
     const { sights, solved } = settle(start, 40);
     expect(findPositions(sights, solved)).toEqual([numbers]);
-    for (const { picture, R } of solved.cameras) expect(degreesApart(chain(undo(solved.cameras[0]), { R, t: [0, 0, 0] }).R, chain(undo(cameraAt(0)), cameraAt(picture)).R)).toBeLessThan(0.5);
+    expect(mostTurned(solved)).toBeLessThan(0.5);
   });
 
   it('leaves an object turned that was, where the room says little', () => {
@@ -103,9 +108,77 @@ describe('withoutHinges', () => {
     expect(findPositions(sights, solved)).toEqual([numbers]);
   });
 
+  it('moves every camera by itself where a stretch in the middle is bent', () => {
+    const start = scan(asIs, OBJECT, numbers, (i) => (i < 3 || i > 11 ? 0 : 4 + (i - 3) * 0.5));
+    expect(findPositions(start.sights, start.solved)).toHaveLength(2);
+    const { sights, solved } = settle(start, 40, near(40));
+    expect(findPositions(sights, solved)).toEqual([numbers]);
+    expect(mostTurned(solved)).toBeLessThan(1);
+  });
+
+  it('takes in pictures beside the largest position that are too few for one', () => {
+    const start = scan(asIs, OBJECT, numbers, (i) => Math.max(0, i - 11) * 0.5);
+    expect(start.groups.map((group) => group.length)).toEqual([13, 3]);
+    const { sights, solved } = settle(start, 40, near(40));
+    expect(findPositions(sights, solved)).toEqual([numbers]);
+    expect(mostTurned(solved)).toBeLessThan(1);
+  });
+
+  it('leaves such pictures out when the object was turned for them', () => {
+    const R = turnAround([1, 0, 0], 1.5);
+    const start = scan(asIs, OBJECT.map((spot) => turn(R, spot)), numbers, () => 0, 12);
+    expect(start.groups.map((group) => group.length)).toEqual([12, 4]);
+    expect(settle(start, 80, near(40))).toBe(start);
+  });
+
   it('leaves an object turned that was, also when only such pictures say so', () => {
     const R = turnAround([1, 0, 0], 1.5);
     const start = scan(asIs, OBJECT.map((spot) => turn(R, spot)), [...numbers, ...LAST]);
     expect(settle(start, 10, sharedByLast(20))).toBe(start);
+  });
+});
+
+describe('withLeftOut', () => {
+  /** The solver placed the pictures before the gap, and could place those after it only by themselves, at another size. */
+  const withoutRest = async (after = OBJECT, across = 40, pairs = Infinity) => {
+    const all = scan(swungBy(70, 0.2, [1, 0.5, 2]), after);
+    const isFirst = ({ picture }: { picture: number }) => picture < GAP;
+    const sights = all.sights.filter(isFirst);
+    const solved = { ...all.solved, cameras: all.solved.cameras.filter(isFirst) };
+    const start = { solved, sights, groups: stillGroups(sights, solved) };
+    const asked: number[][] = [];
+    const end = await withLeftOut(start, {
+      features: FEATURES.slice(0, numbers.length),
+      sure: [...shared(across), ...(across ? near(across) : [])].filter(({ a, b }) => (a < GAP) === (b < GAP) || pairs-- > 0),
+      solve: async (some) => {
+        asked.push(some.flatMap((f, i) => (f ? [i] : [])));
+        return { ...all.solved, cameras: all.solved.cameras.filter((one) => !isFirst(one)) };
+      },
+      sightsOf: ({ cameras }) => all.sights.filter(({ picture }) => cameras.some((one) => one.picture === picture)),
+    }, stillGroups);
+    return { start, end, asked };
+  };
+
+  it('solves the pictures by themselves that the solver left out, and finds where they belong', async () => {
+    const { end: { solved, sights }, asked } = await withoutRest();
+    expect(asked).toEqual([numbers.slice(GAP)]);
+    expect(findPositions(sights, solved)).toEqual([numbers]);
+    expect(mostTurned(solved)).toBeLessThan(0.5);
+  });
+
+  it('leaves them out when the object was turned for them', async () => {
+    const { start, end } = await withoutRest(OBJECT.map((spot) => turn(turnAround([1, 0, 0], 1.5), spot)));
+    expect(end).toBe(start);
+  });
+
+  it('leaves them out when only two pictures hold them to the others, which say nothing of the size', async () => {
+    const { start, end } = await withoutRest(OBJECT, 40, 1);
+    expect(end).toBe(start);
+  });
+
+  it('does not solve anything when the room does not hold them to the others', async () => {
+    const { start, end, asked } = await withoutRest(OBJECT, 0);
+    expect(end).toBe(start);
+    expect(asked).toEqual([]);
   });
 });

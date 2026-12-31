@@ -15,7 +15,7 @@ class FakeWorker {
   constructor() { made.push(this); }
   postMessage(order: { kind: string }) {
     this.heard.push(order);
-    if (order.kind !== 'sides' && !this.dead) queueMicrotask(() => this.onmessage?.({ data: { outcome: order } }));
+    if (order.kind !== 'sides' && order.kind !== 'long' && !this.dead) queueMicrotask(() => this.onmessage?.({ data: { outcome: order } }));
   }
   terminate() { this.ended = true; }
 }
@@ -57,4 +57,18 @@ it('goes on for as long as there is something to do', async () => {
     return piece && [piece, (outcome) => heard.push(outcome)];
   });
   expect(heard).toEqual(pieces);
+});
+
+it('does what is asked for meanwhile once a helper is done with the first', async () => {
+  const helpers = new Helpers(1);
+  const others = ['d', 'e'].map((kind) => ({ kind }) as unknown as Piece);
+  expect(await Promise.all([helpers.all(pieces), helpers.all(others)])).toEqual([pieces, others]);
+});
+
+it('does not wait for a helper that is still busy with something else, once its own work is done', async () => {
+  const helpers = new Helpers(2);
+  let isDone = false;
+  void helpers.all(['long', 'a'].map((kind) => ({ kind }) as unknown as Piece)).then(() => { isDone = true; });
+  expect(await helpers.all(pieces)).toEqual(pieces);
+  expect(isDone).toBe(false);
 });

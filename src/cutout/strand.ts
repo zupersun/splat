@@ -27,13 +27,17 @@ const SHY = 3;
 
 /** An answer that shows it has to hold the object, and may be this much smaller or larger with it. */
 const HOLDS = 0.95;
-const [LEAST, MOST] = [1.01, 1.25];
+const LEAST = 1.01;
+const MOST = 1.25;
 /** So sure the model has to be of the answer that shows it, of the object with it, and of it alone. The straw got at least 0.87, 0.93 and 0.83. */
-const [HINT, SURE, SURE_ALONE] = [0.85, 0.93, 0.8];
+const HINT = 0.85;
+const SURE = 0.93;
+const SURE_ALONE = 0.8;
 /** Asked for the object with it, the model may add this much else, in areas of the object. */
 const ELSE = 0.08;
 /** Asked for it alone, the model has to show this much of it, and no more than that besides. A cable goes on. */
-const [SAME, MORE] = [0.85, 0.2];
+const SAME = 0.85;
+const MORE = 0.2;
 /** Outlines of something this thin differ by this many pixels all around. */
 const SOFT = 2;
 

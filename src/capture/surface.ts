@@ -103,7 +103,8 @@ const STEPS = 28;
 /** A ball this much larger than the first outline holds the object. */
 const ROOM = 1.25;
 /** Views used for the shape, and degrees by which two have to differ. */
-const [MOST_VIEWS, OTHER_VIEW] = [20, 7];
+const MOST_VIEWS = 20;
+const OTHER_VIEW = 7;
 /** Outlines are sometimes wrong. With so many of them, one may disagree. */
 const FORGIVE = 8;
 /** Where no picture shows the object from the side, it is taken to reach this far, in shares of half its width. Otherwise it would seem to stretch far towards the camera, and the dots there would slide. */
@@ -111,7 +112,9 @@ const GUESSED_DEPTH = 0.6;
 /** The outline and the shape fit worse than this when the object no longer lies as it did. */
 export const MISFIT = 0.8;
 /** A spot is done when it was filmed this often, from places this many degrees apart, and looking at it no more slanted than this. */
-const [PICTURES, APART, SLANTED] = [3, 18, 60];
+const PICTURES = 3;
+const APART = 18;
+const SLANTED = 60;
 const STEEPEST = Math.cos((SLANTED * Math.PI) / 180);
 /** Seen flatter than this, a dot is at the edge of the object and not drawn. */
 const AT_EDGE = 0.12;

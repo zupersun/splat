@@ -5,11 +5,14 @@ import type { Paint } from './paint';
 import { pointsOn, type Points, type Solid } from './surface';
 
 /** So much finer, along each side, the detailed parts are, and so many splats lie along a cube of the grid where it is plain. */
-const [TIMES, PLAIN] = [2, 2];
+const TIMES = 2;
+const PLAIN = 2;
 /** How much colours in a cube of the grid differ, from 0 to 1: from the first on it is detailed, below the second plain. */
-const [CONTRAST, EVEN] = [0.07, 0.035];
+const CONTRAST = 0.07;
+const EVEN = 0.035;
 /** How many ways its points face: 0 on a flat part, 0.15 over a right angle. */
-const [BENT, FLAT] = [0.02, 0.004];
+const BENT = 0.02;
+const FLAT = 0.004;
 /** The surface gets no more than this many times the points that there were. The least detailed parts go without. */
 const MOST = 1.6;
 

@@ -50,14 +50,16 @@ const JUMP = 2.5;
 const MOVES = 2;
 
 /** Except when it seems that much larger, and the model says the same after it was shown the last good picture again. Then the phone came closer. */
-const [LEAP, AGREES] = [5, 0.9];
+const LEAP = 5;
+const AGREES = 0.9;
 /** More pixels than this on the edge of the picture, and it may be an arm that comes in from there. */
 const TOUCHES = 2;
 
 /** For a second, closer look at an object with thin parts. */
 const CLOSE = 1.35;
 /** It counts when it shows about as much of the object, or more, because the first look missed a part. */
-const [LESS, MORE] = [0.9, 1.4];
+const LESS = 0.9;
+const MORE = 1.4;
 const SURE = 0.8;
 
 interface Look {

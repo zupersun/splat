@@ -59,8 +59,8 @@ const outline = (value = 255): Outline => ({ mask: new Uint8Array(4).fill(value)
 const quit = new AbortController().signal;
 const all = pictures.flatMap((_, b) => pictures.slice(0, b).map((_, a): [number, number] => [a, b]));
 
-/** What the solver gets when the first `ahead` pictures came while filming. */
-async function solve(ahead: number[], outlines = pictures.map(() => outline())) {
+/** What the solver gets when the first `ahead` pictures came while filming. `moved` is how many times 4 pixels it has moved every fifth feature. */
+async function solve(ahead: number[], outlines = pictures.map(() => outline()), moved = 0) {
   const work = new PictureWork(() => {});
   for (const i of ahead) {
     work.add(i, { picture: pictures[i], outline: outline(), solvePixels: 960 });
@@ -71,7 +71,8 @@ async function solve(ahead: number[], outlines = pictures.map(() => outline())) 
   const { features, pairs } = await work.finish({ pictures, sightings: [], outlines, solvePixels: 960 }, quit, () => {}, () => {});
   const matches = await pairs.match(all);
   const { pairToCheck } = await import('./pairCheck');
-  const agreeing = await pairs.check(all.map(([a, b], i) => pairToCheck(features[a]!, features[b]!, a, b, matches[i], 0.9)));
+  const closer = (found: PictureFeatures) => ({ ...found, room: { ...found.room, x: found.room.x.map((x, k) => x + (k % 5 ? 0 : 4 * moved)) } });
+  const agreeing = await pairs.check(all.map(([a, b], i) => pairToCheck(closer(features[a]!), closer(features[b]!), a, b, matches[i], 0.9)));
   return { before, matches, agreeing };
 }
 
@@ -90,6 +91,12 @@ it('gives the same whether it began while filming or not', async () => {
     const { matches, agreeing } = await solve(order);
     expect({ matches, agreeing }).toEqual({ matches: late.matches, agreeing: late.agreeing });
   }
+});
+
+it('says the same of a pair whoever asks first: before it, or a solver that has looked at the features more closely', async () => {
+  const [early, late] = [await solve([0, 1, 2, 3, 4], undefined, 1), await solve([], undefined, 1)];
+  expect(early.agreeing).toEqual((await solve([])).agreeing);
+  expect(late.agreeing).toEqual(early.agreeing);
 });
 
 it('checks no pair twice', async () => {

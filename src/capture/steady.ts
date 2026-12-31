@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 /** Milliseconds: to notice it, and for every letter. */
-const [NOTICE, LETTER] = [1000, 35];
+const NOTICE = 1000;
+const LETTER = 35;
 
 export class Steady {
   private shown: string | undefined;

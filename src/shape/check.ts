@@ -16,7 +16,8 @@ const PICTURES = 14;
  * ragged. Right joins of 27 test scans and two real ones had at most 0.011, and
  * wrong ones at least 0.023, or 1.8 times as far when real.
  */
-const [APART, RAGGED] = [0.02, 1.5];
+const APART = 0.02;
+const RAGGED = 1.5;
 /** Before they are lined up exactly, a few degrees off is no reason to doubt what the print told. */
 const ROUGHLY = 0.05;
 /** One position may stick out of the outlines and depths of another by this much, in reaches. Two that share little of a mug had up to 0.025 when right, and wrong ones that the outlines allowed 0.029 and more. */

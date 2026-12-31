@@ -19,7 +19,9 @@ const MAGIC = 0x5053474e;
 const COLOUR_SCALE = 0.15;
 const SH = 0.28209479177387814;
 /** Tiles are a little less than solid, those that lie face down a little less again, and what lies under them is solid. See SOLID and FACE_DOWN in shape/tiles.ts. */
-const [TILE, OVER, UNDER] = [252, 251, 255];
+const TILE = 252;
+const OVER = 251;
+const UNDER = 255;
 /** A tile's size is this fraction of the distance between points, see WIDE there. */
 const WIDE = 0.5;
 

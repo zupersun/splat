@@ -8,7 +8,8 @@ import { ROW, WORDS, type Reflections } from '../shape/reflections';
 
 const NEAREST = 4;
 /** Degrees from the nearest picture: up to the first it is shown from pictures alone, and from the second on from its paint. */
-const [CLOSE, FAR] = [12, 28];
+const CLOSE = 12;
+const FAR = 28;
 /** So many degrees count as next to nothing. With less, the nearest picture takes over more suddenly. */
 const SOFT = 4;
 

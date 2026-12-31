@@ -6,7 +6,7 @@
 
 import { estimateE, makeRng, sampsonError2 } from 'splat.js/geometry';
 import type { PictureFeatures } from './features';
-import { add, cross, dot, length, multiply, normalize, scale, solveSystem, transpose, turn, turnAround, type Mat3, type Vec3 } from './vec';
+import { add, cross, dot, length, multiply, normalize, scale, solveSystem, transpose, turn, turnAround, type Mat3, type Motion, type Vec3 } from './vec';
 
 export interface PairToCheck {
   /** Numbers of the pictures. */
@@ -24,11 +24,14 @@ export const FEWEST = 25;
 /** Pixels a match may be off. As in Splat.js. */
 const OFF = 2.5;
 /** Matches that a motion is guessed from, how many guesses at most, and how many matches must agree with the best. */
-const [SAMPLE, TRIES, FEWEST_AGREEING] = [8, 600, 12];
+const SAMPLE = 8;
+const TRIES = 600;
+const FEWEST_AGREEING = 12;
 /** A guess that explains this share of what the best guess did is fine-tuned too. */
 const PROMISING = 0.6;
 /** See `tune`. */
-const [ROUNDS, REACH] = [12, 5];
+const ROUNDS = 12;
+const REACH = 5;
 
 /** `matches` holds two features at a time. `lens` is the focal length as a share of the longer side. The numbers are those that Splat.js works out. */
 export function pairToCheck(first: PictureFeatures, second: PictureFeatures, a: number, b: number, matches: number[], lens: number): PairToCheck {
@@ -70,7 +73,8 @@ export function checkPair({ a, b, x1, x2, focal }: PairToCheck): Int32Array | nu
     const explained = agreeWith(guess.E);
     if (explained.length <= bestGuess * PROMISING) continue;
     bestGuess = Math.max(bestGuess, explained.length);
-    const tuned = agreeWith(tune(guess, first, second, near));
+    const { R, t } = tune(motionFrom(guess), first, second, near);
+    const tuned = agreeWith(essential(R, t));
     const better = tuned.length >= explained.length ? tuned : explained;
     if (better.length <= best.length) continue;
     best = better;
@@ -90,11 +94,7 @@ export function checkPair({ a, b, x1, x2, focal }: PairToCheck): Int32Array | nu
  * missed. It begins with matches up to five times as far off as may be, because
  * those that belong are not near yet.
  */
-function tune({ U, V }: { U: ArrayLike<number>; V: ArrayLike<number> }, first: [number, number][], second: [number, number][], near: number): Mat3 {
-  // Of the four motions that explain the same matches any will do.
-  let R = multiply(multiply(Array.from(U), QUARTER), transpose(Array.from(V)));
-  if (dot([R[0], R[1], R[2]], cross([R[3], R[4], R[5]], [R[6], R[7], R[8]])) < 0) R = R.map((v) => -v);
-  let t = normalize([U[2], U[5], U[8]]);
+export function tune({ R, t }: Motion, first: [number, number][], second: [number, number][], near: number): Motion {
   for (let round = 0; round < ROUNDS; round++) {
     const limit = near * Math.max(1, REACH ** 2 * (1 - round / (ROUNDS - 1)));
     const p = normalize(cross(t, Math.abs(t[0]) < 0.7 ? [1, 0, 0] : [0, 1, 0]));
@@ -130,8 +130,15 @@ function tune({ U, V }: { U: ArrayLike<number>; V: ArrayLike<number> }, first: [
     t = normalize(add(t, add(scale(p, step[3]), scale(q, step[4]))));
     if (Math.hypot(...step) < 1e-7) break;
   }
-  return essential(R, t);
+  return { R, t };
 }
 
-const essential = (R: Mat3, t: Vec3): Mat3 => multiply([0, -t[2], t[1], t[2], 0, -t[0], -t[1], t[0], 0], R);
+/** Of the four motions that explain the same matches as this guess, any one. */
+export function motionFrom({ U, V }: { U: ArrayLike<number>; V: ArrayLike<number> }): Motion {
+  const R = multiply(multiply(Array.from(U), QUARTER), transpose(Array.from(V)));
+  const isMirrored = dot([R[0], R[1], R[2]], cross([R[3], R[4], R[5]], [R[6], R[7], R[8]])) < 0;
+  return { R: isMirrored ? R.map((v) => -v) : R, t: normalize([U[2], U[5], U[8]]) };
+}
+
+export const essential = (R: Mat3, t: Vec3): Mat3 => multiply([0, -t[2], t[1], t[2], 0, -t[0], -t[1], t[0], 0], R);
 const QUARTER: Mat3 = [0, -1, 0, 1, 0, 0, 0, 0, 1];

@@ -10,9 +10,11 @@ import type { Shot } from './shot';
 import { chain, dot, length, move, normalize, positionOf, solveSystem, STILL, subtract, type Motion, type Vec3 } from './vec';
 
 /** Pictures of each position, and how many of another position each is compared with at least. */
-const [PICTURES, PARTNERS] = [14, 8];
+const PICTURES = 14;
+const PARTNERS = 8;
 /** Degrees between two cameras. Closer together, their lines say nothing; further apart, no detail looks the same. */
-const [NEAREST, FURTHEST] = [6, 45];
+const NEAREST = 6;
+const FURTHEST = 45;
 /** How far from its line a true match may lie, round by round, in reaches. */
 const EXPECTED = [0.1, 0.1, 0.07, 0.07, 0.05, 0.05, 0.03, 0.03, 0.02, 0.02, 0.013, 0.013, 0.008, 0.008, 0.005, 0.005, 0.005, 0.005, 0.005];
 /** The share of matches taken to be true at first. */
@@ -20,7 +22,8 @@ const TRUE_AT_FIRST = 0.3;
 /** Chance matches lie anywhere on the object: so many of them for every reach of distance. */
 const BY_CHANCE = 0.7;
 /** The join is already about this close, in reaches and radians, and that counts for as much as so many matches. */
-const [CLOSE, WORTH] = [0.02, 3];
+const CLOSE = 0.02;
+const WORTH = 3;
 /** Outlines that agree place an object more exactly than details do, so where they have a say it counts for much more. */
 const OUTLINES = 1e5;
 

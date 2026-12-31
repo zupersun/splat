@@ -38,9 +38,13 @@ const WHOLE_NUMBERS: Fix[] = [
 const REJECTED = "log(`  prior rejected (${final ? final.cams.length : 0}/${n} cameras) — falling back to the focal search`);";
 const AGAIN: Fix[] = [
   ['for (const p of useGlobal ? [] : candPairs) {', 'for (const p of useGlobal ? [] : pairsToStart(candPairs, allPairs.filter((p) => !allowed || (allowed.has(p.i) && allowed.has(p.j))), scored)) {'],
-  ["import { bundleAdjust } from './ba.js';", `import { pairsToStart, startAgain } from '${ours('./starts.ts')}'; import { bundleAdjust } from './ba.js';`],
+  ["import { bundleAdjust } from './ba.js';", `import { inTurn, mostThatFit, pairsToStart, startAgain } from '${ours('./starts.ts')}'; import { startMotion } from '${ours('./startMotion.ts')}'; import { bundleAdjust } from './ba.js';`],
+  // How the phone moved between those two. See startMotion.ts.
+  ['const res = ransacE(x1s, x2s, 2.5 / favg, rng);', 'const res = startMotion(x1s, x2s, favg);'],
+  ['if (!res || res.inliers.length < 30) continue;\n      const pose = selectPose(decomposeE(res.U, res.V), x1s, x2s, res.inliers);', 'if (!res || res.inliers.length < 30) continue;\n      const { pose } = res;'],
+  ['scored.sort((a, b) => b.score - a.score);', 'scored.splice(0, scored.length, ...inTurn(scored, tracks, n));'],
   [REJECTED, [
-    'const again = await startAgain((lens, start, thorough) => { checkAbort(); return runGeometry(lens / 1.2, thorough, thorough, start); }, final, n, opts.placedBefore, log);',
+    'const again = await startAgain((lens, start, thorough) => { checkAbort(); return runGeometry(lens / 1.2, thorough, thorough, start); }, final, n, opts.placedBefore, mostThatFit(tracks, n, (final ? final.cams : []).map((c) => c.imgIdx)), log);',
     "if (!again || again.cams.length < 3 || again.points.length < 50) throw new Error('reconstruction too sparse');",
     "Object.defineProperty(again, '_feats', { value: feats, enumerable: false });",
     'return again;',
@@ -49,7 +53,7 @@ const AGAIN: Fix[] = [
 
 type Fix = [before: string, after: string];
 
-/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs`, `checkPairs`, `fewestMatches` and `placedBefore` and our own adjust.ts, match.ts and starts.ts. */
+/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs`, `checkPairs`, `fewestMatches` and `placedBefore` and our own adjust.ts, match.ts, startMotion.ts and starts.ts. */
 export function fixSolver(code: string): string {
   for (const [before, after] of [...AGAIN, ...PLACING, ...REPLACED, ...WHOLE_NUMBERS]) {
     const parts = code.split(before);

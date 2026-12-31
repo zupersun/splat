@@ -63,8 +63,8 @@ export function findFlat(features: (ObjectFeatures | null)[], outlines: (Outline
   return { width, height, others: outlines.filter(Boolean).length - found.size, views: [...found].sort(([a], [b]) => a - b).map(([picture, H]) => ({ picture, H: multiply(H, sheet) })) };
 }
 
-/** The stretch that takes most of the first spots onto the second, or null when few agree. */
-function stretch(pairs: Pair[]): Mat3 | null {
+/** The stretch that takes most of the first spots onto the second, or null when few agree. All in pixels. */
+export function stretch(pairs: Pair[], tries = TRIES): Mat3 | null {
   if (pairs.length < ENOUGH) return null;
   const random = dice(pairs.length);
   const agreeing = (H: Mat3, off: number) => pairs.filter(([x, y, u, v]) => {
@@ -72,7 +72,7 @@ function stretch(pairs: Pair[]): Mat3 | null {
     return w > 0 && Math.hypot(a / w - u, b / w - v) < off;
   });
   let best: Pair[] = [];
-  for (let i = 0; i < TRIES; i++) {
+  for (let i = 0; i < tries; i++) {
     const four = Array.from({ length: 4 }, () => pairs[Math.floor(random() * pairs.length)]);
     if (new Set(four).size < 4) continue;
     const H = fitStretch(four);
@@ -144,7 +144,8 @@ function on({ mask, width, height }: Outline, x: number, y: number): boolean | n
 
 /** Lenses to try, as shares of the picture's longer side. Phones film with about 0.8. */
 const LENSES = [0.7, 0.74, 0.78, 0.82, 0.86, 0.9, 0.95];
-const [USUAL_LENS, LENS_VARIES] = [0.8, 0.08];
+const USUAL_LENS = 0.8;
+const LENS_VARIES = 0.08;
 /** Counts a lens that is LENS_VARIES from the usual one as much as sides that are this unequal. */
 const LENS_MATTERS = 1e-5;
 /** Seen from more or less above, a small sway of the phone changes where up is by a lot. Then it only says which edge of the picture is the upper one. It is the sine of 25 degrees. */

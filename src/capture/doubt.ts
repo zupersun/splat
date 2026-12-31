@@ -20,7 +20,8 @@ const BEFORE = 4;
 const AT_ONCE = 3;
 const KEPT = 0.75;
 /** Of the last so many pictures, this many show the object cut off. */
-const [LAST, OFTEN] = [6, 4];
+const LAST = 6;
+const OFTEN = 4;
 /** Smaller than this share of the picture, both ways, all of it fits in. */
 const FITS = 0.6;
 /** Pixels on the edge of the picture before it counts as cut off. */

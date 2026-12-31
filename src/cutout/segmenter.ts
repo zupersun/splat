@@ -14,7 +14,8 @@ import type { Pictures } from './pictures';
 import { frameOf, paste, pointIn, regionOf, viewAround, type View } from './views';
 
 /** The library's BrushMode.POSITIVE and NEGATIVE. */
-const [ON_THE_OBJECT, NOT_ON_IT] = [1, 2];
+const ON_THE_OBJECT = 1;
+const NOT_ON_IT = 2;
 /** Sizes of the first scribble around the tap, in shares of the view. */
 const SCRIBBLES = [0.02, 0.05, 0.1];
 /** Times the scribble is redrawn across what the last one found. */

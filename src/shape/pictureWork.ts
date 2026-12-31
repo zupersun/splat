@@ -43,7 +43,8 @@ export interface Given {
 /** Features there is room for on the graphics chip to begin with. A picture has up to 2500. */
 const ROOM = 40 * 2500;
 /** Splat.js compares each picture with this many after it, and then with every other one. While there are few, with all. */
-const [ALL_OF, WINDOW] = [30, 20];
+const ALL_OF = 30;
+const WINDOW = 20;
 const mayBeAsked = (a: number, b: number) => b < ALL_OF || b - a <= WINDOW || (b - a) % 2 === 0;
 /** How much more alike a match must look than the next best one. Splat.js asks for this. */
 const RATIO = 0.8;
@@ -103,6 +104,10 @@ export class PictureWork {
   /** By number of the picture. */
   private readonly given = new Map<number, Given>();
   private readonly sightings: (Sightings | undefined)[] = [];
+  /** Pictures that have no outline yet. */
+  private readonly waiting = new Map<number, Omit<Given, 'outline'>>();
+  /** Those of them that somebody is looking at already. */
+  private readonly ahead = new Set<number>();
   private features: (PictureFeatures | null | undefined)[] = [];
   private matches = new Map<number, number[]>();
   /** For pairs with enough matches, which of them one motion of the camera explains. */
@@ -157,6 +162,8 @@ export class PictureWork {
   private spareFailed = false;
   private onRead = () => {};
   private onNext = () => {};
+  /** Readers that wait for the next outline. */
+  private idle: (() => void)[] = [];
   /** Pictures that somebody is reading just now. */
   private readonly taken = new Map<number, Given>();
   /** Those that could not be read at the first try. */
@@ -258,9 +265,17 @@ export class PictureWork {
     this.log(`kept for filming more, after ${((performance.now() - began) / 1000).toFixed(1)}`);
   }
 
+  /** A picture that was taken. Its outline comes later. */
+  expect(index: number, waiting: Omit<Given, 'outline'>): void {
+    if (!this.given.has(index)) this.waiting.set(index, waiting);
+  }
+
   /** They may come in any order. */
   add(index: number, given: Given): void {
+    this.waiting.delete(index);
     this.given.set(index, given);
+    if (this.isHurrying && this.rest) this.readRest(this.rest, this.readersLeft);
+    this.wake();
     this.goOn();
   }
 
@@ -320,31 +335,37 @@ export class PictureWork {
       }
     } finally {
       this.reading = undefined;
+      if (this.isHurrying && this.rest) this.readRest(this.rest, SPARE);
       await this.relating;
-      if (!this.filming) this.closeReader();
+      if (!this.filming || this.isHurrying) this.closeReader();
     }
   }
 
   /** Waits for the comparing before, and not for this one. Once filming is over `finish` sees to it, since the solver may be at work by then. */
   private async relateNext(index: number): Promise<void> {
-    await this.relating;
+    for (let before; before !== this.relating; ) await (before = this.relating);
     if (!this.filming) return;
     this.relating = this.relate(index);
     this.relating.catch(() => {}); // Heard of when it is waited for.
   }
 
+  /** The same when nobody waits: once filming is over, the readers go on. */
+  private relateLater(index: number): void {
+    this.relating = this.relating.then(() => (this.filming ? this.relate(index) : undefined)).catch((error) => {
+      this.log(`comparing ahead failed: ${error}`);
+      this.close();
+    });
+  }
+
   /** Compares a picture with those that were read before it. */
   private async relate(index: number): Promise<void> {
     const began = performance.now();
-    const read = this.read().filter((other) => other !== index);
+    const read = this.read().filter((other) => other !== index && (!this.rest || this.rest.wanted(other)));
     if (this.asBefore.has(index) && read.every((other) => this.asBefore.has(other))) return;
     // With known cameras Splat.js is not needed, and mend.ts asks for every pair.
     const pairs = read.map((other) => inOrder(index, other)).filter(([a, b]) => (this.left || mayBeAsked(a, b)) && !this.matches.has(keyOf(a, b)));
     await Promise.all([this.compare(index), within(this.match(pairs))]);
-    await this.check(pairs.flatMap(([a, b]) => {
-      const matches = this.matches.get(keyOf(a, b))!;
-      return matches.length / 2 < FEWEST ? [] : [pairToCheck(this.features[a]!, this.features[b]!, a, b, matches, PHONE_LENS)];
-    }));
+    await this.check(pairs.filter(([a, b]) => this.matches.get(keyOf(a, b))!.length / 2 >= FEWEST).map(([a, b]) => this.toCheck(a, b)));
     this.spent.comparing += performance.now() - began;
   }
 
@@ -354,7 +375,8 @@ export class PictureWork {
    * nobody knows of a turn before it comes. So the newest are read first.
    */
   private next(): number | undefined {
-    return [...this.given.keys()].filter((i) => this.features[i] === undefined && !this.taken.has(i) && i < this.sightings.length && (!this.onlyHalf || inHalf(i)))
+    if (this.isHurrying) return undefined;
+    return [...this.given.keys()].filter((i) => this.features[i] === undefined && !this.taken.has(i) && (this.isOver || i < this.sightings.length) && (!this.onlyHalf || inHalf(i)))
       .sort((a, b) => Number(this.isLeft(b)) - Number(this.isLeft(a)) || Number(inHalf(b)) - Number(inHalf(a)) || (inHalf(a) ? a - b : b - a))[0];
   }
 
@@ -395,6 +417,14 @@ export class PictureWork {
     return outcome;
   }
 
+  /**
+   * Always by the features as they were read. The solver looks at them more closely, and by those the answer is a little
+   * different: then it mattered whether a pair was checked while the person filmed or afterwards.
+   */
+  private toCheck(a: number, b: number): PairToCheck {
+    return pairToCheck(this.features[a]!, this.features[b]!, a, b, this.matches.get(keyOf(a, b))!, PHONE_LENS);
+  }
+
   /** Finds out what those that were not checked yet are worth. */
   private async check(pairs: PairToCheck[]): Promise<void> {
     const outcomes = await this.help(inLots(pairs));
@@ -419,7 +449,7 @@ export class PictureWork {
   async known(hands: boolean[], turns: SolveInput['turns'], pauses?: number[], signal?: AbortSignal): Promise<SolveInput | null> {
     this.onlyHalf = this.mayDoWithHalf(hands.length, turns);
     const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
-    while (this.working && !signal?.aborted) await Promise.race([this.working, stopped]); // More may have come in just as it stopped.
+    while ((this.working || this.spare.size) && !signal?.aborted) await Promise.race([this.working ?? this.readers(), stopped]); // More may have come in just as it stopped.
     const given = hands.map((_, i) => this.given.get(i));
     if (signal?.aborted || !this.filming || this.given.size !== hands.length || !given.every((one, i) => one && (this.features[i] !== undefined || (this.onlyHalf && !inHalf(i))))) {
       this.onlyHalf = false;
@@ -444,16 +474,30 @@ export class PictureWork {
   }
 
   /**
-   * Filming is over, and the page is only changing over to the build. Until that asks for the pictures, the ones that
-   * nobody read yet are read, beside the one it is busy with.
+   * Filming is over, and the last pictures still get their outlines. Until the build asks for the pictures, those that
+   * nobody read yet are read, each as soon as it has its outline. Most of that is to find what stands out in the whole
+   * picture, which needs no outline and is done while they wait for it.
    */
   hurry(): void {
     this.isOver = true;
     this.cutLater?.();
     if (!this.filming || this.left) return; // The build before may have needed others.
-    const { given } = this;
-    const onlyHalf = !this.needsAll && isLong(given.size, this.isTurned);
-    this.readRest({ count: Math.max(-1, ...given.keys()) + 1, given: (i) => given.get(i), sightings: this.sightings, wanted: (i) => !onlyHalf || inHalf(i) }, 1);
+    const { given, waiting } = this;
+    const onlyHalf = !this.needsAll && isLong(given.size + waiting.size, this.isTurned);
+    this.readRest({ count: Math.max(-1, ...given.keys(), ...waiting.keys()) + 1, given: (i) => given.get(i), sightings: this.sightings, wanted: (i) => !onlyHalf || inHalf(i) }, this.readersLeft);
+  }
+
+  /** The one from filming counts while it is busy: more at once would be too much beside the outline model. */
+  private get readersLeft(): number {
+    return this.reading === undefined ? SPARE : SPARE - 1;
+  }
+
+  private get isHurrying(): boolean {
+    return this.isOver && this.filming && !this.left;
+  }
+
+  private wake(): void {
+    for (const goOn of this.idle.splice(0)) goOn();
   }
 
   /**
@@ -469,7 +513,7 @@ export class PictureWork {
   /** Lets up to `count` readers go through the pictures that are wanted and that nobody has read or is reading. */
   private readRest(rest: Rest, count: number): void {
     this.rest = rest;
-    while (this.spare.size < count && !this.spareFailed && this.nextOfRest() !== undefined) {
+    while (this.spare.size < count && !this.spareFailed && (this.nextOfRest() ?? this.nextWaiting()) !== undefined) {
       const reader = startReader();
       const one = { reader, done: Promise.resolve() };
       this.spare.add(one);
@@ -484,9 +528,17 @@ export class PictureWork {
   }
 
   private async readWith(reader: Worker): Promise<void> {
-    for (let i: number | undefined; (i = this.nextOfRest()) !== undefined; ) {
+    for (;;) {
+      const i = this.nextOfRest();
+      if (i === undefined) {
+        const next = this.nextWaiting();
+        if (next !== undefined) await this.lookAhead(reader, next);
+        else if (this.isHurrying && this.rest && this.waiting.size) await new Promise<void>((resolve) => { this.idle.push(resolve); });
+        else return;
+        continue;
+      }
       const given = this.rest!.given(i)!;
-      const ahead = this.rest!.sightings[i];
+      const ahead = this.rest!.sightings[i] ?? this.sightings[i];
       this.taken.set(i, given);
       try {
         if (await this.recall(i, given)) continue;
@@ -504,7 +556,26 @@ export class PictureWork {
       }
       this.onRead();
       this.onNext();
+      if (this.isHurrying && this.features[i]) this.relateLater(i);
     }
+  }
+
+  /** Finds what stands out in a whole picture, before it has an outline. */
+  private async lookAhead(reader: Worker, index: number): Promise<void> {
+    this.ahead.add(index);
+    try {
+      const answer = await within(ask(reader, { kind: 'whole', ...this.waiting.get(index)! }));
+      if (!('whole' in answer) || !answer.whole) return void this.tooHard.add(index);
+      this.sightings[index] = answer.whole;
+      this.unsaved.set(index, answer.whole);
+    } finally {
+      this.ahead.delete(index);
+    }
+  }
+
+  private nextWaiting(): number | undefined {
+    if (!this.isHurrying) return undefined;
+    return [...this.waiting.keys()].filter((i) => this.rest?.wanted(i) && !this.sightings[i] && !this.ahead.has(i) && !this.tooHard.has(i)).sort((a, b) => a - b)[0];
   }
 
   /** The ones for half of a scan come first, and of the others the newest. */
@@ -512,22 +583,30 @@ export class PictureWork {
     const { rest } = this;
     if (!rest) return undefined;
     return Array.from({ length: rest.count }, (_, i) => i)
-      .filter((i) => this.features[i] === undefined && !this.taken.has(i) && !this.tooHard.has(i) && rest.wanted(i) && rest.given(i))
+      .filter((i) => this.features[i] === undefined && !this.taken.has(i) && !this.ahead.has(i) && !this.tooHard.has(i) && rest.wanted(i) && rest.given(i))
       .sort((a, b) => Number(inHalf(b)) - Number(inHalf(a)) || (inHalf(a) ? a - b : b - a))[0];
   }
 
   /** The pictures they are busy with are still read to the end, which is sooner than reading them again. */
   private async stopReadingOn(): Promise<void> {
     this.rest = undefined;
-    await Promise.all([...this.spare].map(({ done }) => done));
+    this.wake();
+    await this.readers();
+  }
+
+  /** When all of them have ended. */
+  private readers(): Promise<unknown> {
+    return Promise.all([...this.spare].map(({ done }) => done));
   }
 
   /** The pictures that are wanted are read meanwhile, if it is known which. One that is not is read to the end beside whatever comes next, and nobody waits for it. */
   private async stopFilming(input: WorkInput, wanted?: (picture: number) => boolean): Promise<void> {
     this.filming = false;
     if (wanted && this.isAbout(input)) this.readRest(restOf(input, wanted), 1);
+    this.wake();
     if (wanted && this.reading !== undefined && !wanted(this.reading) && this.isAbout(input)) return void await this.relating.catch(() => {});
     await this.working;
+    await this.relating.catch(() => {});
     if (this.isAbout(input)) return;
     await this.stopReadingOn();
     this.forget();
@@ -568,7 +647,6 @@ export class PictureWork {
 
   /** Waits for the spare readers, and compares what they have read meanwhile. In the end every two pictures are asked about, see mend.ts. */
   private async relateRest(wanted: (picture: number) => boolean, signal: AbortSignal): Promise<void> {
-    const done = () => Promise.all([...this.spare].map((one) => one.done));
     const comparing = async () => {
       for (;;) {
         const reading = [...this.spare].map((one) => one.done);
@@ -585,7 +663,7 @@ export class PictureWork {
     };
     this.relating = comparing().catch((error) => { if (!signal.aborted) this.log(`comparing ahead failed: ${error}`); });
     await this.relating;
-    await done();
+    await this.readers();
   }
 
   private readonly pairs: RoomPairs = {
@@ -598,7 +676,7 @@ export class PictureWork {
       return pairs.map(([a, b]) => this.matches.get(keyOf(a, b))!);
     },
     check: async (pairs) => {
-      await this.check(pairs.filter(({ a, b }) => !this.checked.has(keyOf(a, b))));
+      await this.check(pairs.filter(({ a, b }) => !this.checked.has(keyOf(a, b))).map(({ a, b }) => this.toCheck(a, b)));
       return pairs.map(({ a, b }) => this.checked.get(keyOf(a, b))!);
     },
     checkOthers: async (pairs) => {
@@ -714,6 +792,7 @@ export class PictureWork {
   end(): void {
     this.filming = false;
     this.rest = undefined;
+    this.wake();
     this.cutting = this.cutLater = undefined;
     for (const { reader } of this.spare) reader.terminate();
     this.closeReader();

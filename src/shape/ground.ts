@@ -10,11 +10,14 @@ import { dot, transpose, turn, type Vec3 } from './vec';
 /** Outline values up to here are surely beside the object. */
 const BESIDE = 4;
 /** One in so many pixels is enough. With fewer of them than this nothing can be told. */
-const [EVERY, FEWEST] = [7, 200];
+const EVERY = 7;
+const FEWEST = 200;
 /** The light that comes from elsewhere to an upright side, as a share of what a picture can show. Measured on white objects on four desks. */
 const ELSEWHERE = 0.07;
 /** What each colour adds to brightness. */
-const [RED, GREEN, BLUE] = [0.3, 0.6, 0.1];
+const RED = 0.3;
+const GREEN = 0.6;
+const BLUE = 0.1;
 /** Pictures hold about this power of the light. */
 const CURVE = 1 / 2.2;
 /** So much of that is taken away. All of it left white things a little green, and slightly warm looks more natural than slightly cold. */

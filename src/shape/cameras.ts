@@ -143,6 +143,8 @@ export async function solveCameras(
   onProgress: (share: number) => void,
   pairs: RoomPairs,
   placedBefore?: number,
+  /** In pixels, when an earlier search found it. */
+  lens?: number,
 ): Promise<SolvedScan | null> {
   const onlyObject = typeof by === 'object';
   const used = features.flatMap((f, picture) => (f && !(onlyObject && !f.object.n) ? [{ ...f, picture }] : []));
@@ -186,7 +188,7 @@ export async function solveCameras(
         return believable(toCheck, by === 'room' ? pairs.check : pairs.checkOthers, FEWEST, onlyObject);
       },
       fewestMatches: FEWEST_LIKELY,
-      ...(onlyObject && { focalPx: by.focal, lockIntrinsics: true }),
+      ...((onlyObject || lens) && { focalPx: onlyObject ? by.focal : lens, lockIntrinsics: true }),
       signal,
       onEvent: ({ stage, done, total }: { stage: string; done: number; total: number }) => {
         if (stage === 'matching') onProgress(0.3 * (done / total));

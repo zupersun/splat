@@ -6,7 +6,7 @@
 // moment comes first, and the others have to go with what it showed.
 
 import type { DepthMap } from './depth';
-import { carve } from './grid';
+import { carve, type Grid } from './grid';
 import { paint, type Paint } from './paint';
 import type { Place } from './place';
 import type { Shot, View } from './shot';
@@ -54,7 +54,19 @@ export async function layInTurn<K, M, U>(known: K, moments: M[], { lay, check, u
  * all count: a side that nobody had filmed bulges out until one shows where it ends.
  */
 export function skinOf(shots: Shot[], views: View[], maps: DepthMap[], place: Place, detail: number): { points: Points; paint: Paint } {
-  const grid = carve(shots, place, detail);
+  return skinIn({ grid: carve(shots, place, detail), place, views, maps });
+}
+
+/** What it takes to see the object roughly: where the outlines allow it, and what the pictures show. Plain data, so that a worker can do it. */
+export interface Seen {
+  grid: Grid;
+  place: Place;
+  views: View[];
+  maps: DepthMap[];
+}
+
+export function skinIn({ grid, place, views, maps }: Seen): { points: Points; paint: Paint } {
   const points = pointsOn(joinDepths(maps, place, grid, false), 1);
-  return { points, paint: paint(points, views, grid.cell) };
+  const { colour, filmed } = paint(points, views, grid.cell);
+  return { points, paint: { colour, filmed } };
 }

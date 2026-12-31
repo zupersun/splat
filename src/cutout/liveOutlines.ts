@@ -59,7 +59,10 @@ export class LiveOutlines {
       this.outlines[i] = outline;
       options.solving?.outline(i, pictures[i], outline);
     });
-    for (let i = done; i < pictures.length; i++) this.shots.set(i, shot(i));
+    for (let i = done; i < pictures.length; i++) {
+      this.shots.set(i, shot(i));
+      options.solving?.waiting(i, pictures[i]);
+    }
     this.ended = this.run(shot, done).catch((error) => {
       if (this.stopped) return;
       console.warn('Outlining while filming failed', error);
@@ -79,6 +82,7 @@ export class LiveOutlines {
   add(index: number, picture: Blob, up?: Axes): void {
     if (this.stopped) return;
     this.shots.set(index, { index, picture, up });
+    this.options.solving?.waiting(index, picture);
     this.wake();
   }
 

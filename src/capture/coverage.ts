@@ -30,17 +30,21 @@ const MOST_AGAIN = 120;
 /** A flat thing on a wall is well filmed from this many degrees. */
 const FLAT_ARC = 50;
 /** Every time the object is put down, the build finds its cameras and its shape anew. For that it needs this many pictures, from over so many degrees. */
-const [REST_PICTURES, REST_ARC] = [5, 35];
+const REST_PICTURES = 5;
+const REST_ARC = 35;
 /** Milliseconds between two pictures of an object that was just turned, though nothing moves. People pause for one and a half to five seconds between turns. */
 const EVERY = 350;
 /** Of a side that is new, so many pictures more are taken during a longer pause, at this pace. */
-const [MORE_PICTURES, MORE_EVERY] = [3, 1200];
+const MORE_PICTURES = 3;
+const MORE_EVERY = 1200;
 /** A hand that stays for more pictures than this is filmed ever more rarely. */
 const HAND_PICTURES = 6;
 /** One look at the object shows this many degrees of it well enough. */
 const ONE_LOOK = 45;
 /** Seen from this many degrees, no side is more than 45 degrees away from the closest picture. */
 const ALL_SHOWN = 270;
+/** Turned over, the object has to be seen from this many degrees again. From less, the build may not find how both halves belong together. */
+const SHOWN_AGAIN = 225;
 /** Turned at least twice and seen from this many degrees, it may have been all the person wants to show. */
 const PERHAPS_SHOWN = 180;
 /** After going back this many degrees, nobody can say which sides are missing. Perhaps there is no way further. */
@@ -54,13 +58,15 @@ const USUAL = 4;
 /** Even further apart, 18 degrees, and the solver may lose its way. */
 const MOST_SPARING = 3;
 /** With so many pictures from an earlier pass, which was at least this many milliseconds ago, from this many degrees around, another adds nothing but time to the build. */
-const [COVERED_BY, EARLIER, AROUND] = [2, 8000, 12];
+const COVERED_BY = 2;
+const EARLIER = 8000;
+const AROUND = 12;
 /** Then pictures are taken this much further apart. The object may have been turned and look the same, so there still have to be some. */
 const COVERED_SPARING = 2;
 /** The same for a view that was only just filmed. */
 const KNOWN_SPARING = 3;
 
-/** 'reached' is for something that shows only part of itself: both ends were seen. The next three are for somebody who turns the object: 'turning' while they do, 'hold' while it is filmed as it lies now, and 'settle' when the phone has to go around it a little. 'more' is for somebody who came back to a scan that had ended. */
+/** 'reached' is for something that shows only part of itself: both ends were seen. The next three are for somebody who turns the object: 'turning' while they do, 'hold' while it is filmed as it lies now, and 'settle' when the phone has to go around it again. 'more' is for somebody who came back to a scan that had ended. */
 export type Say = 'more' | 'start' | 'flat' | 'missing' | 'turning' | 'hold' | 'settle' | 'nothing-new' | 'covered' | 'gone' | 'reached' | 'last-side' | 'enough' | 'again';
 
 export interface Progress {
@@ -96,6 +102,8 @@ interface Sum {
   isKnownSide: boolean;
   /** It was put down and not yet filmed from enough places. */
   isThin: boolean;
+  /** It was laid down in a new way, and the phone has not gone around it far enough since. */
+  isHalfShown: boolean;
   /** The last picture shows a side that is filmed well enough from this height. */
   isCovered: boolean;
   located: boolean[];
@@ -238,7 +246,7 @@ export class Coverage {
   }
 
   private say(now: number): Say {
-    const { latest, unclearAt, unclear, isEnough, isRound, isShownAgain, isThin, isPhoneStill, turns } = this.sum;
+    const { latest, unclearAt, unclear, isEnough, isRound, isShownAgain, isThin, isHalfShown, isPhoneStill, turns } = this.sum;
     if (this.hasEndedBefore && (!latest || this.backAt === undefined || latest.now < this.backAt)) return 'more'; // Nothing came since.
     if (latest?.state === 'gone') return 'gone';
     if (unclear > 1 && now - unclearAt! >= COVERED && latest!.now > unclearAt!) return 'covered';
@@ -246,6 +254,7 @@ export class Coverage {
     if (this.toShow >= MORE) return 'more';
     if (this.isTooFew()) return 'hold';
     if (this.toShow) return 'more';
+    if (isEnough && isHalfShown && !this.flat && !this.isStale(now)) return 'settle';
     if (isEnough) return this.flat ? 'reached' : isShownAgain ? 'again' : isRound ? 'enough' : turns ? 'last-side' : 'reached';
     if (isThin) return 'settle';
     if (this.flat) return 'flat';
@@ -328,6 +337,7 @@ export class Coverage {
       all, usable, latest: all.at(-1), unclearAt, unclear, turns, newAt, newSince, isEnough, isShownAgain, wentBack, knowsSides,
       isPhoneStill: wentAway < MOVED, hasWalked: cameWalking || movedAt > restAt, isCovered: isCovered && !unclear, isKnownSide,
       resting: before && before.rest !== all.find(({ state }) => state === 'clear')!.rest ? counts.get(before.rest) : undefined,
+      isHalfShown: turns > 0 && before !== undefined && sides.get(before.lay)!.shown < SHOWN_AGAIN,
       isThin: turns > 0 && before !== undefined && !usable.has(before.rest),
       located: largest.seen, shown: shownBy(sides), isRound: filmed.some((lay) => lay.isRound) && !this.blind,
     };

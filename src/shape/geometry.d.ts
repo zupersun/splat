@@ -7,6 +7,10 @@ declare module 'splat.js/geometry' {
   export function estimateE(first: [number, number][], second: [number, number][], numbers: number[]): { E: ArrayLike<number>; U: ArrayLike<number>; V: ArrayLike<number> } | null;
   /** How far off a match is, squared. */
   export function sampsonError2(E: ArrayLike<number>, first: [number, number], second: [number, number]): number;
+  /** The one of these motions with the most places in front of both cameras, with the share that is, and the angle at which half of them are seen from the two cameras. */
+  export function selectPose(motions: { R: number[]; t: V }[], first: [number, number][], second: [number, number][], numbers: number[]): { R: number[]; t: V; goodFrac: number; medianAngle: number } | null;
+  /** Directions that a symmetric table of n by n numbers only makes longer, as columns, and by how much, the most first. */
+  export function jacobiEigen(table: number[], n: number): { vals: Float64Array; vecs: Float64Array };
   export function makeRng(seed: number): () => number;
   /** From three points and the directions in which one camera sees them. C is where the camera is. */
   export function p3pBearings(points: V[], directions: V[]): { R: number[]; C: V }[];

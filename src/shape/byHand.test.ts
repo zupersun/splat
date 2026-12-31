@@ -29,3 +29,9 @@ it('believes nothing when one of the positions shows something else', () => {
   const other = filmed([0, 70, 135, 230], [0.5, 0.15, 0.5]);
   expect(turnedByHand({ ...box, others: [box.others[0], other.others[1], box.others[2]] }).ways).toBeNull();
 }, 120_000);
+
+it('lays nothing again where hardly any of what it shows was filmed, as anything fits there', () => {
+  const turns = [0, 41, 96, 141, 181];
+  const { ways } = turnedByHand(filmed(turns, [0.5656, 0.4816, 0.5283]));
+  ways?.forEach((way, i) => { if (way) expect(degreesApart(way.R, spun(turns[i + 1]).R)).toBeLessThan(10); });
+}, 120_000);

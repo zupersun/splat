@@ -6,7 +6,8 @@ import type { Grid } from './grid';
 import type { Points } from './surface';
 
 /** Surroundings are looked at this many cubes of the grid far, and count less further out. */
-const [REACH, FADE] = [4, 9];
+const REACH = 4;
+const FADE = 9;
 /** Facings further apart than this cosine, 30 degrees, belong to different sides of an edge. */
 const SAME_SIDE = 0.866;
 const ROUNDS = 4;

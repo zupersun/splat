@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Features } from './features';
-import { comparePictures, findPositions, realHands, type Sight } from './positions';
+import { comparePictures, findPositions, handsOn, realHands, type Sight } from './positions';
 import type { Outline } from './shot';
 import { add, dice, move, multiply, scale, turn, turnAround, type Mat3, type Motion, type Vec3 } from './vec';
 
@@ -220,4 +220,11 @@ describe('findPositions', () => {
     const scan = numbers(0, 16).map((i) => sight(i, [], i < 8 ? undefined : { R: cameraAt(i * 6).R, t: add(cameraAt(i * 6).t, turn(cameraAt(i * 6).R, [0.6, 0.5, 0.2])) }));
     expect(findPositions(scan, LENS)).toEqual([numbers(0, 8), numbers(8, 16)]);
   });
+});
+
+it('believes in a hand in up to half of the pictures, as when somebody turns the object bit by bit', () => {
+  const inEvery = (tenth: number) => numbers(0, 60).map((i) => i % 10 < tenth);
+  expect(handsOn([...inEvery(4), true, true])).toEqual([...inEvery(4), true, true]);
+  // So many are more likely warm wood.
+  expect(handsOn(inEvery(6)).some(Boolean)).toBe(false);
 });

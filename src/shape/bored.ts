@@ -17,7 +17,8 @@ const SMALL = 0.02;
  */
 const SEEN = 0.39;
 /** How far a depth may be from the bottom, in reaches, and how flat it may be seen, as a cosine. */
-const [NEAR, SQUARE] = [0.03, 0.35];
+const NEAR = 0.03;
+const SQUARE = 0.35;
 /** As in `surface.ts`: when a depth is clear, and what it is worth by how many neighbours agree with it. */
 const [CLEAR, WORTH] = [0.12, [0.05, 0.35, 1]];
 /** Points that are looked at on each bottom. */

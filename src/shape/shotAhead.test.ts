@@ -30,7 +30,7 @@ vi.mock('./helpers', () => ({
     end() {}
   },
 }));
-vi.mock('./cameras', () => ({}));
+vi.mock('./cameras', () => ({ PHONE_LENS: 0.9 }));
 vi.mock('./match', () => ({}));
 const { PictureWork } = await import('./pictureWork');
 
@@ -115,7 +115,9 @@ it('lets everybody else have the helpers first', async () => {
   const work = new PictureWork(() => {});
   work.cutOut(input(4), { focal: 800, width: 960, lens, positions: [] });
   await isAt(0);
-  const { pairs } = work as unknown as { pairs: { check(pairs: object[]): Promise<unknown> } };
+  const { pairs, features, matches } = work as unknown as { pairs: { check(pairs: object[]): Promise<unknown> }; features: object[]; matches: Map<number, number[]> };
+  features.push(...[0, 1].map(() => ({ room: { x: [], y: [] }, width: 960, height: 540 })));
+  matches.set(1, []);
   await pairs.check([{ a: 0, b: 1 }]);
   await work.cutFor({ focal: 800, width: 960, lens, positions: [[0, 1, 2, 3]] });
   expect(done).toEqual(['cut 0', 'asked', 'cut 1', 'cut 2', 'cut 3']);

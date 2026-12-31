@@ -15,25 +15,30 @@ const REACH = 6;
 const FADE = 18;
 /** Facings further apart than this cosine, 45 degrees, belong to different sides of an edge. */
 const SAME_SIDE = Math.SQRT1_2;
-const [FACING_ROUNDS, PLACE_ROUNDS] = [4, 4];
+const FACING_ROUNDS = 4;
+const PLACE_ROUNDS = 4;
 /** How much a point counts without any clear depth, and how much of its own facing it keeps. */
-const [UNSURE, OWN] = [0.05, 0.3];
+const UNSURE = 0.05;
+const OWN = 0.3;
 /** How firmly a point is held to where it was measured, compared to its surroundings. */
 const HOLD = 0.05;
 /** An outline shows where a point is when the point is seen this much from the side: the cosine to the line of sight. */
 const FROM_SIDE = 0.2;
 /** The point must lie this close to the outline, in pixels, inside and outside of it. */
-const [WITHIN, BEYOND] = [4, 1.5];
+const WITHIN = 4;
+const BEYOND = 1.5;
 /** The outline must run along the surface there, by this cosine. */
 const ALONG = 0.8;
 /** No other part of the object may stick out further, looked for this many pixels ahead. */
 const AHEAD = 4;
 /** What the outlines are worth, in fully sure depths, and how many must have a say for that. */
-const [OUTLINES, ENOUGH] = [2, 3];
+const OUTLINES = 2;
+const ENOUGH = 3;
 /** Going towards the outlines may cost this share more disagreement between the pictures. */
 const TOLERATED = 0.05;
 /** The new distances reach this many cubes from the surface, and take after points this near most. */
-const [BAND, NEAR] = [3, 1.5];
+const BAND = 3;
+const NEAR = 1.5;
 /** With less than this left of the facings around a cube, something thin has two sides there. */
 const ONE_SIDED = 0.6;
 

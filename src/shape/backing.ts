@@ -6,9 +6,12 @@ import type { View } from './shot';
 /** Looked at in squares of so many pixels. */
 const SQUARE = 3;
 /** The cosine between the directions of two pictures that see about the same, but not from the same place. */
-const [FAR, NEAR] = [0.7, 0.995];
+const FAR = 0.7;
+const NEAR = 0.995;
 /** Two pictures agree about a spot up to this difference, in reaches, and do not from the second on. Beyond the third it is another part of the object. */
-const [SAME, DIFFERS, OTHER_PART] = [0.02, 0.08, 0.4];
+const SAME = 0.02;
+const DIFFERS = 0.08;
+const OTHER_PART = 0.4;
 /** What a spot is worth that no other picture shows. */
 const ALONE = 0.3;
 

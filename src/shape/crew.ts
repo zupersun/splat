@@ -4,7 +4,8 @@
 
 import { turnedByHand, type ByHand } from './byHand';
 import { evenFacings } from './facings';
-import { improve, judge, settleTogether, type Side, type Verdict, type Worth } from './fit';
+import { improve, judge, misfitOf, settleTogether, type Side, type Verdict, type Worth } from './fit';
+import { skinIn, type Seen } from './inTurn';
 import { checkPair, type PairToCheck } from './pairCheck';
 import { comparePictures } from './positions';
 import type { CutShot, ShotOrder } from './shot';
@@ -17,11 +18,13 @@ export type Piece =
   | { kind: 'improve'; a: number; b: number; start: Motion; rounds: number }
   | { kind: 'judge'; a: number; b: number; motion: Motion }
   | { kind: 'settle'; sides: number[]; start: Motion[]; tries: number; spread: number; worth: Worth }
+  | { kind: 'misfit'; sides: number[]; motions: Motion[]; worth: Worth }
   | { kind: 'shot'; order: ShotOrder }
   | { kind: 'compare'; pictures: Parameters<typeof comparePictures>[0]; only?: number }
   | { kind: 'check'; pairs: PairToCheck[] }
   | { kind: 'lay'; known: Known; strays: Stray[] }
   | { kind: 'byHand'; positions: ByHand }
+  | ({ kind: 'skin' } & Seen)
   | { kind: 'facings'; grid: Parameters<typeof evenFacings>[0]; points: Points };
 
 type Outcome<P extends Piece> = P extends { kind: 'improve' }
@@ -30,17 +33,21 @@ type Outcome<P extends Piece> = P extends { kind: 'improve' }
     ? Verdict
     : P extends { kind: 'settle' }
       ? Motion[]
-      : P extends { kind: 'compare' }
-        ? ReturnType<typeof comparePictures>
-        : P extends { kind: 'check' }
-          ? ReturnType<typeof checkPair>[]
-          : P extends { kind: 'lay' }
-            ? ReturnType<typeof layAll>
-            : P extends { kind: 'byHand' }
-              ? ReturnType<typeof turnedByHand>
-              : P extends { kind: 'facings' }
-                ? Float32Array
-                : CutShot | null;
+      : P extends { kind: 'misfit' }
+        ? number
+        : P extends { kind: 'compare' }
+          ? ReturnType<typeof comparePictures>
+          : P extends { kind: 'check' }
+            ? ReturnType<typeof checkPair>[]
+            : P extends { kind: 'lay' }
+              ? ReturnType<typeof layAll>
+              : P extends { kind: 'byHand' }
+                ? ReturnType<typeof turnedByHand>
+                : P extends { kind: 'skin' }
+                  ? ReturnType<typeof skinIn>
+                  : P extends { kind: 'facings' }
+                    ? Float32Array
+                    : CutShot | null;
 
 export interface Crew {
   /** What the next pieces are about. Forgets the sides before. */
@@ -55,9 +62,11 @@ export type PlainPiece = Exclude<Piece, { kind: 'shot' }>;
 export function doPiece(sides: Side[], piece: PlainPiece): Outcome<PlainPiece> {
   if (piece.kind === 'improve') return improve(sides[piece.a], sides[piece.b], piece.start, piece.rounds);
   if (piece.kind === 'judge') return judge(sides[piece.a], sides[piece.b], piece.motion);
+  if (piece.kind === 'misfit') return misfitOf(piece.sides.map((i) => sides[i]), piece.motions, piece.worth);
   if (piece.kind === 'compare') return comparePictures(piece.pictures, piece.only);
   if (piece.kind === 'check') return piece.pairs.map(checkPair);
   if (piece.kind === 'byHand') return turnedByHand(piece.positions);
+  if (piece.kind === 'skin') return skinIn(piece);
   if (piece.kind === 'facings') return evenFacings(piece.grid, piece.points);
   if (piece.kind === 'lay') return layAll(piece.known, piece.strays);
   return settleTogether(piece.sides.map((i) => sides[i]), piece.start, piece.tries, piece.spread, piece.worth);

@@ -28,7 +28,8 @@ export interface Reflections {
 export const buffersOf = (kept?: Reflections) => (kept ? [kept.pixels, kept.cameras, kept.from, kept.seen].map(({ buffer }) => buffer) : []);
 
 /** The most pictures and their size: 10.5 MB. Larger ones came closer to pictures that were held back by 0.25 dB at most. */
-const [MOST, PIXELS] = [40, 256];
+const MOST = 40;
+const PIXELS = 256;
 /** Fewer than this leave most directions to the paint. */
 const FEWEST = 8;
 /** Numbers of 32 bits for each splat. */
@@ -36,9 +37,12 @@ export const WORDS = Math.ceil(MOST / 32);
 /** Splats in a row of the texture that says which pictures show them. */
 export const ROW = 2048;
 /** From so close to the outline on, as shares of the picture's size, a picture is trusted a little, and fully at the second. */
-const [EDGE, INSIDE] = [1 / 240, 1 / 48];
+const EDGE = 1 / 240;
+const INSIDE = 1 / 48;
 /** Outline values up to here are surely beside the object, and one in so many pixels is enough. With fewer than these nothing can be told. */
-const [BESIDE, EVERY, ENOUGH] = [4, 5, 200];
+const BESIDE = 4;
+const EVERY = 5;
+const ENOUGH = 200;
 /** The table's colour is that of a rather bright spot, so that shadows do not count. */
 const BRIGHT = 0.7;
 /**
@@ -48,7 +52,9 @@ const BRIGHT = 0.7;
  */
 const WEAK = 0.2;
 /** The share of the object that counts as its brightest spots, the outline value from which on a pixel is surely on it, and that one in so many is looked at. */
-const [BRIGHTEST, ON, SOME] = [0.03, 250, 37];
+const BRIGHTEST = 0.03;
+const ON = 250;
+const SOME = 37;
 /** What each colour adds to brightness, as in ground.ts. */
 const BRIGHTNESS = [0.3, 0.6, 0.1];
 

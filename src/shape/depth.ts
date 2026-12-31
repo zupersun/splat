@@ -1,7 +1,7 @@
 // How far away the object is at every pixel of every picture, found by
 // comparing the picture with its neighbours. Runs on the graphics chip.
 
-import { DEPTH_SHADER, MAX_DISTANCES, NEIGHBOURS } from './depth.wgsl';
+import { AT_ONCE, DEPTH_SHADER, MAX_DISTANCES, NEIGHBOURS } from './depth.wgsl';
 import type { Grid } from './grid';
 import type { View } from './shot';
 import { chain, dot, normalize, positionOf, subtract, turn, undo, type Motion, type Vec3 } from './vec';
@@ -20,16 +20,19 @@ export interface DepthMap {
 
 const DISTANCES = 80;
 /** Neighbours are looked for this far around the object, in degrees, and best at IDEAL. */
-const [NEAREST, IDEAL, FARTHEST] = [5, 14, 40];
+const NEAREST = 5;
+const IDEAL = 14;
+const FARTHEST = 40;
 /** Two neighbours closer together than this say the same thing. */
 const TOO_ALIKE = 4;
 /** Another resting position has other light on the object, which is worth this many degrees. */
 const OTHER_LIGHT = 12;
 /** Cost of a small and of a large step in depth between two pixels. */
-const [BEND, JUMP] = [0.03, 0.6];
+const BEND = 0.03;
+const JUMP = 0.6;
 /** Two depths this close together, in reaches, are the same place. */
 const SAME = 0.03;
-/** Bytes of the Job struct. */
+/** Bytes of the Job struct, of which there is one for each of the pictures measured at once. */
 const JOB_BYTES = 112 + NEIGHBOURS * 64;
 
 /** Depths that were measured before, by number of the picture. */
@@ -58,10 +61,12 @@ export function stillHolds(measured: Measured, pictures: number[], views: View[]
 }
 /** Share of a picture's depths that may lie where the object cannot be, by finer outlines or those of new pictures. Mostly it is under 0.01, and where it was 0.04 to 0.16 the surface got worse. */
 const OUTSIDE = 0.03;
+/** Other work fills this share of the time that the graphics chip needs, so that the chip never waits for it. */
+const BUSY = 0.5;
 /** What rounding may do to a camera. */
 const UNMOVED = 1e-4;
 
-/** `groups` says which resting position each view belongs to. What is `measured` is not measured again, and what is new is added there. Gives nothing once `isWanted` says no, which it is asked after every picture. `meanwhile` is called while the graphics chip is busy with one, and must take less time than that. */
+/** `groups` says which resting position each view belongs to. What is `measured` is not measured again, and what is new is added there. Gives nothing once `isWanted` says no, which it is asked after every few pictures. `meanwhile` is called again and again while the graphics chip is busy, for as long as it says that there is more to do. Each time must take less than one picture. */
 export async function measureDepths(
   device: GPUDevice,
   views: View[],
@@ -70,7 +75,7 @@ export async function measureDepths(
   grid: Grid,
   neighbours: number,
   isWanted: () => boolean = () => true,
-  { pictures: named, measured, log, meanwhile }: { pictures: number[]; measured: Measured; log?: (line: string) => void; meanwhile?: () => void } = { pictures: views.map((_, i) => i), measured: new Map() },
+  { pictures: named, measured, log, meanwhile }: { pictures: number[]; measured: Measured; log?: (line: string) => void; meanwhile?: () => boolean } = { pictures: views.map((_, i) => i), measured: new Map() },
 ): Promise<DepthMap[]> {
   const { size } = views[0];
   const chosen = chooseNeighbours(views, groups, centre, neighbours);
@@ -111,26 +116,26 @@ export async function measureDepths(
     views.forEach((view, i) => {
       device.queue.writeTexture({ texture: pictures, origin: [0, 0, i] }, bytesOf(view), { bytesPerRow: size * 4, rowsPerImage: size }, [size, size, 1]);
     });
-    const cells = size * size * DISTANCES;
+    const cells = size * size * DISTANCES * Math.min(AT_ONCE, missing.length);
     const [cost, total] = [buffer(cells * 4, STORAGE), buffer(cells * 4, STORAGE)];
-    const result = buffer(size * size * 8, STORAGE | COPY_SRC);
+    const result = buffer(size * size * 8 * AT_ONCE, STORAGE | COPY_SRC);
     const read = buffer(size * size * 8 * missing.length, COPY_DST | MAP_READ);
     const bits = new Uint32Array(Math.ceil(grid.allowed.length / 32));
     grid.allowed.forEach((v, i) => { if (v) bits[i >> 5] |= 1 << (i & 31); });
     const allowed = buffer(bits.byteLength, STORAGE | COPY_DST);
     device.queue.writeBuffer(allowed, 0, bits);
-    const job = buffer(JOB_BYTES, UNIFORM | COPY_DST);
+    const jobs = buffer(JOB_BYTES * AT_ONCE, UNIFORM | COPY_DST);
     const steps = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map((step) => {
       const made = buffer(16, UNIFORM | COPY_DST);
       device.queue.writeBuffer(made, 0, new Int32Array([...step, 0, 0]));
       return made;
     });
 
-    const { main, side, compare, settle, choose, wipe } = await programsOf(device);
+    const { main, side, compare, settle, choose } = await programsOf(device);
     const group = device.createBindGroup({
       layout: main,
       entries: [
-        { binding: 0, resource: { buffer: job } },
+        { binding: 0, resource: { buffer: jobs } },
         { binding: 1, resource: pictures.createView({ dimension: '2d-array' }) },
         { binding: 2, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }) },
         ...[cost, total, result, allowed].map((made, i) => ({ binding: i + 3, resource: { buffer: made } })),
@@ -139,8 +144,12 @@ export async function measureDepths(
     const directions = steps.map((made) => device.createBindGroup({ layout: side, entries: [{ binding: 0, resource: { buffer: made } }] }));
 
     const tiles = Math.ceil(size / 8);
-    for (const [place, i] of missing.entries()) {
-      device.queue.writeBuffer(job, 0, describe(views, i, chosen[i], centre, reach, grid));
+    /** How long the pictures before these took, in ms. */
+    let took = 0;
+    let hasMore = !!meanwhile;
+    for (let from = 0; from < missing.length; from += AT_ONCE) {
+      const some = missing.slice(from, from + AT_ONCE);
+      some.forEach((i, n) => device.queue.writeBuffer(jobs, n * JOB_BYTES, describe(views, i, chosen[i], centre, reach, grid)));
       const pass = (work: (pass: GPUComputePassEncoder) => void, copy = false) => {
         const encoder = device.createCommandEncoder();
         const made = encoder.beginComputePass();
@@ -148,30 +157,28 @@ export async function measureDepths(
         made.setBindGroup(1, directions[0]);
         work(made);
         made.end();
-        if (copy) encoder.copyBufferToBuffer(result, 0, read, place * size * size * 8, size * size * 8);
+        if (copy) encoder.copyBufferToBuffer(result, 0, read, from * size * size * 8, some.length * size * size * 8);
         device.queue.submit([encoder.finish()]);
       };
       pass((p) => {
         p.setPipeline(compare);
-        p.dispatchWorkgroups(tiles, tiles);
+        p.dispatchWorkgroups(tiles, tiles, some.length);
       });
       pass((p) => {
-        p.setPipeline(wipe);
-        const needed = Math.ceil(cells / 64);
-        const across = Math.min(1024, needed);
-        p.dispatchWorkgroups(across, Math.ceil(needed / across));
         p.setPipeline(settle);
         for (const direction of directions) {
           p.setBindGroup(1, direction);
-          p.dispatchWorkgroups(Math.ceil((2 * size) / 16));
+          p.dispatchWorkgroups(Math.ceil((2 * size) / 16), 1, some.length);
         }
         p.setPipeline(choose);
-        p.dispatchWorkgroups(tiles, tiles);
+        p.dispatchWorkgroups(tiles, tiles, some.length);
       }, true);
-      // One picture at a time: iPhones give up on a graphics chip with a long queue.
+      // No more than these at a time: iPhones give up on a graphics chip with a long queue.
+      const began = performance.now();
       const isMeasured = device.queue.onSubmittedWorkDone();
-      meanwhile?.();
+      for (let n = 0; hasMore && (took ? performance.now() - began < took * BUSY : n < some.length); n++) hasMore = meanwhile!();
       await isMeasured;
+      took = performance.now() - began;
       if (!isWanted()) break;
     }
     for (const _ of watched) {
@@ -214,7 +221,7 @@ export function shareOutside(depth: Float32Array, { camera, size }: View, { side
   return all ? outside / all : 0;
 }
 
-type Programs = { main: GPUBindGroupLayout; side: GPUBindGroupLayout } & Record<'compare' | 'settle' | 'choose' | 'wipe', GPUComputePipeline>;
+type Programs = { main: GPUBindGroupLayout; side: GPUBindGroupLayout } & Record<'compare' | 'settle' | 'choose', GPUComputePipeline>;
 /** Kept, because depth is measured once for every resting position and again for all together. */
 const programs = new WeakMap<GPUDevice, Promise<Programs>>();
 
@@ -243,10 +250,10 @@ async function compile(device: GPUDevice): Promise<Programs> {
   });
   const side = device.createBindGroupLayout({ entries: [{ binding: 0, visibility, buffer: {} }] });
   const layout = device.createPipelineLayout({ bindGroupLayouts: [main, side] });
-  const [compare, settle, choose, wipe] = await Promise.all(
-    ['compare', 'settle', 'choose', 'wipe'].map((entryPoint) => device.createComputePipelineAsync({ layout, compute: { module, entryPoint } })),
+  const [compare, settle, choose] = await Promise.all(
+    ['compare', 'settle', 'choose'].map((entryPoint) => device.createComputePipelineAsync({ layout, compute: { module, entryPoint } })),
   );
-  return { main, side, compare, settle, choose, wipe };
+  return { main, side, compare, settle, choose };
 }
 
 function bytesOf({ size, rgb, outline }: View): Uint8Array<ArrayBuffer> {

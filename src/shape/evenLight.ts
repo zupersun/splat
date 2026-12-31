@@ -8,7 +8,9 @@ import type { Paint } from './paint';
 import type { Points } from './surface';
 
 /** How far apart neighbours are looked for, and how near or far they may then be, in steps. */
-const [REACH, NEAREST, FARTHEST] = [12, 2, 21];
+const REACH = 12;
+const NEAREST = 2;
+const FARTHEST = 21;
 /** The sharpest bend that counts, as its radius in steps. Where it is sharper, at an edge, the colours of its two sides run into each other. */
 const SHARPEST = 25;
 /** Points that are compared with a neighbour. */

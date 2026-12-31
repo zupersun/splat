@@ -4,9 +4,9 @@ import type { Quaternion } from '../capture/motion';
 import type { Outline } from './shot';
 
 /** `ahead` is what was found in the picture before. */
-export type FeatureJob = { picture: Blob; solvePixels: number; ahead?: Sightings } & ({ kind: 'sightings'; held?: Quaternion; aim: Aim } | { kind: 'features'; outline: Outline | null });
+export type FeatureJob = { picture: Blob; solvePixels: number; ahead?: Sightings } & ({ kind: 'sightings'; held?: Quaternion; aim: Aim } | { kind: 'whole' } | { kind: 'features'; outline: Outline | null });
 /** `took` says how long each part of the work took. */
-export type FeatureAnswer = ({ features: PictureFeatures; /** What stands out in the whole picture, when that was not known yet. */ whole?: Sightings } | { sightings: Sightings; look: Look } | { problem: string }) & { took: string };
+export type FeatureAnswer = ({ features: PictureFeatures; /** What stands out in the whole picture, when that was not known yet. */ whole?: Sightings } | { sightings: Sightings; look: Look } | { whole: Sightings } | { problem: string }) & { took: string };
 
 /** For a scan that is filmed on later: asks for what was worked out about its sides, or gives that back. */
 export type GuideNote = { kind: 'leave' } | { kind: 'take up'; findings: Findings };
@@ -41,6 +41,10 @@ self.onmessage = async ({ data: job }: MessageEvent<FeatureJob | GuideNote>) => 
         const look = sides.add(sightings, smallCopy(image), job.held, job.aim);
         onPart('side');
         answer = { sightings, look, took: took() };
+      } else if (job.kind === 'whole') {
+        const whole = findSightings(image, job.solvePixels);
+        onPart('landmarks');
+        answer = { whole, took: took() };
       } else {
         const { whole, ...features } = findFeatures(image, job.outline, job.solvePixels, job.ahead, onPart);
         answer = { features, ...(whole !== job.ahead && { whole }), took: took() };

@@ -10,11 +10,12 @@
 // cameras, and what fits the outlines contradicts hundreds of its matches.
 
 import type { SolvedScan } from './cameras';
+import { bend } from './bend';
 import { spread, type Middle } from './fit';
 import type { PictureFeatures } from './features';
 import { learnPoints, placeBy, toKnown, type Pair, type Point } from './mend';
 import { middleOf, planesOff, type Eye } from './planes';
-import { eyeIn, largeOnes, lineBetween, offLine, OUTLINES, straightRays, type Sight } from './positions';
+import { eyeIn, largeOnes, lineBetween, offLine, OUTLINES, SMALLEST, straightRays, type Sight } from './positions';
 import { add, dot, length, multiply, normalize, positionOf, scale, solveSystem, STILL, subtract, transpose, turn, turnAround, type Mat3, type Motion, type Vec3 } from './vec';
 
 /** How cameras are moved: turned and made larger about the middle of the object, then slid. */
@@ -30,7 +31,7 @@ const WAYS = 7;
 /** Pixels off its line within which a match agrees, as everywhere. */
 const OFF = 3;
 /** With fewer the room says nothing, and what fits the outlines may be a turn. Places with 12 to 16 were wrong, those with 24 or more right, see mend.ts. */
-const FEWEST = 24;
+export const FEWEST = 24;
 /** With so many the room holds the cameras, and looking for another place only takes time. Between the positions of nine real scans with turns there were 3182 or more, across gaps 1235 at most. */
 const FIRM = 2000;
 /** The share of those that agreed before, or in another place, that must agree. */
@@ -40,12 +41,14 @@ const LARGER = 1.5;
 /** Matches across that are looked at. More say the same. */
 const MOST = 400;
 /** What planes are usually off, in reaches, and matches, in pixels. */
-const [PLANES, PIXELS] = [0.01, 1];
+const PLANES = 0.01;
+const PIXELS = 1;
 /** Beyond so many times as much, it is likely a mistake. */
 const RAGGED = 3;
 /** By outlines alone first, from far to near, then by both. */
 const [ALONE, BOTH] = [[5, 5, 3, 3, 2, 1.5, 1, 1], 12];
-const [STEP, LARGEST] = [1e-4, 0.2];
+const STEP = 1e-4;
+const LARGEST = 0.2;
 
 /** A match between a camera that stays and one that is moved. */
 interface Across {
@@ -63,7 +66,7 @@ interface Room {
   rays: Vec3[][];
 }
 
-function roomIn({ cameras, focal, width, height, lens }: SolvedScan, sure: Pair[], features: (PictureFeatures | null)[]): Room {
+export function roomIn({ cameras, focal, width, height, lens }: SolvedScan, sure: Pair[], features: (PictureFeatures | null)[]): Room {
   const camera = new Map(cameras.map((one) => [one.picture, one]));
   const rays = features.map((one, i) => (one && camera.has(i) ? straightRays(one.room, focal, width, height, lens) : []));
   const held = sure.filter(({ a, b }) => camera.has(a) && camera.has(b)).map((pair) => {
@@ -233,6 +236,16 @@ function step(by: Swing, { reach }: Middle, kinds: { off: (by: Swing) => (number
 
 /** A position is still whole when this share of its pictures is together. */
 const WHOLE = 0.8;
+/** Or this one, when every camera was moved by itself. The film may come back round at the end, and the last few pictures then still lie a little beside the first ones. */
+const MOSTLY = 2 / 3;
+/** With every camera moved by itself, this share of what agreed has to agree still. Where the object lay still it was 0.984 or more. */
+const BENT = 0.98;
+/** And this share for each picture that is new in a position. There it was 0.86 or more. */
+const EACH = 0.8;
+/** Fewer matches across than this do not tell a bend from a turn, as every camera gives way a little. With 150 left on purpose, turned objects were taken for lying still, with 300 none was. */
+const TELL = 200;
+/** Fewer pictures than this are not worth the time. */
+export const WORTH_IT = 3;
 
 export interface Lying {
   solved: SolvedScan;
@@ -240,27 +253,76 @@ export interface Lying {
   /** As stillGroups gives them, for these cameras. */
   groups: number[][];
 }
+export type Find = (sights: Sight[], solved: SolvedScan) => number[][];
 
-/** Moves cameras for as long as that shows two positions to be one, by `find`, and the largest position grows. Gives back the same when it never does. */
-export function withoutHinges(lying: Lying, sure: Pair[], features: (PictureFeatures | null)[], find: (sights: Sight[], solved: SolvedScan) => number[][], log: (line: string) => void = () => {}): Lying {
+export const seenBy = (solved: SolvedScan, sights: Sight[], find: Find): Lying => {
+  const camera = new Map(solved.cameras.map((one) => [one.picture, one]));
+  const next = sights.map((sight) => ({ ...sight, ...camera.get(sight.picture)! }));
+  return { solved, sights: next, groups: find(next, solved) };
+};
+export const fitOf = (held: Held[]) => held.reduce((sum, { fit }) => sum + fit, 0);
+export const countOf = (held: Pair[]) => held.reduce((sum, { agreeing }) => sum + agreeing.length / 2, 0);
+export const longest = (groups: number[][]) => groups.reduce<number[]>((most, group) => (group.length > most.length ? group : most), []);
+
+/**
+ * Moves cameras for as long as that shows two positions to be one, by `find`, and the largest position grows. Then
+ * the largest one gets the pictures that belong to it by the room and lie a little beside it. Gives back the same
+ * when nothing changes.
+ */
+export function withoutHinges(lying: Lying, sure: Pair[], features: (PictureFeatures | null)[], find: Find, log: (line: string) => void = () => {}): Lying {
   const { solved, sights, groups } = lying;
   const bySize = largeOnes(groups).sort((a, b) => b.length - a.length);
-  if (bySize.length < 2) return lying;
   const room = roomIn(solved, sure, features);
   const named = (group: number[]) => `${sights[group[0]].picture}-${sights[group.at(-1)!].picture}`;
+  const isOne = (found: number[][], both: number[][], share: number) => found.some((group) => both.every((some) => some.filter((n) => group.includes(n)).length >= some.length * share));
   for (const [i, stay] of bySize.entries()) {
     for (const go of bySize.slice(i + 1)) {
-      const swung = swing(solved, sights, [stay, go], room);
-      if (!swung) continue;
-      const camera = new Map(swung.cameras.map((one) => [one.picture, one]));
-      const next = sights.map((sight) => ({ ...sight, ...camera.get(sight.picture)! }));
-      const found = find(next, swung);
-      const together = found.some((group) => [stay, go].every((some) => some.filter((n) => group.includes(n)).length >= some.length * WHOLE));
+      const goes = sidesOf([stay, go].map((group) => group.map((n) => sights[n].picture)), room.held);
+      const between = (held: Held[]) => held.filter(({ a, b }) => goes.has(a) && goes.has(b) && goes.get(a) !== goes.get(b));
       // Of a scan in four pieces, two small ones went together and were left out as one, where before one of them had been of use by itself.
-      if (!together || !found.some((group) => group.length > bySize[0].length)) continue;
+      const isBetter = ({ groups: found }: Lying, share: number) => isOne(found, [stay, go], share) && longest(found).length > bySize[0].length;
+      const swung = swing(solved, sights, [stay, go], room);
+      let next = swung && seenBy(swung, sights, find);
+      if (!next || !isBetter(next, WHOLE)) {
+        // The film came back round at the end, or one side is bent itself. Then nothing that is moved as a whole fits.
+        const count = countOf(between(room.held));
+        if (count < TELL || count > FIRM) continue;
+        const bent = bend(swung ?? solved, sights, [...stay, ...go], sure, features);
+        const { held } = roomIn(bent, sure, features);
+        const across = Math.max(fitOf(between(room.held)), swung ? fitOf(between(roomIn(swung, sure, features).held)) : 0);
+        if (fitOf(held) < BENT * fitOf(room.held) || fitOf(between(held)) < BENT * across) continue;
+        next = seenBy(bent, sights, find);
+        if (!isBetter(next, MOSTLY)) continue;
+      }
       log(`${named(go)} was only seen from elsewhere than it seemed, and lies as in ${named(stay)}`);
-      return withoutHinges({ solved: swung, sights: next, groups: found }, sure, features, find, log);
+      return withoutHinges(next, sure, features, find, log);
     }
   }
-  return lying;
+  return withLoose(lying, room, sure, features, find, log);
+}
+
+/** The pictures that the room holds to the largest position, though not firmly, may lie beside it only because the cameras are bent on the way there. */
+function withLoose(lying: Lying, { held }: Room, sure: Pair[], features: (PictureFeatures | null)[], find: Find, log: (line: string) => void): Lying {
+  const { solved, sights, groups } = lying;
+  const largest = longest(groups);
+  if (largest.length < SMALLEST || sights.length - largest.length < WORTH_IT) return lying;
+  const inLargest = new Set(largest.map((n) => sights[n].picture));
+  const matches = (group: number[]) => {
+    const own = new Set(group.map((n) => sights[n].picture));
+    return countOf(held.filter(({ a, b }) => (own.has(a) && inLargest.has(b)) || (own.has(b) && inLargest.has(a))));
+  };
+  const loose = groups.filter((group) => group !== largest && group.length < SMALLEST && matches(group) >= FEWEST).flat();
+  if (loose.length < WORTH_IT || matches(loose) < TELL || matches(loose) > FIRM) return lying;
+  const bent = bend(solved, sights, [...largest, ...loose], sure, features);
+  const now = roomIn(bent, sure, features).held;
+  if (fitOf(now) < BENT * fitOf(held)) return lying;
+  const next = seenBy(bent, sights, find);
+  const grown = longest(next.groups);
+  const kept = new Set(largeOnes(next.groups).flat());
+  if (grown.length <= largest.length || largeOnes(groups).flat().some((n) => !kept.has(n))) return lying;
+  const fitWith = (all: Held[], picture: number) => fitOf(all.filter(({ a, b }) => a === picture || b === picture));
+  const added = grown.filter((n) => !largest.includes(n)).map((n) => sights[n].picture);
+  if (added.some((picture) => fitWith(now, picture) < EACH * fitWith(held, picture))) return lying;
+  log(`${added.join(', ')} were only seen from a little beside where it seemed, and lie as in ${sights[largest[0]].picture}-${sights[largest.at(-1)!].picture}`);
+  return next;
 }

@@ -11,14 +11,16 @@ import type { View } from './shot';
 import { pointsOn } from './surface';
 
 /** Changes thinner than this many cubes are not asked about, and neither are those of fewer cubes. */
-const [THICK, SMALLEST] = [1.8, 25];
+const THICK = 1.8;
+const SMALLEST = 25;
 /**
  * Pictures may differ this much about a filled place, in logarithms of brightness. They did by 0.010 to 0.025 over
  * holes that were none, in three scans of two white cases, and by 0.050 to 0.055 over the insides of two cups, in three scans.
  */
 const NEARLY_AGREE = 0.035;
 /** Cubes around a change that belong to it, and points to look at on each. */
-const [AROUND, LOOKED_AT] = [2, 600];
+const AROUND = 2;
+const LOOKED_AT = 600;
 /** What a point looks into is this many cubes ahead of it. */
 const INTO = 1.5;
 

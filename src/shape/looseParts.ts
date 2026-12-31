@@ -24,7 +24,9 @@ export interface Outlined extends Motion {
 }
 
 /** Places tried in each part, and along the line of sight through each, and pictures that they are looked for in. */
-const [PLACES, DEPTHS, PICTURES] = [24, 24, 30];
+const PLACES = 24;
+const DEPTHS = 24;
+const PICTURES = 30;
 /** From nearly the same spot anything beside the object looks right. As a cosine, 10 degrees. */
 const NEAR_BY = 0.985;
 /** A part stays when at least this share as many pictures bear it out as the largest part of the same picture. */

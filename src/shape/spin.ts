@@ -14,9 +14,11 @@ import { add, chain, cross, length, scale, solveSystem, STILL, undo, type Motion
  */
 const UNSURE = 8;
 /** Degrees that a position may be off, and the steps in which that is tried. */
-const [WIDE, STEP] = [12, 1];
+const WIDE = 12;
+const STEP = 1;
 /** Only a clearly better turn, in degrees and in how alike the prints are, is believed. The outlines and details are more exact than this step. */
-const [WORTH_IT, BETTER] = [1, 0.02];
+const WORTH_IT = 1;
+const BETTER = 0.02;
 
 /** Better `motions`, or null when there is nothing to improve. `sure` comes from lineUpOutlines. */
 export function spinByPrint(sides: Side[], motions: Motion[], middle: Middle, sure: Float64Array): Motion[] | null {

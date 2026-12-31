@@ -62,7 +62,8 @@ const PAINTERS = 5;
 /** Half the longer side becomes this long in the file. */
 const HALF = 1;
 /** In steps, the distance between neighbouring splats. */
-const [WIDE, THIN] = [0.8, 0.1];
+const WIDE = 0.8;
+const THIN = 0.1;
 /**
  * Behind the front lie a layer in its colours, so that nothing shines through
  * the seams, and the plain back. Both need fewer splats. Viewers draw splats
@@ -146,7 +147,9 @@ function wholeBox(on: Uint8Array, columns: number, rows: number): Uint8Array<Arr
   return on.map((_, i) => (i % columns >= left && i % columns <= right && Math.floor(i / columns) >= top && Math.floor(i / columns) <= bottom ? 1 : 0)) as Uint8Array<ArrayBuffer>;
 }
 
-const [BEYOND, OFF, ON] = [0, 1, 2];
+const BEYOND = 0;
+const OFF = 1;
+const ON = 2;
 
 interface Look {
   /** What this picture says about each spot: BEYOND its edge, OFF the sheet or ON it. */

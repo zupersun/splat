@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { disagreement } from './agreement';
+import { disagreement, median } from './agreement';
 import { distanceToOutline } from './grid';
 import { viewOf } from './shot';
 import { ring, shoot, trueDepths } from './testBox';
@@ -30,4 +30,11 @@ it('overlooks that whole pictures are nearer or farther, where that is allowed',
 
 it('says nothing about too few spots', () => {
   expect(disagreement(right.slice(0, 1), views.slice(0, 1), edges.slice(0, 1), 0.7, false)).toBe(Infinity);
+});
+
+it('finds the same middle as sorting does', () => {
+  for (let n = 1; n < 200; n++) {
+    const list = Float64Array.from({ length: n }, (_, i) => (n % 3 ? Math.sin(i * 37.7 + n) : Math.round(3 * Math.sin(i * 37.7 + n))));
+    expect(median(list.slice())).toBe(list.slice().sort()[n >> 1]);
+  }
 });

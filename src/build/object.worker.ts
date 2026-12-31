@@ -7,7 +7,7 @@ import type { WindowGuess } from '../shape/guessed';
 import { buildObject, buildSheet, solveObject, solveWith, type BuildSettings, type SolvedObject, type SolveInput, type SolveStep } from '../shape/fromScan';
 import type { Sightings } from '../shape/features';
 import { keeperOf } from '../shape/kept';
-import type { MakeStep } from '../shape/makeObject';
+import type { MakeStep, Stay } from '../shape/makeObject';
 import { PictureWork, type Given } from '../shape/pictureWork';
 import { Rehearsal } from '../shape/rehearsal';
 import { buffersOf, type Reflections } from '../shape/reflections';
@@ -26,6 +26,7 @@ export type Guesses = (WindowGuess | null | undefined)[];
 /** About the pictures of the next job, which is to solve them. The first one says which scan they are of, the last one that these may have been all. */
 export type Note =
   | { kind: 'scan'; scanId: number }
+  | { kind: 'waiting'; index: number; waiting: Omit<Given, 'outline'> }
   | { kind: 'picture'; index: number; given: Given }
   | { kind: 'sightings'; index: number; sightings: Sightings }
   | { kind: 'turned' }
@@ -39,6 +40,7 @@ export interface Built {
   start: Vec3;
   /** See Made. */
   leftOut: number;
+  stays: Stay[];
   open: boolean;
   unseen: number;
   filled: number;
@@ -81,6 +83,7 @@ scope.onmessage = async ({ data: job }) => {
     work.isTurned = true;
     return;
   }
+  if (job.kind === 'waiting') return work.expect(job.index, job.waiting);
   if (job.kind === 'over') return work.hurry();
   if (job.kind === 'perhaps all') return rehearsal.begin(job.hands, job.turns, job.pauses);
   if (job.kind === 'picture' || job.kind === 'sightings') {
@@ -112,7 +115,7 @@ const FACING: Vec3 = [0, 0.15, 1];
 async function build({ pictures, solved, settings, cut, guesses }: Extract<Job, { kind: 'build' }>): Promise<Built> {
   if (solved.flat) {
     const { splats } = await buildSheet(pictures, solved, solved.flat, settings, progress);
-    return { bytes: await writeSpz(splats), splats: splats.count, start: FACING, leftOut: solved.flat.others, open: false, unseen: 0, filled: 1, positions: 1, pictures: solved.flat.views.length, flat: true };
+    return { bytes: await writeSpz(splats), splats: splats.count, start: FACING, leftOut: solved.flat.others, stays: [], open: false, unseen: 0, filled: 1, positions: 1, pictures: solved.flat.views.length, flat: true };
   }
   const device = await openGraphics();
   const lost = device.lost.then(({ reason, message }): never => {
@@ -128,6 +131,7 @@ async function build({ pictures, solved, settings, cut, guesses }: Extract<Job, 
     splats: made.splats.count,
     start: add(scale(turn(toFile.turn, positionOf(cameras[0])), toFile.scale), toFile.slide),
     leftOut: made.leftOut,
+    stays: made.stays,
     open: made.open,
     unseen: made.unseen,
     filled: made.filled,

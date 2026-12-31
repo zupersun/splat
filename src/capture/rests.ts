@@ -49,7 +49,8 @@ const COMPARABLE = 16;
 /** Every degree between two cameras makes the object look this much less alike. */
 const PER_DEGREE = 0.018;
 /** How alike it usually looks, until this scan has told, and how many pairs of pictures that takes. */
-const [USUAL, ENOUGH_PAIRS] = [0.95, 4];
+const USUAL = 0.95;
+const ENOUGH_PAIRS = 4;
 /** Pictures are taken from different places when these are at least this many degrees apart. */
 const MOVING = 3;
 /** Usual is what all but the most alike quarter of the pairs stay below. A lower share would count the pictures with a hand in. */
@@ -59,7 +60,8 @@ const LEAST_USUAL = 0.7;
 /** This much less alike than usual, and it was touched. */
 const DIFFERENT = 0.12;
 /** More is needed for every degree between the cameras when the landmarks say that it stayed, or at least nothing against it. Something with a lot on it changes quickly while people walk. */
-const [STAYED, NOTHING_ELSE] = [0.03, 0.01];
+const STAYED = 0.03;
+const NOTHING_ELSE = 0.01;
 /** This close to usual, it is a side from before. */
 const SAME = 0.05;
 /** Looking down this many degrees more or less, it is hard to recognise. */
@@ -69,7 +71,8 @@ const AGREE = 15;
 /** Two sides that are further apart than this should not look the same. */
 const ELSEWHERE = 30;
 /** A picture with less than this share of the usual sharpness of the ones just before was taken while the phone swung round. What it shows looks different for that alone. */
-const [SMEARED, JUST_BEFORE] = [0.65, 8];
+const SMEARED = 0.65;
+const JUST_BEFORE = 8;
 /** An older picture is as good to compare with when it is at most this much further away. It shows slow turning better. */
 const AS_GOOD = 2;
 

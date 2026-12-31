@@ -6,8 +6,10 @@ import type { Turned } from '../quarters';
 import type { Shown } from './tapPlace';
 
 /** While the person decides, and while they film. Then the dots matter more. */
-const [BORDER, BORDER_PIXELS] = ['#ffffff', 3];
-const [QUIET, QUIET_PIXELS] = ['rgb(255 255 255 / 0.55)', 1.5];
+const BORDER = '#ffffff';
+const BORDER_PIXELS = 3;
+const QUIET = 'rgb(255 255 255 / 0.55)';
+const QUIET_PIXELS = 1.5;
 /** Darkens everything else, while the person decides. */
 const DIM = 0.5;
 /** Canvas pixels for every pixel of an outline, for a smooth edge. */

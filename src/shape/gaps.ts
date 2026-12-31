@@ -14,20 +14,25 @@ const DOWN = -0.8;
 /** With more than this share of it filmed, it is a side like the others. */
 const FILMED = 0.5;
 /** The plain colour of that side, and of others that nobody filmed: the colours around it, this much of them left, and this dark, like a shadow, but never darker than the last. */
-const [TINT, SHADE, DARKEST] = [0.4, 0.45, 0.16];
+const TINT = 0.4;
+const SHADE = 0.45;
+const DARKEST = 0.16;
 /**
  * An unfilmed area larger than this share of the surface is a side that nobody filmed, not a
  * gap. With 0.2, the back of a mug that was filmed from one side only was smeared with its print.
  */
 const WHOLE_SIDE = 0.05;
 /** Colour creeps this many neighbourhoods into a gap. On a side it fades into the plain colour that soon, which is about 6% of an object's size. */
-const [REACH, FADE] = [40, 12];
+const REACH = 40;
+const FADE = 12;
 /** Facing another way by a right angle counts like this many steps of distance, squared. So two sides meet in the middle of the edge between them. */
 const TURN = 9;
 /** Rounds until that line lies still. */
 const SETTLE = 2;
 /** Rounds of evening out what was filled in, among colours that differ by less than this. Where they differ more, two sides meet, unless both came from the same side: then they may differ by more. */
-const [EVENING, ALIKE, ON_ONE_SIDE] = [4, 0.15, 1];
+const EVENING = 4;
+const ALIKE = 0.15;
+const ON_ONE_SIDE = 1;
 /** One number for a cell. Far fewer cells than this lie along any side of an object. */
 const ALONG = 2 ** 17;
 const keyOf = (x: number, y: number, z: number) => (x * ALONG + y) * ALONG + z;

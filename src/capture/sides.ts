@@ -120,7 +120,8 @@ const UNSEEN_TURN = 45;
 /** Turned this many degrees or more since, a side from earlier means all the way round. */
 const ROUND = 250;
 /** Degrees between two pictures that show whether what is in them is one wall. Closer together everything looks flat. */
-const [FLAT_FROM, FLAT_TO] = [20, 45];
+const FLAT_FROM = 20;
+const FLAT_TO = 45;
 /** Pictures compared for that, landmarks as a share of the picture's width around the object, and how many must fit. */
 const FLAT_TRIES = 8;
 const FLAT_REACH = 0.6;

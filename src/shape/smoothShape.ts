@@ -19,41 +19,52 @@ export interface SmoothShape {
 /** The shape is looked for in cubes twice as large as those of the grid, unless that is coarse itself. */
 const FINE = 96;
 /** Contrast from which a pixel may show print, and from which another picture confirms it. */
-const [PRINT, CONFIRMS] = [0.5, 0.6];
+const PRINT = 0.5;
+const CONFIRMS = 0.6;
 /** As in `surface.ts`: how clear a depth must be, and how many neighbours must agree with it. */
-const [CLEAR, AGREE] = [0.12, 2];
+const CLEAR = 0.12;
+const AGREE = 2;
 /** Pixels to each side from which the facing is taken. */
 const BESIDE = 2;
 /** Print seen flatter than this, as a cosine, says little about where it is. */
-const [FACES, FACES_WELL] = [0.3, 0.35];
+const FACES = 0.3;
+const FACES_WELL = 0.35;
 /**
  * Print shows in every picture that faces it. A highlight wanders over the surface, and is gone in most. So marks
  * count from this share of the pictures on, and fully with all of them.
  */
 const SHOWN = 0.8;
 /** Marks in a cube after which it certainly has print, and how many cubes around that says something about. */
-const [CERTAIN, AROUND] = [2, 2];
+const CERTAIN = 2;
+const AROUND = 2;
 /** Pixels from the outline between which it is followed, and how evenly the distance to it must grow there: 4 is a straight edge. */
-const [OUTSIDE, INSIDE, STRAIGHT] = [-0.2, -1.2, 2.4];
+const OUTSIDE = -0.2;
+const INSIDE = -1.2;
+const STRAIGHT = 2.4;
 /** A line of sight along the outline touches the object somewhere. It says where if the other outlines leave no more than so many cubes of it. */
 const LONGEST = 10;
 /** Lines of sight are looked at in steps of so many cubes. */
 const STRIDE = 0.7;
 /** Marks weigh less than this are left out, and from this on they count fully. */
-const [LEAST, ENOUGH] = [1.5, 6];
+const LEAST = 1.5;
+const ENOUGH = 6;
 /**
  * In a cube on a sharp edge the marks face two ways, and halfway between is wrong for both: flat sides bulged. So
  * the facing counts only where the marks agree: 1 is all alike, a square edge gives 0.9.
  */
-const [EDGE, ALIKE] = [0.9, 0.98];
+const EDGE = 0.9;
+const ALIKE = 0.98;
 /** What it costs to bend, where passing a mark by one cube, or facing another way there, costs 1. */
 const BEND = 0.005;
 /** What it costs to be inside where the outlines rule the object out, and how far outside it should be there. */
-const [WALL, BEYOND] = [0.3, 0.5];
+const WALL = 0.3;
+const BEYOND = 0.5;
 /** Cubes around what the outlines allow that are looked at. Beyond them there is nothing to find. */
 const MARGIN = 2;
 /** The shape is found roughly first, then finer. Each time so many steps, and again with the outlines that it crossed. */
-const [LEVELS, STEPS, ROUNDS] = [3, 60, 3];
+const LEVELS = 3;
+const STEPS = 60;
+const ROUNDS = 3;
 
 /** What lies in each cube, added up: how much, where, and which way it faces. */
 interface Marks {

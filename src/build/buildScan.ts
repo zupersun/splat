@@ -20,6 +20,7 @@ import { shine } from '../shine';
 import type { Vec3 } from '../shape/vec';
 import { pausesIn, type CapturedFrame } from '../store/scanStore';
 import { LEVELS, ROOM_FOR_MODEL } from './levels';
+import { adviceFor, type Advice } from './advice';
 import { whatIsMissing, type Missing } from './missing';
 import { OverallProgress, type BuildStep } from './overallProgress';
 import { runJob } from './runJob';
@@ -51,6 +52,8 @@ export interface BuildStats {
   /** Thin parts are probably missing. */
   gaps: boolean;
   missing: Missing;
+  /** What to do differently next time, if that would help. */
+  advice: Advice | null;
   light: boolean;
 }
 
@@ -141,6 +144,8 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
   if (guesses) phoneLog(`waited ${((performance.now() - waited) / 1000).toFixed(1)} s for guessed depths`);
   const { built } = await runJob({ kind: 'build', pictures, solved, settings: { ...settings, reflections: shine.shown || testingOnPhone ? 'mirrors' : undefined }, cut: ready, guesses: guesses ?? undefined }, signal, report, undefined, onShape && (({ points, up }) => onShape(points, up)));
   const thin = built.filled < MOSTLY_FILLED;
+  const missing = whatIsMissing({ ...built, thin, unused: frames.length - (solved.spared ?? 0) - built.pictures });
+  phoneLog('the phone went around the object by', built.stays.map(({ around, isUsed }) => `${around.toFixed(0)}${isUsed ? '' : ', not used'}`).join('; '));
   return {
     bytes: built.bytes,
     reflections: built.reflections,
@@ -153,7 +158,8 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
       splats: built.splats,
       seconds: saved.seconds + (performance.now() - started) / 1000,
       gaps: thin,
-      missing: whatIsMissing({ ...built, thin, unused: frames.length - (solved.spared ?? 0) - built.pictures }),
+      missing,
+      advice: adviceFor(built.stays, missing),
       light: level > 0,
     },
   };

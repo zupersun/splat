@@ -17,7 +17,8 @@ const DEEP = 1.8;
  * Fewer cubes than this are too few to look at, and more are no hole that depth bored. In
  * the test scans the largest of those had 6,000, and the inside of a mug at least 42,000.
  */
-const [SMALLEST, LARGEST] = [25, 12_000];
+const SMALLEST = 25;
+const LARGEST = 12_000;
 /**
  * Pictures may disagree about a lid by this share of all pattern on it. Over bored holes under print
  * they did by up to 0.22, and over real hollows by 0.32 to 0.88.
@@ -29,17 +30,20 @@ const SHARE = 0.3;
  * mug, 0.08 to 0.35 over other real hollows), and the hole on average this many cubes deep. A
  * shallow one may be real: the recessed top of a can averages 0.8 to 1.4, a hole in a teapot 2.4.
  */
-const [NEARLY_NOTHING, DEEP_ENOUGH] = [0.05, 2];
+const NEARLY_NOTHING = 0.05;
+const DEEP_ENOUGH = 2;
 /**
  * A shallow one was bored if the share is not much too large and the difference smaller still. Four scans of a glossy
  * lid had 0.33 to 0.38 and 0.018 to 0.019 over dents that were none. Neither number is enough by itself: over the top of
  * a can they were 0.37 and 0.048, or 0.69 and 0.035, and over what is left open in a plain cup at least 0.49 and 0.010.
  */
-const [SOME_SHARE, HARDLY_ANYTHING] = [0.43, 0.026];
+const SOME_SHARE = 0.43;
+const HARDLY_ANYTHING = 0.026;
 /** Points to look at on each lid. */
 const LOOKED_AT = 300;
 /** A lid is as round as the surface up to this many cubes around the hollow, seen from this many sides. */
-const [AROUND, SIDES] = [6, 150];
+const AROUND = 6;
+const SIDES = 150;
 /** It overlaps the rim by this many cubes. */
 const RIM = 3;
 

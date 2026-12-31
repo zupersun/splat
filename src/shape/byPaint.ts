@@ -18,7 +18,8 @@ export interface Skin {
 }
 
 /** Pictures of each position, spread evenly, and how large. */
-const [PICTURES, PIXELS] = [8, 192];
+const PICTURES = 8;
+const PIXELS = 192;
 /** Points of each position that are compared. */
 const POINTS = 1200;
 /** The average of a patch is taken out, so that light does not count. This is its size, in reaches. */
@@ -45,7 +46,8 @@ const HOLD = 0.01;
 /** Surfaces seen more slanted than this are too smeared. */
 const SLANTED = 0.25;
 /** Pixels this close to the outline may show what is behind the object, and outline values from which on they do not. */
-const [EDGE, ON] = [2, 200];
+const EDGE = 2;
+const ON = 200;
 /** Added before taking logarithms, so that black stays finite. */
 const DARK = 0.03;
 /** Tiles across a picture when looking for what is in front. */
