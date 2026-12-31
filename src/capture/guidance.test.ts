@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Say } from './coverage';
-import { cameraProblem, chooseHint, guide, GUIDE_TEXT, isBlurred, shareFilmed, type Guidance, type HintInput, type Moment } from './guidance';
+import { cameraProblem, chooseHint, guide, GUIDE_TEXT, isBlurred, nextRound, shareFilmed, shareOfBoth, type Guidance, type HintInput, type Moment, type Round } from './guidance';
 
 const good: HintInput = { brightness: 0.5, texturedFraction: 1, speed: 0.15 };
 
@@ -36,7 +36,8 @@ describe('guide', () => {
     expect(now({ sight: 'gone' })).toBe('lost');
     expect(now({ sight: 'gone', say: 'again', canFinish: true })).toBe('lost');
     expect(now({ hint: 'plain' })).toBe('near');
-    expect(now({ doubt: 'cut' })).toBe('near');
+    expect(now({ doubt: 'aside' })).toBe('near');
+    expect(now({ doubt: 'cut' })).toBe('close');
   });
   it('does not call the hand that turns the object a problem', () => {
     for (const doubt of ['grew', 'shrank'] as const) expect(now({ say: 'turning', doubt })).toBe('move');
@@ -48,8 +49,13 @@ describe('guide', () => {
   });
   it('goes on guiding whoever turned the object after there was enough', () => {
     expect(now({ say: 'settle', canFinish: true })).toBe('move');
+    expect(now({ say: 'settle', canFinish: true, doubt: 'cut' })).toBe('close');
+  });
+  it('sends nobody back from a poster, or while a hand is at the object', () => {
+    for (const say of ['flat', 'turning', 'hold', 'covered'] as const) expect(now({ say, doubt: 'cut' }), say).not.toBe('close');
   });
   it('lets nothing small hide that there is enough', () => {
+    expect(now({ say: 'again', canFinish: true, isOver: true, doubt: 'cut' })).toBe('done');
     expect(now({ say: 'enough', canFinish: true, hint: 'plain', doubt: 'cut' })).toBe('flip');
     expect(now({ say: 'enough', canFinish: true, hint: 'dark' })).toBe('dark');
   });
@@ -58,7 +64,7 @@ describe('guide', () => {
     expect(now({ say: 'more', canFinish: true, lack: 'side' })).toBe('move');
   });
   it('blurs the picture only for what nothing can be captured with', () => {
-    expect((Object.keys(GUIDE_TEXT) as Guidance[]).filter(isBlurred)).toEqual(['slow', 'lost']);
+    expect((Object.keys(GUIDE_TEXT) as Guidance[]).filter(isBlurred)).toEqual(['slow', 'lost', 'close']);
   });
 });
 
@@ -72,6 +78,46 @@ describe('shareFilmed', () => {
   it('is no further than the pictures are', () => {
     expect(shareFilmed(filled(16), 5)).toBeLessThan(0.3);
   });
+});
+
+describe('nextRound', () => {
+  const after = (...says: Say[]) => says.reduce<Round>((round, say) => nextRound(round, { say, canFinish: true }, 40), 'first');
+
+  it('waits until there is enough', () => {
+    for (const say of SAYS) expect(nextRound('first', { say, canFinish: false }, 40)).toBe('first');
+  });
+  it('asks for the flip once, and is over when the bottom was filmed', () => {
+    expect(after('enough')).toBe('asking');
+    expect(after('enough', 'enough')).toBe('asking');
+    expect(nextRound('flipping', { say: 'enough', canFinish: true }, 40)).toBe('flipping');
+    expect(nextRound('flipping', { say: 'turning', canFinish: true }, 40)).toBe('second');
+    expect(after('enough', 'settle', 'settle')).toBe('second');
+    expect(after('enough', 'settle', 'again')).toBe('over');
+  });
+  it('does not ask again after the flip', () => {
+    expect(after('enough', 'turning', 'hold', 'enough')).toBe('over');
+    expect(guide({ hint: 'good', doubt: null, say: 'enough', canFinish: true, wasFlipped: true })).toBe('done');
+  });
+  it('asks nobody who flips it without being asked', () => {
+    expect(after('enough', 'turning')).toBe('second');
+    expect(after('settle')).toBe('second');
+  });
+  it('is over at once for what cannot be flipped', () => {
+    for (const say of ['reached', 'nothing-new', 'missing', 'last-side'] as const) expect(after(say), say).toBe('over');
+  });
+  it('keeps Done, and never holds back a scan that is full', () => {
+    expect(after('reached', 'settle', 'enough')).toBe('over');
+    expect(nextRound('second', { say: 'settle', canFinish: true }, 130)).toBe('over');
+  });
+  it('does not go on because the object is out of the picture', () => {
+    expect(after('enough', 'gone')).toBe('asking');
+  });
+});
+
+it('goes on from two thirds of the line after the flip', () => {
+  expect(shareOfBoth()).toBeCloseTo(2 / 3);
+  expect(shareOfBoth(0.5)).toBeGreaterThan(0.8);
+  expect(shareOfBoth(1)).toBeLessThan(1);
 });
 
 describe('cameraProblem', () => {

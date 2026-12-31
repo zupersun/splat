@@ -5,7 +5,6 @@ import { Construction } from './loading/Construction';
 import { LATER_ON_HOME_PAGE, ON_HOME_PAGE } from './loading/objects/load';
 import { builtByScroll } from './loading/timeline';
 import { useObjects } from './loading/useObjects';
-import { askForScan } from './permissions';
 import { tools } from './scanTools';
 import './home.css';
 
@@ -17,7 +16,7 @@ const PAGES = [
 ] as const;
 
 /** The first screen leaves room at the bottom, where the next part shows. Scrolling there builds an object. */
-export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(asked?: Promise<void>): void }) {
+export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(): void }) {
   const objects = useObjects(ON_HOME_PAGE);
   const [isReady, setReady] = useState(false);
   const later = useObjects(isReady ? LATER_ON_HOME_PAGE : NOTHING_YET);
@@ -44,11 +43,10 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(asked?:
     // On a weak signal another object would hold up what somebody waits for after "Scan now".
     void tools.settled().then(() => setReady(true));
   }, [isShown, canScan]);
-  /** The iPhone's first question comes straight from this tap. If the tools did not arrive, the scan page says so. */
   const scan = (event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    onScan(canScan ? askForScan() : undefined);
+    onScan();
   };
   return (
     <div className="home" data-open={open || undefined}>

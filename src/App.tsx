@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { HomePage } from './HomePage';
 import { CantScan } from './capture/CantScan';
 import { ScanPage } from './capture/ScanPage';
+import { Guide } from './guide/Guide';
 import { useObstacle } from './obstacle';
+import { askForScan } from './permissions';
 
 // The 3D library is large, so only the viewer page downloads it.
 const ViewPage = lazy(() => import('./viewer/ViewPage'));
@@ -16,7 +18,7 @@ const isPublished = import.meta.env.MODE === 'production';
 const pathNow = () => window.location.pathname.replace(/\/+$/, '');
 
 export function App() {
-  /** `isWithin` when the person came from the home page without the page being loaded again. `asked` is what that tap asked for. */
+  /** `isWithin` when the person came from the home page without the page being loaded again. Then the guide comes first, and `asked` is what its last tap asked for. */
   const [{ path, asked, isWithin }, setPage] = useState<{ path: string; asked?: Promise<void>; isWithin?: boolean }>(() => ({ path: pathNow() }));
   const obstacle = useObstacle();
   const isGoingHome = useRef(false);
@@ -31,11 +33,13 @@ export function App() {
     return () => window.removeEventListener('popstate', moved);
   }, []);
   /** Within the page, because an iPhone only asks its questions straight from a tap, and a new page has had none. */
-  const toScan = (asked?: Promise<void>) => {
+  const toScan = () => {
     window.history.pushState(null, '', '/scan');
     window.scrollTo(0, 0);
-    setPage({ path: '/scan', asked, isWithin: true });
+    setPage({ path: '/scan', isWithin: true });
   };
+  /** The iPhone's first question comes straight from this tap. If the tools did not arrive, the scan page says so. */
+  const begin = () => setPage({ path: '/scan', asked: askForScan(), isWithin: true });
   /** Without loading the page again, or an iPhone would ask for the camera again too. */
   const toHome = () => {
     isGoingHome.current = true;
@@ -47,6 +51,7 @@ export function App() {
       return <HomePage canScan={!obstacle} onScan={toScan} />;
     case '/scan':
       if (obstacle && (obstacle !== 'computer' || isWithin || isPublished)) return <CantScan why={obstacle} onBack={isWithin ? toHome : () => window.location.assign('/')} />;
+      if (isWithin && !asked) return <Guide onBegin={begin} onBack={toHome} />;
       return <ScanPage asked={asked} onHome={isWithin ? toHome : undefined} />;
     case '/view':
       return (
