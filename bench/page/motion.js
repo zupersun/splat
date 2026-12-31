@@ -4,7 +4,6 @@ import { randomFrom } from './random.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Y = V(0, 1, 0), RAD = Math.PI / 180;
-export const MOTION_NAMES = ['around', 'turned', 'flipped', 'sloppy', 'steps', 'spun', 'turning', 'late', 'front'];
 const ease = (t) => THREE.MathUtils.smoothstep(t, 0, 1);
 
 /**

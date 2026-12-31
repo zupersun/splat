@@ -394,8 +394,6 @@ const OBJECTS = {
   can: { build: can, flip: [Math.PI / 2, 0, 0] },
   poster: { build: poster, flip: [0, 0, 0] },
 };
-export const OBJECT_NAMES = Object.keys(OBJECTS);
-
 export function makeObject(name) {
   const { build, flip, grip } = OBJECTS[name];
   const inner = build();

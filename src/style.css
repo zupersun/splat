@@ -37,7 +37,7 @@ a { color: inherit; }
   margin: 0 auto;
   padding: max(1.5rem, var(--edge-top)) 1.5rem max(1.5rem, var(--edge-bottom));
 }
-.button, .bar button {
+.button {
   font: inherit;
   font-weight: 600;
   text-align: center;
@@ -88,12 +88,6 @@ a { color: inherit; }
 /* It fills the screen, so an outline around the outside would not be seen. */
 .viewer-canvas:focus-visible { outline-offset: -3px; }
 .viewer-note { position: absolute; inset: 0; display: grid; place-content: center; padding: 2rem; text-align: center; }
-.bar { position: fixed; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; align-items: center; padding: 1rem 1.25rem; pointer-events: none; }
-.bar > * { pointer-events: auto; }
-.bar.top { top: var(--edge-top); justify-content: space-between; }
-.bar.bottom { bottom: var(--edge-bottom); }
-.bar p { flex-basis: 100%; text-align: center; }
-.corner { position: fixed; top: max(1rem, var(--edge-top)); right: 1rem; width: 48px; height: 48px; border: 0; border-radius: 50%; background: rgb(0 0 0 / 0.5); color: #fff; font-size: 1.1rem; cursor: pointer; }
 
 .construction { position: absolute; inset: 0; touch-action: none; cursor: grab; }
 .construction:active { cursor: grabbing; }

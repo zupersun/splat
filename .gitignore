@@ -25,6 +25,9 @@ playwright-report/
 CLAUDE.local.md
 .DS_Store
 
+# What was taken out of the project, and is only kept here
+local/
+
 # Test scans and large media
 test-scans/
 *.zip
@@ -35,9 +38,6 @@ test-scans/
 *.ply
 *.spz
 *.usdz
-
-# Example objects shown on the site
-!public/examples/*.spz
 
 # Computer-made test scans
 bench/out

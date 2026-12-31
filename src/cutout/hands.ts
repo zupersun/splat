@@ -62,17 +62,6 @@ export function handsNear(scan: (Surroundings | null)[]): boolean[] {
   return scan.map((s) => s !== null && largestReach(s, usual + WARMER) >= SMALLEST);
 }
 
-/** The same for work that is done ahead while filming, one picture after another. It knows only what was usual so far. */
-export class HandWatch {
-  private readonly usual: number[] = [];
-
-  add(surroundings: Surroundings | null): boolean {
-    if (!surroundings) return false;
-    this.usual.push(surroundings.usual);
-    return largestReach(surroundings, middle(this.usual) + WARMER) >= SMALLEST;
-  }
-}
-
 /** Size, as a share of the object, of the largest warm patch that touches the object and reaches away from it. */
 function largestReach({ width, warmth, distance, objectSide }: Surroundings, limit: number): number {
   const height = warmth.length / width;
