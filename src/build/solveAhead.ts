@@ -4,7 +4,8 @@
 
 import { handsNear, type Surroundings } from '../cutout/hands';
 import type { Outline } from '../cutout/outliner';
-import { GuessAhead } from '../depth/guessAhead';
+import type { GuessAhead } from '../depth/guessAhead';
+import { startGuessing } from '../depth/trial';
 import { phoneLog } from '../phoneLog';
 import type { Quaternion } from '../capture/motion';
 import type { Sightings } from '../shape/features';
@@ -23,7 +24,7 @@ export class SolveAhead {
   private isTurned = false;
   private isOver = false;
 
-  constructor(scanId: number, readonly guessing = new GuessAhead(phoneLog)) {
+  constructor(scanId: number, readonly guessing: GuessAhead | undefined = startGuessing()) {
     try {
       this.worker = newWorker();
     } catch {
@@ -44,10 +45,10 @@ export class SolveAhead {
 
   /** `behind` is how many pictures still wait for theirs. */
   outline(index: number, picture: Blob, { mask, width, height, around }: Outline, behind = 0): void {
-    if (this.isOver || behind > KEEPING_UP) this.guessing.wait();
-    else this.guessing.goOn();
+    if (this.isOver || behind > KEEPING_UP) this.guessing?.wait();
+    else this.guessing?.goOn();
     this.around[index] = around;
-    this.guessing.add(index, picture, mask && { mask, width, height });
+    this.guessing?.add(index, picture, mask && { mask, width, height });
     this.tell({ kind: 'picture', index, given: { picture, outline: mask && { mask, width, height }, solvePixels: LEVELS[0].solvePixels } });
   }
 
@@ -72,7 +73,7 @@ export class SolveAhead {
   /** Filming is over. What is still to be read is read while the page changes over to the build. */
   over(): void {
     this.isOver = true;
-    this.guessing.wait();
+    this.guessing?.wait();
     this.tell({ kind: 'over' });
   }
 
@@ -88,7 +89,7 @@ export class SolveAhead {
   }
 
   stop(): void {
-    this.guessing.stop();
+    this.guessing?.stop();
     this.stopSolving();
   }
 

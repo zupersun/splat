@@ -28,6 +28,6 @@ it('has them wait after filming, until all outlines are there', () => {
   ahead.over();
   ahead.outline(0, new Blob(), nothing, 0);
   expect(asked()).toEqual([]);
-  ahead.guessing.noMore();
+  ahead.guessing!.noMore();
   expect(asked()).toEqual([0, 'finish']);
 });

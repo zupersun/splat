@@ -8,7 +8,7 @@ import { upFrom } from '../capture/motion';
 import { cutOutObject, type Outline, type Tap } from '../cutout/cutOutObject';
 import type { LiveOutlines } from '../cutout/liveOutlines';
 import type { Outliner, Pick } from '../cutout/outliner';
-import { GuessAhead } from '../depth/guessAhead';
+import { startGuessing } from '../depth/trial';
 import { isSlow } from '../pageSpeed';
 import { phoneLog, testingOnPhone } from '../phoneLog';
 import { ScanProblem } from '../problems';
@@ -93,7 +93,7 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
   /** What the build can start with, when the cameras were only just found. */
   let ready: CutOut | undefined;
   // It takes some memory, so not after memory was short.
-  const guessing = level === 0 ? (live?.options.solving?.guessing ?? new GuessAhead(phoneLog)) : undefined;
+  const guessing = level === 0 ? (live?.options.solving?.guessing ?? startGuessing()) : undefined;
   signal.addEventListener('abort', () => guessing?.stop());
   if (!solved) {
     outliner.keepOpen = true;

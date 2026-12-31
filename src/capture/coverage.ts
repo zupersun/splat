@@ -111,6 +111,10 @@ interface Sum {
   shown: number;
   /** All the way round while it lay the same way. */
   isRound: boolean;
+  /** The phone went all the way round since a hand last turned the object. Something shiny looks turned all the time, though nobody touched it. */
+  isCircled: boolean;
+  /** A hand was at it while the phone stayed put. */
+  wasHandled: boolean;
   isEnough: boolean;
   /** Something changed after there was enough: it was laid down differently, most likely. */
   isShownAgain: boolean;
@@ -246,7 +250,7 @@ export class Coverage {
   }
 
   private say(now: number): Say {
-    const { latest, unclearAt, unclear, isEnough, isRound, isShownAgain, isThin, isHalfShown, isPhoneStill, turns } = this.sum;
+    const { latest, unclearAt, unclear, isEnough, isRound, isShownAgain, isThin, isHalfShown, isPhoneStill, turns, isCircled, wasHandled } = this.sum;
     if (this.hasEndedBefore && (!latest || this.backAt === undefined || latest.now < this.backAt)) return 'more'; // Nothing came since.
     if (latest?.state === 'gone') return 'gone';
     if (unclear > 1 && now - unclearAt! >= COVERED && latest!.now > unclearAt!) return 'covered';
@@ -254,6 +258,7 @@ export class Coverage {
     if (this.toShow >= MORE) return 'more';
     if (this.isTooFew()) return 'hold';
     if (this.toShow) return 'more';
+    if (isCircled && !this.flat) return wasHandled ? 'again' : 'enough';
     if (isEnough && isHalfShown && !this.flat && !this.isStale(now)) return 'settle';
     if (isEnough) return this.flat ? 'reached' : isShownAgain ? 'again' : isRound ? 'enough' : turns ? 'last-side' : 'reached';
     if (isThin) return 'settle';
@@ -287,6 +292,9 @@ export class Coverage {
     let isBack = false;
     let before: Seen | undefined;
     const counts = new Map<number, number>();
+    let [circled, wasHandled] = [new Sides(), false];
+    /** Turns that were seen before the phone first got all the way round. None, and its looks can be trusted. */
+    let turnsBefore: number | undefined;
     let [restAt, wentAway, isCovered, isKnownSide, cameWalking] = [0, 0, false, false, false];
     for (const one of all) {
       if (!isBack && this.backAt !== undefined && one.now >= this.backAt) [isBack, views, unclearAt, unclear] = [true, noHeights(), undefined, 0];
@@ -296,9 +304,15 @@ export class Coverage {
         if (before) wentAway = Math.max(wentAway, Math.abs(one.side - before.side));
         continue;
       }
+      if (before && unclear > 1 && wentAway < MOVED) [circled, wasHandled] = [new Sides(), true];
       [unclearAt, unclear, wentAway] = [undefined, 0, 0];
       const isTurned = before !== undefined && one.lay !== before.lay;
       if (isTurned) turns++;
+      if (isTurned && turnsBefore === 0) [circled, wasHandled] = [new Sides(), true];
+      // After a pause the phone may count its direction from a new zero.
+      if (before && before.now < this.wentOnAt && one.now >= this.wentOnAt) circled = new Sides();
+      circled.add({ ...one, side: one.heading }, true);
+      if (circled.isRound) turnsBefore ??= turns;
       stood ??= one;
       let wentOn = false;
       if (isTurned || Math.hypot(one.side - stood.side, one.down - stood.down) >= MOVED) {
@@ -326,7 +340,7 @@ export class Coverage {
         again = isMissing ? 0 : again + Math.abs(one.side - (before?.side ?? one.side));
       }
       const arc = high.at - low.at;
-      isEnough ||= [...sides.values()].some((lay) => lay.isRound) || (turns ? shownBy(sides) >= ALL_SHOWN
+      isEnough ||= circled.isRound || [...sides.values()].some((lay) => lay.isRound) || (turns ? shownBy(sides) >= ALL_SHOWN
         : ((this.flat && arc >= FLAT_ARC) || (low.isEnd() && high.isEnd() && arc >= LEAST_ARC && again >= Math.min(arc, MOST_AGAIN))));
       before = one;
     }
@@ -339,6 +353,7 @@ export class Coverage {
       resting: before && before.rest !== all.find(({ state }) => state === 'clear')!.rest ? counts.get(before.rest) : undefined,
       isHalfShown: turns > 0 && before !== undefined && sides.get(before.lay)!.shown < SHOWN_AGAIN,
       isThin: turns > 0 && before !== undefined && !usable.has(before.rest),
+      isCircled: circled.isRound && !this.blind, wasHandled,
       located: largest.seen, shown: shownBy(sides), isRound: filmed.some((lay) => lay.isRound) && !this.blind,
     };
   }

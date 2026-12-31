@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { BUILD_VERSION } from '../build/version';
 import { diedWhileFilming, noteFilming } from './filmingDied';
 
 beforeEach(() => {
@@ -22,5 +23,12 @@ it('says nothing after a scan that ended', () => {
 it('works without storage', () => {
   vi.stubGlobal('localStorage', undefined);
   noteFilming(true)();
+  expect(diedWhileFilming()).toBe(false);
+});
+
+it('forgets a page that died in another version, which may have needed more', () => {
+  localStorage.setItem('splat-filming-with-model', 'yes');
+  expect(diedWhileFilming()).toBe(false);
+  localStorage.setItem('splat-filming-with-model', String(BUILD_VERSION - 1));
   expect(diedWhileFilming()).toBe(false);
 });

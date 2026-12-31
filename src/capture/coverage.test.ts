@@ -181,6 +181,29 @@ describe('a phone that stays put while the object is turned', () => {
     expect(over(60).later(6000).say).toBe('again');
   });
 
+  it('asks for the underside after a full round of something shiny, which seems to be turned all the time', () => {
+    // What it mirrors changes with every step, but the phone goes on and no hand stays.
+    const shiny = (from: number, to: number, as = 0) => [0, 1, 2, 3].flatMap((k) => around(from + (k * (to - from)) / 4, from + ((k + 1) * (to - from)) / 4 - 10, as + 1080 + k * 130));
+    expect(film(shiny(0, 360)).end).toMatchObject({ say: 'enough', canFinish: true });
+    expect(film(shiny(0, 200)).end.say).not.toBe('enough');
+    // Turned over by hand, it has to be gone around again.
+    const over = (arc: number) => film([...shiny(0, 360), ...hand(350, 4), ...shiny(350, 350 + arc, 2000)]).end.say;
+    expect(over(80)).not.toBe('enough');
+    expect(over(80)).not.toBe('again');
+    expect(over(360)).toBe('again');
+  });
+
+  it('does not add up two halves of a round from before and after a pause', () => {
+    const { coverage, now } = film(around(0, 170));
+    coverage.goOn(now + 1000);
+    // The phone counts from a new zero, and what it says is the other half was filmed before.
+    around(180, 350, -180).forEach((shot, i) => {
+      coverage.add({ ...shot.look, zero: 1, guessed: true }, now + 1600 + 600 * i, 100 + i);
+      coverage.outlined(100 + i, { mask: new Uint8Array(1), portrait: portrait(shot.shows, i) });
+    });
+    expect(coverage.progress(now + 12000).say).not.toBe('enough');
+  });
+
   it('counts the pictures that the page has not got round to yet', () => {
     const { coverage } = film([...around(0, 360), ...hand(360), ...still(1080, 2)]);
     expect(coverage.pace(80, 2).every).toBeLessThanOrEqual(350);
