@@ -123,10 +123,10 @@ Our first version did the same with [Splat.js](https://github.com/arrival-space/
 
 ![Left: loose splats, some floating beside the object. Right: flat splats laid on a measured surface.](figures/measured-surface.svg)
 
-1. *Depth.* For every picture, the graphics chip tries up to 80 distances per pixel and compares the picture with up to 5 neighbours. Plain areas follow their surroundings ([semi-global matching](https://doi.org/10.1109/TPAMI.2007.1166)). See [`depth.ts`](../src/shape/depth.ts).
-2. *Surface.* The depths vote on 128 × 128 × 128 small cubes, each inside or outside. The outlines limit what may be inside. See [`surface.ts`](../src/shape/surface.ts).
-3. *Tiles.* The surface gets a point in every third of a cube's width. Each point gets one flat splat that faces the way the surface does, 0.5 steps wide and 0.2 thick, with 99% opacity. A second, thicker one lies just under it, so that the far side cannot shine through. See [`tiles.ts`](../src/shape/tiles.ts).
-4. *Paint.* The pictures are first brought to one shared light. Then the best six of them decide the colour of each point, and colours that disagree with the others are left out. See [`paint.ts`](../src/shape/paint.ts).
+1. *Depth.* For every picture, the graphics chip tries up to 80 distances per pixel and compares the picture with up to 5 neighbours. Plain areas follow their surroundings ([semi-global matching](https://doi.org/10.1109/TPAMI.2007.1166)). See [`depth.ts`](../src/shape/surface/depth.ts).
+2. *Surface.* The depths vote on 128 × 128 × 128 small cubes, each inside or outside. The outlines limit what may be inside. See [`surface.ts`](../src/shape/surface/surface.ts).
+3. *Tiles.* The surface gets a point in every third of a cube's width. Each point gets one flat splat that faces the way the surface does, 0.5 steps wide and 0.2 thick, with 99% opacity. A second, thicker one lies just under it, so that the far side cannot shine through. See [`tiles.ts`](../src/shape/paint/tiles.ts).
+4. *Paint.* The pictures are first brought to one shared light. Then the best six of them decide the colour of each point, and colours that disagree with the others are left out. See [`paint.ts`](../src/shape/paint/paint.ts).
 
 One part of the pipeline is still optimised in the classic sense: the cameras (`adjust.ts`). The splats are not.
 
@@ -164,10 +164,10 @@ Neither suits someone filming a mug in a kitchen. Leaving the room out also lose
 
 ![In the second picture a point on the still object lies on the predicted line. In the third the object was turned and the point lies elsewhere.](figures/room-and-object.svg)
 
-1. *The room gives the cameras.* Distinctive points on the object are left out. One solve then covers the whole film, however often the object is turned. If the room says too little, the object is taken along after all ([`cameras.ts`](../src/shape/cameras.ts)).
-2. *The object tells when it was turned.* The cameras of two pictures fix the line on which a point must reappear, if it did not move. For every picture and the six before it, we count the matches on the object that lie within 3 pixels of their line. On a still object about 95% do at 5 degrees between the cameras, and 63% at 35. On a turned one about 10% do, at any angle [C]. The counts become a likelihood, and pictures are grouped until only contradictions are left ([`positions.ts`](../src/shape/positions.ts)).
+1. *The room gives the cameras.* Distinctive points on the object are left out. One solve then covers the whole film, however often the object is turned. If the room says too little, the object is taken along after all ([`cameras.ts`](../src/shape/cameras/cameras.ts)).
+2. *The object tells when it was turned.* The cameras of two pictures fix the line on which a point must reappear, if it did not move. For every picture and the six before it, we count the matches on the object that lie within 3 pixels of their line. On a still object about 95% do at 5 degrees between the cameras, and 63% at 35. On a turned one about 10% do, at any angle [C]. The counts become a likelihood, and pictures are grouped until only contradictions are left ([`positions.ts`](../src/shape/positions/positions.ts)).
 3. *The outlines have a say as well.* Blurred pictures share too few points, and then look like a turn. Whoever turns an object also shifts it a little, and that shows in the outlines (see entry 3).
-4. *Print bridges small turns.* A group needs five pictures to be measured by itself. Smaller ones are added to a large one by what is printed on them ([`byPrint.ts`](../src/shape/byPrint.ts)).
+4. *Print bridges small turns.* A group needs five pictures to be measured by itself. Smaller ones are added to a large one by what is printed on them ([`byPrint.ts`](../src/shape/positions/byPrint.ts)).
 
 Nobody has to say when they turned the object.
 
@@ -202,12 +202,12 @@ That last step misled us. The surface comes from the same outlines, so both drif
 
 ![A plane through two cameras touches both outlines when the join is right, and misses one when it is wrong.](figures/touching-planes.svg)
 
-1. *Try many ways.* Turns in steps of 15 degrees standing up, and laid on eight sides or upside down if that does not settle it. They are ranked by shape, colour and pattern together ([`join.ts`](../src/shape/join.ts)).
-2. *Line up by outlines alone.* A plane through two cameras that just touches the object must touch its outline in both pictures. This is called epipolar tangency. It needs no surface and no print, so mistakes in the surface cannot spread ([`touching.ts`](../src/shape/touching.ts)).
+1. *Try many ways.* Turns in steps of 15 degrees standing up, and laid on eight sides or upside down if that does not settle it. They are ranked by shape, colour and pattern together ([`join.ts`](../src/shape/joining/join.ts)).
+2. *Line up by outlines alone.* A plane through two cameras that just touches the object must touch its outline in both pictures. This is called epipolar tangency. It needs no surface and no print, so mistakes in the surface cannot spread ([`touching.ts`](../src/shape/joining/touching.ts)).
 3. *Settle close calls late.* If two clearly different ways score within 5 points, both are lined up exactly before one is chosen.
-4. *Look for contradictions.* If a part's outlines disagree with most of the others, it is thrown out ([`check.ts`](../src/shape/check.ts)). If the best way contradicts itself, the other candidates are lined up too, and the one that then fits best is taken. What still contradicts the rest is thrown out.
-5. *Look for rivals.* A box is laid on each of its other sides, and a round thing is tried at every turn ([`rivals.ts`](../src/shape/rivals.ts)). A clearly better way is taken. If two are about equal, the part is left out, unless the object is plain and looks the same either way. A way that is only a little behind is no rival if at least 15 percentage points more of it surely shows other colours: a cube filmed from high up lost a half that was joined right, in 4 of 4 builds, and keeps it now.
-6. *Touch up by paint, if the outlines are ragged.* The painted shape of each part is laid over the pictures of the others and moved until it fits ([`byPaint.ts`](../src/shape/byPaint.ts)). It is skipped when the outlines are clean, and undone when the paint does not clearly fit better afterwards.
+4. *Look for contradictions.* If a part's outlines disagree with most of the others, it is thrown out ([`check.ts`](../src/shape/joining/check.ts)). If the best way contradicts itself, the other candidates are lined up too, and the one that then fits best is taken. What still contradicts the rest is thrown out.
+5. *Look for rivals.* A box is laid on each of its other sides, and a round thing is tried at every turn ([`rivals.ts`](../src/shape/joining/rivals.ts)). A clearly better way is taken. If two are about equal, the part is left out, unless the object is plain and looks the same either way. A way that is only a little behind is no rival if at least 15 percentage points more of it surely shows other colours: a cube filmed from high up lost a half that was joined right, in 4 of 4 builds, and keeps it now.
+6. *Touch up by paint, if the outlines are ragged.* The painted shape of each part is laid over the pictures of the others and moved until it fits ([`byPaint.ts`](../src/shape/joining/byPaint.ts)). It is skipped when the outlines are clean, and undone when the paint does not clearly fit better afterwards.
 
 The rule behind it: a side that is missing is better than a wrong object.
 
@@ -251,7 +251,7 @@ In that last scan the wrong way had a misfit of 21.2 and the right one 10.8. In 
 
 Whether the outlines fit is only asked at the end. Until 2026-12-25 it was also asked after step 1, with the guessed axis, and that was too early: a can was refused for standing beside itself, which is the very thing the next steps correct.
 
-Then the label is unrolled into 120 columns and 32 rows. Only what differs from its surroundings counts, because the light in the room would otherwise favour the wrong turn. See `roundAxis` and `tryTurns` in [`rivals.ts`](../src/shape/rivals.ts).
+Then the label is unrolled into 120 columns and 32 rows. Only what differs from its surroundings counts, because the light in the room would otherwise favour the wrong turn. See `roundAxis` and `tryTurns` in [`rivals.ts`](../src/shape/joining/rivals.ts).
 
 **Evidence.** All computer-made. In the scan that failed, the label had been 56 to 155 degrees off, and is now within 1 degree. 17 other test scans did not change [R11].
 
@@ -287,9 +287,9 @@ There were two reasons. The space we searched ended right at the surface, so dep
 ![Two cameras agree about a lid over a false hole, and disagree about one over a real hollow.](figures/lids.svg)
 
 1. *One cube more room.* The search may now go slightly outside the surface.
-2. *A plain picture counts for less when it says "empty".* Its vote for "inside" keeps its full weight ([`surface.ts`](../src/shape/surface.ts)).
-3. *Lids.* Every closed-off empty space well inside the outlines gets a lid, stretched over its rim. If the pictures agree about what is on the lid, the surface really is there, and the hole is closed. If they disagree, they are looking past the lid at the walls behind it, and the hollow stays ([`hollows.ts`](../src/shape/hollows.ts)).
-4. *Ironing.* Each bit of surface moves to where its neighbours that face the same way say it should be, and towards the outlines that see it from the side ([`iron.ts`](../src/shape/iron.ts)). It goes only as far as the pictures still agree about the print on it ([`agree.ts`](../src/shape/agree.ts)). Edges and laces stay.
+2. *A plain picture counts for less when it says "empty".* Its vote for "inside" keeps its full weight ([`surface.ts`](../src/shape/surface/surface.ts)).
+3. *Lids.* Every closed-off empty space well inside the outlines gets a lid, stretched over its rim. If the pictures agree about what is on the lid, the surface really is there, and the hole is closed. If they disagree, they are looking past the lid at the walls behind it, and the hollow stays ([`hollows.ts`](../src/shape/surface/hollows.ts)).
+4. *Ironing.* Each bit of surface moves to where its neighbours that face the same way say it should be, and towards the outlines that see it from the side ([`iron.ts`](../src/shape/surface/iron.ts)). It goes only as far as the pictures still agree about the print on it ([`agree.ts`](../src/shape/surface/agree.ts)). Edges and laces stay.
 
 **Evidence.** Computer-made scans.
 
@@ -326,9 +326,9 @@ For step 3 we have the measurement that it rests on, not a before and after. Ove
 Everything done early has to give exactly what the build would have found later. What is not ready when filming ends, the build does itself. That asked for a few rules:
 
 - *Never look ahead.* The outline of a picture may depend on earlier pictures only ([`liveOutlines.ts`](../src/cutout/liveOutlines.ts)).
-- *Random numbers come from the two pictures being compared.* Splat.js takes them from the pair's place in the full list, and that list is unknown while filming ([`pairCheck.ts`](../src/shape/pairCheck.ts)).
-- *The number of helpers must not matter.* Each piece of work depends only on what it is given ([`crew.ts`](../src/shape/crew.ts)).
-- *Rehearse the end.* Whoever is done holds still for some seconds. The page uses them to find the cameras. If another picture comes, that work is thrown away ([`rehearsal.ts`](../src/shape/rehearsal.ts)).
+- *Random numbers come from the two pictures being compared.* Splat.js takes them from the pair's place in the full list, and that list is unknown while filming ([`pairCheck.ts`](../src/shape/cameras/pairCheck.ts)).
+- *The number of helpers must not matter.* Each piece of work depends only on what it is given ([`crew.ts`](../src/shape/work/crew.ts)).
+- *Rehearse the end.* Whoever is done holds still for some seconds. The page uses them to find the cameras. If another picture comes, that work is thrown away ([`rehearsal.ts`](../src/shape/work/rehearsal.ts)).
 
 **Evidence.** On the Mac unless noted.
 
@@ -360,7 +360,7 @@ The second and third row also contain other speed work.
 
 **What we found.** Our mean over seven scans moved by up to 0.87 dB, although our splats involve no chance at all. The chance came in earlier, where the solver checks which matches between two pictures belong together. It guesses the camera's movement from eight random matches. Splat.js never improved that guess. Two draws agreed about only 41 to 49% of the matches they kept, and 26% of the right ones were thrown away.
 
-**What we do instead.** Every promising guess is fine-tuned to all matches near it, beginning with a wide limit that narrows over 12 rounds ([`pairCheck.ts`](../src/shape/pairCheck.ts)). And we compare averages over many scans.
+**What we do instead.** Every promising guess is fine-tuned to all matches near it, beginning with a wide limit that narrows over 12 rounds ([`pairCheck.ts`](../src/shape/cameras/pairCheck.ts)). And we compare averages over many scans.
 
 ![Bars: the spread falls from 4.8 to 0.5 dB for one scan, and from 0.87 to 0.03 dB for the mean.](figures/luck.svg)
 
@@ -398,7 +398,7 @@ The second and third row also contain other speed work.
 
 Other pages opened by the person were slow as well, going by how long they took per picture. Work on the graphics chip was not slowed down. With compiled code switched off on the Mac, Safari's engine takes 8.2 seconds for a picture that took the slow phone 9.9. So the page probably runs without compiled code.
 
-**What we do instead.** The page times that calculation before it shows anything. Above 8 ms it reloads itself, once at most ([`pageSpeed.ts`](../src/pageSpeed.ts)). If it is still slow when the outlines are saved, it reloads there and carries on with the same screen.
+**What we do instead.** The page times that calculation before it shows anything. Above 8 ms it reloads itself, once at most ([`pageSpeed.ts`](../src/device/pageSpeed.ts)). If it is still slow when the outlines are saved, it reloads there and carries on with the same screen.
 
 **Evidence.** The cure has worked by itself in the one logged visit since it was built: 13 ms when opened, 1 ms after loading again [P].
 
@@ -445,9 +445,9 @@ The number has a likely explanation, which we did not test. EdgeTAM's code keeps
 
 **What we do instead.**
 
-- *Ask the phone.* Its motion sensor felt how it was turned. Each camera is compared with up to six before and six after it. If it disagrees with more than half of them by over 5 degrees, it is dropped ([`sensor.ts`](../src/shape/sensor.ts)). Only neighbours count, because the sensor drifts.
+- *Ask the phone.* Its motion sensor felt how it was turned. Each camera is compared with up to six before and six after it. If it disagrees with more than half of them by over 5 degrees, it is dropped ([`sensor.ts`](../src/shape/cameras/sensor.ts)). Only neighbours count, because the sensor drifts.
 - *Start from a phone's lens.* Splat.js first assumes a focal length of 1.2 times the picture's longer side. Phones film at about 0.8.
-- *Refuse weak placements.* A camera has to explain 60% of its points, where 25% was enough before ([`solverFixes.ts`](../src/shape/solverFixes.ts)).
+- *Refuse weak placements.* A camera has to explain 60% of its points, where 25% was enough before ([`solverFixes.ts`](../src/shape/cameras/solverFixes.ts)).
 
 **Evidence.** The last two fixed most failed scans [R11]. In the newest iPhone scan all 108 cameras were placed, and all 108 agreed with the motion sensor [P].
 
@@ -463,7 +463,7 @@ The number has a likely explanation, which we did not test. EdgeTAM's code keeps
 
 **What is normally done.** An object that was turned over is filmed all round once more. The two sets of pictures are then joined ([PFGS](https://arxiv.org/abs/2510.15386)), or the object is followed without a break while it is turned, with a depth camera ([GTR](https://arxiv.org/abs/2505.11905)). Our own build needs at least 5 pictures of each way the object lies, because fewer give no shape that could be joined.
 
-**What we do instead.** By then the object is known from its other sides. So a leftover picture needs no shape of its own. It only has to be laid over the object, in the right way ([`strays.ts`](../src/shape/strays.ts)).
+**What we do instead.** By then the object is known from its other sides. So a leftover picture needs no shape of its own. It only has to be laid over the object, in the right way ([`strays.ts`](../src/shape/joining/strays.ts)).
 
 ![The known object is turned in 3,000 ways, the way that fits the picture best is found, and the picture then paints the side that was missing.](figures/single-picture.svg)
 
@@ -471,7 +471,7 @@ The number has a likely explanation, which we did not test. EdgeTAM's code keeps
 2. *Score.* A pixel on one side of the outline only costs most. Next comes a wrong colour, after allowing for a different light in the whole picture. A side that nobody has filmed may have any colour, at a cost of 0.6 of a wrong one. Otherwise the unknown side would fit everywhere.
 3. *Doubt.* The best way has to be clearly better than the best one that is over 25 degrees away. If it is not, a neighbouring picture may help: the object mostly lay still from one picture to the next, so a picture that is sure tells where to look for the one beside it.
 4. *Use only what is new.* A picture that shows less than 5% of the surface for the first time is not used. What is left is lined up exactly by its outlines, checked against the others, and then paints.
-5. *Do not wait for the answer.* Mostly no picture is used: of 261 test builds that had such pictures, many of them of the same scans, 46 used one. So the final surface is measured in the meantime as if none were ([`betting.ts`](../src/shape/betting.ts)). If one is used after all, the work stops and starts again with it. The object is the same to the last byte either way (6 real scans). On a Mac, two scans that used none were finished 1.5 and 1.8 seconds sooner, and one that used four 0.3 seconds later. In Safari's engine two scans gained 1.2 and 0.3 seconds.
+5. *Do not wait for the answer.* Mostly no picture is used: of 261 test builds that had such pictures, many of them of the same scans, 46 used one. So the final surface is measured in the meantime as if none were ([`betting.ts`](../src/shape/work/betting.ts)). If one is used after all, the work stops and starts again with it. The object is the same to the last byte either way (6 real scans). On a Mac, two scans that used none were finished 1.5 and 1.8 seconds sooner, and one that used four 0.3 seconds later. In Safari's engine two scans gained 1.2 and 0.3 seconds.
 
 **Evidence.**
 
@@ -522,7 +522,7 @@ The idea was to keep shared objects in Cloudflare's Workers KV, a store meant fo
 
 **What we found.** The reflections were the smaller cause. The solver had lost one link between two pictures. It put the next camera in the wrong place, and all after that were placed relative to it. It reported no error, because it had thrown away the matches that disagreed.
 
-**What we do instead.** Those thrown-away matches are the evidence ([`mend.ts`](../src/shape/mend.ts)).
+**What we do instead.** Those thrown-away matches are the evidence ([`mend.ts`](../src/shape/cameras/mend.ts)).
 
 1. For every two pictures, count how many of their matches agree with where their cameras are now.
 2. Take the middle value for each camera. In 14 scans, right cameras had 92% or more, except one with 69%. Wrong ones had 0 to 89%.
@@ -593,7 +593,7 @@ In both cases the cameras fitted the pictures as well as before. The step that j
 
 ![Left: two parts of a mug overlap, and small differences cost points. Right: they face away from each other, nothing is compared, and the cost is zero.](figures/nothing-shared.svg)
 
-**What we do instead** ([`join.ts`](../src/shape/join.ts)). Every way now gets two numbers.
+**What we do instead** ([`join.ts`](../src/shape/joining/join.ts)). Every way now gets two numbers.
 
 1. *What speaks against it.* This decides whether a way is any good, as before.
 2. *Its price.* It starts from the first number. Up to 20 points are added when less than 6% of the spots show in both parts. This only decides between several ways.
@@ -703,7 +703,7 @@ Eleven other real scans and films used the same number of pictures as before.
 
 **What we found.** We let it solve seven recordings of four of the films with four lenses and five starting pairs each. The solver builds on two pictures, and a scan often hangs together by a few pictures in the middle. Which two it starts from, and its random numbers, decided how many pictures found their place: 8 to 23 of 31 in one film, with the same lens. All lenses from 0.80 to 0.96 of the picture's longer side reached the same best result. In the logs of 459 such searches, only 16 ended at one of the three longest lenses.
 
-**What we do instead** ([`starts.ts`](../src/shape/starts.ts)). Start again from another pair, each time with a slightly different lens a phone may have, and stop as soon as 60% are placed. If no start places more than the first solve did, the first one stays.
+**What we do instead** ([`starts.ts`](../src/shape/cameras/starts.ts)). Start again from another pair, each time with a slightly different lens a phone may have, and stop as soon as 60% are placed. If no start places more than the first solve did, the first one stays.
 
 **Evidence.** Three recordings that need this, each built with the same random numbers before and after: six times for the two of the glass jar, four times for the earbud case. On the Mac, four at once.
 
@@ -753,7 +753,7 @@ Scans whose first solve works never get here. All 20 computer-made scans came ou
 
 **What we thought first, and why it was wrong.** Phones change brightness and colour while they film. The table shows by how much: the same places on it were up to 26% brighter and 28% darker than usual from picture to picture, and their balance of red to blue moved by about 20% either way. We took that out of all 66 pictures and built the earbud again. The yellow and the blue side stayed. So most of it was real light, and not the camera.
 
-**What we do instead** ([`evenLight.ts`](../src/shape/evenLight.ts)). Light and paint look the same in one spot, but not between neighbours. Light changes gently as a surface curves. Paint changes at sharp borders, or on flat parts, where all is lit alike. So the page compares up to 60,000 pairs of neighbours that face slightly different ways, and finds the smooth light, by direction, that explains most of their differences. That light is divided out.
+**What we do instead** ([`evenLight.ts`](../src/shape/paint/evenLight.ts)). Light and paint look the same in one spot, but not between neighbours. Light changes gently as a surface curves. Paint changes at sharp borders, or on flat parts, where all is lit alike. So the page compares up to 60,000 pairs of neighbours that face slightly different ways, and finds the smooth light, by direction, that explains most of their differences. That light is divided out.
 
 Three rules keep it from taking real colours:
 
@@ -790,7 +790,7 @@ It takes about 0.1 seconds on a Mac.
 
 **What we found.** Up to six pictures decide the colour of every point. The surface is measured a little wrong, above all on plain white plastic, so each picture puts the "R" in a slightly different place. Mixing them blurs it.
 
-**What we do instead** ([`paint.ts`](../src/shape/paint.ts)). Paint once, roughly. Then bend every picture a little, smoothly, by a few pixels, to where it agrees best with that paint. Paint again, and repeat: four rounds, with one in five points. Where there is nothing to see, a picture stays as it was.
+**What we do instead** ([`paint.ts`](../src/shape/paint/paint.ts)). Paint once, roughly. Then bend every picture a little, smoothly, by a few pixels, to where it agrees best with that paint. Paint again, and repeat: four rounds, with one in five points. Where there is nothing to see, a picture stays as it was.
 
 **Evidence.** The "R" can be read, the lettering and the orange on a juice box are crisper, and smears along the earbud's lower edge are gone. On 20 computer-made scans nothing changed: 18.98 dB before and after, and the same shapes. Used for the rough paint too, which helps to join sides, it made some of those scans worse, so only the final paint does it. It adds about half a second on a Mac.
 
@@ -806,7 +806,7 @@ It takes about 0.1 seconds on a Mac.
 
 **What we found.** That harm came from objects that were turned. One that nobody moved shows as much in every second picture as in all of them.
 
-**What we do instead** ([`half.ts`](../src/shape/half.ts)).
+**What we do instead** ([`half.ts`](../src/shape/work/half.ts)).
 
 1. Scans of 48 pictures or more are tried with every second picture first. A phone that falls behind while filming leaves out the others, never the newest.
 2. That result only counts if the motion sensor agrees with the cameras, the object lay in one single way, at most one picture in twenty is of no use, and no two of those follow each other. Two in a row may be another side that was held up for a moment.
@@ -851,7 +851,7 @@ The adjustment at the end of step 3 is needed. Without it all added pictures see
 
 **What we found.** The failed scans ended with about nine pictures of one and the same view. The solver starts from two pictures. It lists the 40 pairs that share the most, and only then drops those between which the phone did not move. Pictures of one view share nearly everything, so nine of them fill the whole list. All 40 are dropped, and it gives up without a look at the good pairs.
 
-**What we do instead** ([`starts.ts`](../src/shape/starts.ts)). When nothing on the list is of use, the other pairs get their turn, 40 at a time. When something is, nothing changes.
+**What we do instead** ([`starts.ts`](../src/shape/cameras/starts.ts)). When nothing on the list is of use, the other pairs get their turn, 40 at a time. When something is, nothing changes.
 
 **Evidence.** Two saved scans that failed every time now give an object. A third, without the repeated view, comes out the same as before.
 
@@ -867,7 +867,7 @@ The adjustment at the end of step 3 is needed. Without it all added pictures see
 
 **What we found.** Two sides may only be joined when the colours they both show agree. The green side lay on top in one half of the scan, right under a lamp, and on the side in the other. Under the lamp it was paler, and 44% of the compared places counted as another colour. The join scored 21.9, where 10 is the limit, although the shapes fitted to 1.1.
 
-**What we do instead** ([`fit.ts`](../src/shape/fit.ts), [`join.ts`](../src/shape/join.ts)). Shine adds white. It makes a colour paler and leaves its hue. So there are two counts. The strict one, as before, *chooses* between ways of joining. The other leaves out differences that shine explains, and *decides whether the chosen way is good enough*.
+**What we do instead** ([`fit.ts`](../src/shape/joining/fit.ts), [`join.ts`](../src/shape/joining/join.ts)). Shine adds white. It makes a colour paler and leaves its hue. So there are two counts. The strict one, as before, *chooses* between ways of joining. The other leaves out differences that shine explains, and *decides whether the chosen way is good enough*.
 
 **Evidence.** In five builds with different random numbers the same join now scores between -3.5 and 0.6, and all six sides of the cube are there. The first attempt used the tolerant count for both jobs. It turned a pale computer-made box by 179 degrees and moved a can from 0.8 to 1.7 degrees off. With the two jobs apart, both were as before.
 
@@ -883,7 +883,7 @@ The adjustment at the end of step 3 is needed. Without it all added pictures see
 
 **What we found.** In 7 of 46 pictures a strip of a laptop's keyboard had been cut out together with the cube. The object's shape then changed from one picture to the next, which is how a turn looks.
 
-**What we do instead** ([`looseParts.ts`](../src/shape/looseParts.ts)). For every loose part of an outline we ask in how many other pictures the object is seen where that part could be. The keyboard got at most 0.28 of what the cube itself got, two shaded spots next to the cube 0.62 and 0.64, and loose parts of real eyeglasses 0.68 or more. The limit is 0.5.
+**What we do instead** ([`looseParts.ts`](../src/shape/positions/looseParts.ts)). For every loose part of an outline we ask in how many other pictures the object is seen where that part could be. The keyboard got at most 0.28 of what the cube itself got, two shaded spots next to the cube 0.62 and 0.64, and loose parts of real eyeglasses 0.68 or more. The limit is 0.5.
 
 **The trap.** That reasoning holds only while the object lies still. A reviewer who had not written it showed that an object of two parts, turned to lie in three ways, lost a real part in 40 of 60 pictures. So trimmed outlines are only used when they prove the assumption: the object has to come out as never having been turned, and at most a quarter of the pictures may be trimmed. Otherwise every outline stays as it was.
 
@@ -899,7 +899,7 @@ The adjustment at the end of step 3 is needed. Without it all added pictures see
 
 **The problem.** The same kind of false alarm, from a wooden desk. In 12 of 67 pictures the glow of an orange cube on the wood passed for skin. Pictures with a hand are left out, so the scan fell into two pieces.
 
-**What we do instead** (`realHands` in [`positions.ts`](../src/shape/positions.ts)). A suspected hand is ignored when the details on the object say that it lies as before *and* its outline is whole. The second half matters. With the first alone, a finger that covered the tip of a car key was let through, and the finished key had a dent there.
+**What we do instead** (`realHands` in [`positions.ts`](../src/shape/positions/positions.ts)). A suspected hand is ignored when the details on the object say that it lies as before *and* its outline is whole. The second half matters. With the first alone, a finger that covered the tip of a car key was let through, and the finished key had a dent there.
 
 **Evidence.** The untouched cube is one piece again, and half of its pictures are enough. The finger on the key is still noticed in 2 of its 3 pictures. In the third its outline is whole.
 
@@ -919,7 +919,7 @@ Six computer-made scans with hands in the picture score the same as before, 18.4
 
 **What we found.** "Up" was taken from the top edge of the picture. And the outline model does worse on rolled pictures: with an earbud upside down it chose the table.
 
-**What we do instead** ([`quarters.ts`](../src/quarters.ts), [`videoTurn.ts`](../src/capture/videoTurn.ts)). Every picture is stored as the upright phone would see it, whichever way the screen shows it, so a scan has one picture size and the motion sensor fits without conversion. Gravity says where up is. The outline model is always shown the nearest upright quarter turn, and its outlines are turned back.
+**What we do instead** ([`quarters.ts`](../src/device/quarters.ts), [`videoTurn.ts`](../src/capture/videoTurn.ts)). Every picture is stored as the upright phone would see it, whichever way the screen shows it, so a scan has one picture size and the motion sensor fits without conversion. Gravity says where up is. The outline model is always shown the nearest upright quarter turn, and its outlines are turned back.
 
 **Evidence.** The real cube, with its pictures turned on their side, upside down, by 90 and by 180 degrees midway, gradually, and swaying: six of six finished objects stand upright and have all six sides.
 
@@ -933,7 +933,7 @@ Six computer-made scans with hands in the picture score the same as before, 18.4
 
 **The problem.** Adding the underside to a finished object took 65 seconds on an iPhone, where the first build had taken 25. The second build began from nothing.
 
-**What we do instead** ([`kept.ts`](../src/shape/kept.ts), [`more.ts`](../src/shape/more.ts)). A build leaves in the phone's storage what it found in each picture, which pictures match, and where the cameras were. When the person films on, only the new pictures are read, and their cameras are found among the known ones. That counts only if the motion sensor agrees and at least nine in ten of the old and of the new pictures hold. If not, everything is solved again. All of this is the first thing to go when storage runs out.
+**What we do instead** ([`kept.ts`](../src/shape/work/kept.ts), [`more.ts`](../src/shape/work/more.ts)). A build leaves in the phone's storage what it found in each picture, which pictures match, and where the cameras were. When the person films on, only the new pictures are read, and their cameras are found among the known ones. That counts only if the motion sensor agrees and at least nine in ten of the old and of the new pictures hold. If not, everything is solved again. All of this is the first thing to go when storage runs out.
 
 **Evidence.** Mac, the same real cube, 48 or so pictures and then 33 of its underside.
 
@@ -956,7 +956,7 @@ Against building the same pictures in one go, the cameras differ by 0.08 degrees
 
 **What we found.** The solver looks at each detail a second time, more closely, and corrects its position by a fraction of a pixel. It writes the correction into the arrays it was given. After a trial that was turned down, half of the pictures therefore carried positions that suited the cameras just rejected, and the real solve began from those.
 
-**What we do instead** ([`cameras.ts`](../src/shape/cameras.ts)). The solver gets copies. Its corrected positions are handed on together with the cameras that they belong to, and with nothing else.
+**What we do instead** ([`cameras.ts`](../src/shape/cameras/cameras.ts)). The solver gets copies. Its corrected positions are handed on together with the cameras that they belong to, and with nothing else.
 
 **Evidence.** The can, turned three times, with a hand in the picture:
 
@@ -988,7 +988,7 @@ Against building the same pictures in one go, the cameras differ by 0.08 degrees
 
 A higher limit would have been the obvious cure, and the wrong one. It would have let a folded case through.
 
-**What we do instead** (`provenByOutlines` in [`makeObject.ts`](../src/shape/makeObject.ts), `clearest` in [`join.ts`](../src/shape/join.ts)). When a join is in doubt, because it scores badly, contradicts itself or shares next to nothing, every way that was found is lined up exactly. Then only the outlines are asked: how far apart are the planes that touch the object, as seen from one half and from the other? Outlines need no shared surface, because both halves have a silhouette from every side.
+**What we do instead** (`provenByOutlines` in [`makeObject.ts`](../src/shape/makeObject.ts), `clearest` in [`join.ts`](../src/shape/joining/join.ts)). When a join is in doubt, because it scores badly, contradicts itself or shares next to nothing, every way that was found is lined up exactly. Then only the outlines are asked: how far apart are the planes that touch the object, as seen from one half and from the other? Outlines need no shared surface, because both halves have a silhouette from every side.
 
 A way is proven when four things hold. Its outlines fit about as closely as those within one half. Every clearly different way is at least 1.4 times as far off. Nothing else contradicts it. And it beats itself turned half round.
 
@@ -1020,7 +1020,7 @@ A way is proven when four things hold. Its outlines fit about as closely as thos
 
 Each of them passed the check of its outline. Together they contradicted each other, and an outline that lies a little wrong cuts off what it does not cover.
 
-**What we do instead** ([`moment.ts`](../src/shape/moment.ts)). Every picture says how the object must have lain in the room. The answer that is closest to all others is taken for the whole moment, the cameras are set as the room says, and all of them are lined up with the object as one. Every outline then has to agree. If one does not, somebody moved the object in between, and each picture is laid by itself as before.
+**What we do instead** ([`moment.ts`](../src/shape/joining/moment.ts)). Every picture says how the object must have lain in the room. The answer that is closest to all others is taken for the whole moment, the cameras are set as the room says, and all of them are lined up with the object as one. Every outline then has to agree. If one does not, somebody moved the object in between, and each picture is laid by itself as before.
 
 **Evidence.** The corner is whole in 4 of 4 builds that differed only in their random numbers. In the unit test, pictures laid 2.5 degrees wrong, one of them 25, end up within 0.6 degrees of the truth.
 
@@ -1034,7 +1034,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **The problem.** The measured surface comes with crumbs, so only its largest piece was kept. What someone taps may be several things, though. Of four boots one was left, and of a tea set the teapot. A real juice box lost its straw, which had come loose from it in the build. Nothing said so.
 
-**What we do instead** ([`pieces.ts`](../src/shape/pieces.ts)). Size does not tell a piece from a crumb, but the outlines do. Pieces are looked at from the largest down. One stays when it fills at least 1% of the outline that nothing before it fills, in at least half of the pictures. In the others it may be hidden.
+**What we do instead** ([`pieces.ts`](../src/shape/surface/pieces.ts)). Size does not tell a piece from a crumb, but the outlines do. Pieces are looked at from the largest down. One stays when it fills at least 1% of the outline that nothing before it fills, in at least half of the pictures. In the others it may be hidden.
 
 **Evidence.** Shape match (IoU) before and after, all computer-made: boots 0.27 and 0.95, a tea set 0.24 and 0.85, a camera on a strap 0.73 and 0.80. Twenty other test scans did not change. Of eight real scans seven are the same to the last byte, and the eighth is the juice box with its straw.
 
@@ -1074,9 +1074,9 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 ## 36. Several glimpses of the object must be placed in turn
 
-**The problem.** Whoever tips an object over and then turns it a few times often leaves it for only a second each time. Such a glimpse makes no shape of its own, so its pictures are laid on the object as it is known from the rest ([`strays.ts`](../src/shape/strays.ts)). A side that nobody filmed may have any colour. Each glimpse was laid by itself, and on a real cube two of them claimed the same unknown side: the first showed it green, which was right, and the second put red there. Two sides came out as a murky mix of green, orange and red.
+**The problem.** Whoever tips an object over and then turns it a few times often leaves it for only a second each time. Such a glimpse makes no shape of its own, so its pictures are laid on the object as it is known from the rest ([`strays.ts`](../src/shape/joining/strays.ts)). A side that nobody filmed may have any colour. Each glimpse was laid by itself, and on a real cube two of them claimed the same unknown side: the first showed it green, which was right, and the second put red there. Two sides came out as a murky mix of green, orange and red.
 
-**What we do instead** ([`inTurn.ts`](../src/shape/inTurn.ts)). The surest glimpse comes first, and the rough shape and its colours are made again with its pictures. The next one has to fit what is known by then. If it no longer does, it is searched for once more at the end, with everything that the others showed.
+**What we do instead** ([`inTurn.ts`](../src/shape/joining/inTurn.ts)). The surest glimpse comes first, and the rough shape and its colours are made again with its pictures. The next one has to fit what is known by then. If it no longer does, it is searched for once more at the end, with everything that the others showed.
 
 **Evidence.** Replayed with the cameras that the iPhone had found, the cube has six clean sides, and the glimpse that had been a quarter turn off is used in its right place. Seven computer-made objects were cut down to 15 pictures of one way they lay, which go only part of the way around, and four pictures of every other way, in three variations. Before, 5 sides were added right and 3 wrong (more than 10 degrees off), now 7 and 2. Seven of eight real scans did not change by a byte, and the eighth looks the same.
 
@@ -1090,7 +1090,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **The problem.** A single picture can be sure and wrong. A shadow, or a side that nobody has filmed and that may have any colour, can make a wrong way fit better than the right one. Of 188 glimpses with known answers (14 computer-made objects, four pictures each), 124 were laid right and 19 wrong, by up to 180 degrees.
 
-**What we do instead** (`layAsOne` in [`strays.ts`](../src/shape/strays.ts)). Between the pictures of one glimpse only the phone moved, and the room says by how much. So the first and the last picture propose ways in which the object may have lain, and up to four pictures judge every proposal together. They share one position exactly.
+**What we do instead** (`layAsOne` in [`strays.ts`](../src/shape/joining/strays.ts)). Between the pictures of one glimpse only the phone moved, and the room says by how much. So the first and the last picture propose ways in which the object may have lain, and up to four pictures judge every proposal together. They share one position exactly.
 
 **What went wrong first.** In a first version every picture could shift the object a little for itself. That also got rid of the wrong ones, but in full builds it left out sides that had been right before. Wrong ways had fitted almost as well, because the object could lie a little differently in each picture. With one position for all, they no longer do.
 
@@ -1106,7 +1106,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **The problem.** To lay a glimpse on the object, a rough shape is needed first. Afterwards the depths of nearly the same pictures were measured a second time for the final shape. On an iPhone that took 2.2 and then 4.1 seconds.
 
-**What we do instead** (`stillHolds` in [`depth.ts`](../src/shape/depth.ts)). How far away the object is in a picture depends only on that picture and the ones it was compared with. Turning or moving the whole object changes nothing. So the first measurement is made as fine as the final one, and is kept wherever none of those pictures moved against each other and no better one has come. New outlines may show that the object cannot be where a depth says. When that is so for more than 3% of a picture, it is measured again.
+**What we do instead** (`stillHolds` in [`depth.ts`](../src/shape/surface/depth.ts)). How far away the object is in a picture depends only on that picture and the ones it was compared with. Turning or moving the whole object changes nothing. So the first measurement is made as fine as the final one, and is kept wherever none of those pictures moved against each other and no better one has come. New outlines may show that the object cannot be where a depth says. When that is so for more than 3% of a picture, it is measured again.
 
 **Evidence.** In a real cube scan only the 7 new ones of 35 pictures were measured the second time. On a Mac everything after the cameras took 6.8 seconds instead of 8.2. In 14 computer-made builds most scores moved by 0.2 dB or less. The larger changes, in both directions, came from glimpses that were laid a few degrees differently, not from the kept depths. Without the 3% rule a duck lost 0.4 dB, with it 0.2.
 
@@ -1120,7 +1120,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **The problem.** All pictures of a glimpse share one position ([37](#37-all-pictures-of-a-glimpse-must-agree-on-one-position)). But somebody may turn the object without a break in the usable pictures. Such a glimpse then holds two positions, fits nowhere as one, and was given up whole. The underside stayed grey, and nothing was said about it. Whether it happened depended on which pictures the page happened to take: the same film gave a complete cube in one run and lost two sides in the next.
 
-**What we do instead** (`partsOf` and `mostlyFilmed` in [`strays.ts`](../src/shape/strays.ts)). The page already compares neighbouring pictures to see whether the object moved between them. Only groups of eight pictures and more were kept from that. Now the small groups are kept too, and a glimpse that fits nowhere as a whole is split between them. Each part then has to be as sure as a whole glimpse.
+**What we do instead** (`partsOf` and `mostlyFilmed` in [`strays.ts`](../src/shape/joining/strays.ts)). The page already compares neighbouring pictures to see whether the object moved between them. Only groups of eight pictures and more were kept from that. Now the small groups are kept too, and a glimpse that fits nowhere as a whole is split between them. Each part then has to be as sure as a whole glimpse.
 
 **The trap.** Splitting everywhere would have done harm. In 189 test glimpses with a turn in them it raised the pictures laid right from 68 to 116, and those laid wrong from 155 to 412. The parts were not too short: two pictures were as reliable as four. What mattered was how much of the object was known. A surface that nobody has filmed may have any colour, so wrong ways fit it just as well and look just as sure. So a glimpse is only split when at least 65% of the surface was filmed.
 
@@ -1145,7 +1145,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **What is normally done.** Splats that are optimised split where the picture is still wrong, over thousands of rounds. We do not optimise ([1](#1-a-splat-can-be-built-without-optimising-it)), so there are no rounds.
 
-**What we do instead** (`refine` in [`refine.ts`](../src/shape/refine.ts)). The object is painted once with equal splats. That already shows where print and edges are. Parts where the colours differ or the surface bends get splats half as wide, the most detailed first, until a limit is reached. Plain, flat parts get wider ones. The small ones are painted from sharper pictures, 720 pixels wide instead of 480, which are made one at a time and thrown away again. The layer underneath stays coarse, because nobody sees it.
+**What we do instead** (`refine` in [`refine.ts`](../src/shape/paint/refine.ts)). The object is painted once with equal splats. That already shows where print and edges are. Parts where the colours differ or the surface bends get splats half as wide, the most detailed first, until a limit is reached. Plain, flat parts get wider ones. The small ones are painted from sharper pictures, 720 pixels wide instead of 480, which are made one at a time and thrown away again. The layer underneath stays coarse, because nobody sees it.
 
 **The traps.** A wide splat beside an edge sticks out over it, so parts next to a bend stay as they were. A border that runs exactly between two cubes of the grid showed in neither, so every cube also looks one step into its neighbours. A test found that one, not our eyes.
 
@@ -1165,7 +1165,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **The cause.** A turn is written as four numbers. The `.spz` format, version 2, stores three of them in 8 bits each, and the fourth follows from them. When the fourth is close to 0, a rounding error of half a step in the others changes it a lot. That is the case for every flat splat that faces away from the z axis. In our test directions the worst was 9.7 degrees off. A reflection moves twice as far as the surface turns, so it shows this clearly.
 
-**What we do instead** (`FACE_DOWN` in [`tiles.ts`](../src/shape/tiles.ts)). A flat round splat looks the same from both sides. So those that face away are stored lying face down, and then the fourth number is never small. The worst error fell to under 1 degree, without a byte more. The viewer lights whichever side it sees. The export to USDZ needs the true side, so face-down splats have an opacity of 251 instead of 252 out of 255, which nobody can see.
+**What we do instead** (`FACE_DOWN` in [`tiles.ts`](../src/shape/paint/tiles.ts)). A flat round splat looks the same from both sides. So those that face away are stored lying face down, and then the fourth number is never small. The worst error fell to under 1 degree, without a byte more. The viewer lights whichever side it sees. The export to USDZ needs the true side, so face-down splats have an opacity of 251 instead of 252 out of 255, which nobody can see.
 
 **Limits.** It only works for splats that are round and flat. Spark, the renderer, rounds once more when it loads the file.
 
@@ -1179,7 +1179,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **What is normally done.** Splats carry extra numbers that change their colour with the direction they are seen from (spherical harmonics). These repeat the light of the room that was filmed, need pictures from many sides, and make the file several times larger. Methods that split a scan into material and light exist, but take long optimisation.
 
-**What we do instead** ([`light.ts`](../src/viewer/light.ts), [`facings.ts`](../src/shape/facings.ts), `gloss` in [`paint.ts`](../src/shape/paint.ts)). Every splat lies flat on a measured surface, so the way it faces is known. The viewer lights each one by that, with a few fixed lamps, when it is drawn. How shiny the object is comes from the film: on something shiny, the same spot is much brighter in a few pictures than in the rest. This is one number for the whole object, kept in a spare byte of the file.
+**What we do instead** ([`light.ts`](../src/viewer/light.ts), [`facings.ts`](../src/shape/paint/facings.ts), `gloss` in [`paint.ts`](../src/shape/paint/paint.ts)). Every splat lies flat on a measured surface, so the way it faces is known. The viewer lights each one by that, with a few fixed lamps, when it is drawn. How shiny the object is comes from the film: on something shiny, the same spot is much brighter in a few pictures than in the rest. This is one number for the whole object, kept in a spare byte of the file.
 
 **Attempts that failed.** We first measured the shine for every spot. That gave patches, because a spot only glints when a lamp happens to be in the right place, so the map showed the lamps and not the material. We also tried to take slow waves out of the surface by laying gentle curves through it. It looked better on one earbud case. On three computer-made scans it gained nothing, and it cost up to 0.4 seconds, so it is not in the page.
 
@@ -1197,7 +1197,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **What is normally done.** White balance: one correction for the whole picture. The phone does this already. It can't help here, because the light differs from side to side of one object. We tried four usual ways to guess the light from whole pictures. On the same scan their answers for red lay between 0.99 and 1.56 times green.
 
-**What we do instead** (`withoutGround` in [`ground.ts`](../src/shape/ground.ts)). The pictures are cut out with a margin, so each shows the table right beside the object. The motion sensor says which way is up. So for every side it is known how much of the table it faces, and what colour that light has. This is taken out of each picture before the pictures are mixed. Only the tint changes, not the brightness. A side that faces up stays as it was, and a white, grey or black table changes nothing.
+**What we do instead** (`withoutGround` in [`ground.ts`](../src/shape/paint/ground.ts)). The pictures are cut out with a margin, so each shows the table right beside the object. The motion sensor says which way is up. So for every side it is known how much of the table it faces, and what colour that light has. This is taken out of each picture before the pictures are mixed. Only the tint changes, not the brightness. A side that faces up stays as it was, and a white, grey or black table changes nothing.
 
 **Evidence.** White surfaces, as red/green/blue with green as 1, in linear light:
 
@@ -1230,7 +1230,7 @@ White surfaces on them went from about 1.38 / 1 / 0.68 to 1.00 / 1 / 0.89. Build
 
 **What is normally done.** Methods that optimise add a rule that neighbouring points should lie smoothly, or use a trained network that guesses depth from a single picture. The first keeps an error that all pictures share. The second is a large download, and it guesses.
 
-**What we do instead** ([`smoothShape.ts`](../src/shape/smoothShape.ts), [`refused.ts`](../src/shape/refused.ts)).
+**What we do instead** ([`smoothShape.ts`](../src/shape/surface/smoothShape.ts), [`refused.ts`](../src/shape/surface/refused.ts)).
 
 1. *Collect what is certain.* That is print which shows in nearly every picture facing it (a highlight wanders, and is gone in most), and the lines along which the outlines touch the object.
 2. *Lay the smoothest shape through that.* It is a distance from the surface that bends as little as possible, found on 64 × 64 × 64 cubes.
@@ -1311,7 +1311,7 @@ Each look costs 1.4 ms more on the Mac, on top of about 2 ms for judging the pic
 
 **What is normally done.** We have not surveyed this. The common advice is to go all the way round again after turning the object.
 
-**What we do instead** ([`makeObject.ts`](../src/shape/makeObject.ts), [`moment.ts`](../src/shape/moment.ts)).
+**What we do instead** ([`makeObject.ts`](../src/shape/makeObject.ts), [`moment.ts`](../src/shape/joining/moment.ts)).
 
 1. *The sides that can be measured are joined first,* as before.
 2. *What had no shape to be joined by is laid over the finished object.* For that it needs no depth of its own: the outline and the sides next to the new one tell how the object lay. This was already done for single pictures between two positions. Now it is done for whole positions, with up to four pictures of each.
@@ -1357,7 +1357,7 @@ Foam needed a rule of its own. Splats are normally as large as the surface allow
 
 **What we found.** Sides are put together by their shape, their outlines and their colours. On chrome the colours are those of the room. In the right way the two positions show different parts of the room at the same spot, so the right way was punished for it: 19% of the places that were compared seemed to be surely of another colour. By the outlines alone it was clearly the best of all ways: 1.3% of the object's reach apart, and the chosen one 1.9%.
 
-**What we do instead** ([`fit.ts`](../src/shape/fit.ts), [`makeObject.ts`](../src/shape/makeObject.ts)).
+**What we do instead** ([`fit.ts`](../src/shape/joining/fit.ts), [`makeObject.ts`](../src/shape/makeObject.ts)).
 
 1. *Ask each position whether its colours are its own.* Print stays where it is when the phone goes round the object. A reflection slides. So the colours of up to 600 places are compared between pictures taken 30 to 60 degrees apart, and we look at which share of the differences between places is gone.
 2. *Colours count as much as they are the object's own.* On chrome that is not at all.
@@ -1375,7 +1375,7 @@ A case that looks the same from both ends fits nearly as well laid onto itself a
 
 The depths measured on chrome are wrong too, because they are partly those of what is seen in it. They bore holes and leave ragged edges. The smooth shape that closes such holes on plain sides is held back on chrome, because the room looks like print and the pictures never agree about it. Letting it work on anything that mirrors gave clean surfaces in all three scans of chrome. It also filled every real hollow of a computer-made mirror to the rim, so a chrome bowl would have come out solid. How well the depths agree from different directions does not tell the two apart: 18 to 24% of the picture pairs agreed at the false holes in chrome, and 14 to 63% where the same step wanted to change other objects. We took it out again. Since then it is back, with a check that asks each hole by itself.
 
-**The caves, and how they are told from hollows** ([`bored.ts`](../src/shape/bored.ts)). In three scans of chrome the depths had dug one connected cave out of the object, of 17 to 45% of its volume. What looked like separate faults (a loose strip under a long side, pits, ridges) was what the outlines had kept standing around it. What is seen in a mirror lies behind it, for every picture somewhere else. So hardly any depth ends at the bottom of such a cave: the few that went deepest dug it. Into a real hollow the pictures look, and many depths end at its bottom. On an object that mirrors, everything now counts as plain, so the smooth shape closes the holes, and one of more than 2% of the object stays open if enough depths end at its bottom.
+**The caves, and how they are told from hollows** ([`bored.ts`](../src/shape/surface/bored.ts)). In three scans of chrome the depths had dug one connected cave out of the object, of 17 to 45% of its volume. What looked like separate faults (a loose strip under a long side, pits, ridges) was what the outlines had kept standing around it. What is seen in a mirror lies behind it, for every picture somewhere else. So hardly any depth ends at the bottom of such a cave: the few that went deepest dug it. Into a real hollow the pictures look, and many depths end at its bottom. On an object that mirrors, everything now counts as plain, so the smooth shape closes the holes, and one of more than 2% of the object stays open if enough depths end at its bottom.
 
 | Share of the depths near the bottom of the hole | |
 |---|---|
@@ -1404,7 +1404,7 @@ With 30% of the pictures of the first chrome film taken away at random, eight ti
 
 **What is normally done.** We have not surveyed this. Turntable scanners know the turn, or have a pattern under the object. The common advice is to walk round it.
 
-**What we do instead** ([`byHand.ts`](../src/shape/byHand.ts)). This runs only when every position was seen from one spot.
+**What we do instead** ([`byHand.ts`](../src/shape/joining/byHand.ts)). This runs only when every position was seen from one spot.
 
 1. *All positions together say what none of them says.* Once it is known how the object was turned in between, the phone might as well have gone round.
 2. *Turns are tried, not calculated.* The known outlines leave a space for the object. A further position is tried at 24 turns on the table. Its own outlines cut that space, and where nothing is left although a picture shows the object, the turn is wrong. Colours that both see have to match.
@@ -1445,12 +1445,12 @@ The third mistake only showed in whole builds. The step was tried 19 times on on
 
 **What is normally done.** A fixed least number of matches per pair, as in Splat.js.
 
-**What we do instead** ([`links.ts`](../src/shape/links.ts)).
+**What we do instead** ([`links.ts`](../src/shape/cameras/links.ts)).
 
 1. *Pairs with many matches are checked first,* as before. Those with 40 or more that agree show which pictures surely hang together.
 2. *Only between parts that nothing holds together do few matches count:* 12 or more that agree, and at least half of all. In five scans, pairs with 12 to 24 matches mostly had either fewer than 12 that agree, or more than six in ten.
 3. *Sides of an object that was turned are not joined like this.* They may only look alike.
-4. *A part that hangs on few matches only shows what the others do not.* It keeps its shape, but all of it may be a little off. Parts count as one when some pair between them has 40 or more matches that agree, or all pairs between them have 250. Otherwise the part with the most pictures in the scan decides, and the other is "loose" ([`looselyHeld`](../src/shape/links.ts)). Wherever the first one shows a spot at all well, it gives the colour. Depths measured from loose pictures count a tenth. Loose outlines may cut something away, but not put anything back. Loose pictures are matched to the light of the rest, and hardly count in it. A single picture is never loose, because it gets its place from all the others at once.
+4. *A part that hangs on few matches only shows what the others do not.* It keeps its shape, but all of it may be a little off. Parts count as one when some pair between them has 40 or more matches that agree, or all pairs between them have 250. Otherwise the part with the most pictures in the scan decides, and the other is "loose" ([`looselyHeld`](../src/shape/cameras/links.ts)). Wherever the first one shows a spot at all well, it gives the colour. Depths measured from loose pictures count a tenth. Loose outlines may cut something away, but not put anything back. Loose pictures are matched to the light of the rest, and hardly count in it. A single picture is never loose, because it gets its place from all the others at once.
 
 **Attempts that failed.** On a table seen from above, wrong cameras fit nearly as well as right ones: the start was off by 40 to 50 degrees in the direction of movement for half of the pairs. A lens without bend, a narrower range of lenses, adjusting more often and starting from more pairs did not cure that. Nor did choosing among several starts by the number of matches that agree in place of pictures placed: 265 right and 39 wrong, against 267 and 39.
 
@@ -1471,7 +1471,7 @@ The third mistake only showed in whole builds. The step was tried 19 times on on
 
 **What does not tell.** A small difference does not mean that nobody touched it. Two positions of a white bottle that was turned by hand fit by their outlines after 1.4 degrees and a slide of 10% of its size.
 
-**What we do instead** ([`hinge.ts`](../src/shape/hinge.ts)).
+**What we do instead** ([`hinge.ts`](../src/shape/positions/hinge.ts)).
 
 1. *Every picture belongs to one of the two sides,* also when it is in neither position. It goes to the side whose matches agree more with its camera. Where the film comes back round at the end, one such picture may be all that shows both sides. In one scan the two sides shared 14 matches directly, and 183 more by a single picture at the end.
 2. *One side is moved as a whole,* to where the outlines fit together and the matches of the room agree at the same time. The search begins from three places: where the side is, where the outlines alone would have it, and where the room alone would. The last one is needed when the solver was far off. Once it had made one side eight times too small.
@@ -1492,7 +1492,7 @@ When an object really was turned, thousands of matches hold the cameras, and no 
 
 **What is normally done.** A place on the surface takes its colour from the pictures that see it from nearby and squarely. That is right for a camera on a stand. A person films with a moving hand, and often moves fastest close to the object. Then the nearest picture is a blurred one.
 
-**What we do instead** ([`crispness` in `paint.ts`](../src/shape/paint.ts)).
+**What we do instead** ([`crispness` in `paint.ts`](../src/shape/paint/paint.ts)).
 
 1. In one of seven places that a picture sees squarely, we measure how much the colour changes across two pixels.
 2. For each place we take the middle value of all pictures that show it, if there are at least four. Where even that is small there is no print, and the place says nothing.
@@ -1513,7 +1513,7 @@ When an object really was turned, thousands of matches hold the cameras, and no 
 
 **Why this is hard.** In one position nobody can tell a side in shadow from a side of a darker colour. Methods and models that separate the two exist, but we found none that fits both a phone page and our licence rule.
 
-**What we do instead** ([`fromAbove.ts`](../src/shape/fromAbove.ts)). People turn the object over to show its underside. Then the same spot was filmed facing up and facing sideways. Its own colour cannot have changed, so what did change is the light.
+**What we do instead** ([`fromAbove.ts`](../src/shape/paint/fromAbove.ts)). People turn the object over to show its underside. Then the same spot was filmed facing up and facing sideways. Its own colour cannot have changed, so what did change is the light.
 
 1. For one in three places we keep how bright each picture shows it, and how far it faced up in the room at that moment.
 2. We work out three things in turn, 25 times: the colour of each place, the brightness of each picture, and one curve that says how much light a surface gets by how far it faces up. What differs by more than is likely for light, such as shine, counts less.
@@ -1536,7 +1536,7 @@ When an object really was turned, thousands of matches hold the cameras, and no 
 
 **What it was.** Before pictures are mixed, the light is taken out of them ([42](#42-light-that-stays-in-the-room), [53](#53-turning-an-object-over-shows-which-part-of-its-colour-is-shadow)). How much depends on which way the surface faces. The measured surface is a little rounder than the object, so it turns from one side to the other over about ten steps, and the colour edge may lie 4.5 steps away from the middle of that. Everything in between got light taken out as if it faced half the other way. A side in shadow kept a dark band, and a lit side got a bright one. In the film the cream tile was equally bright right up to its edge. In the paint it lost a fifth.
 
-**What we do instead** ([`rims.ts`](../src/shape/rims.ts)).
+**What we do instead** ([`rims.ts`](../src/shape/paint/rims.ts)).
 
 1. Near a bend we look for the flat parts on both sides of it, or on all three in the corner of a box.
 2. Every picture that shows two of them says for each place in between which of the two colours it has.
@@ -1562,7 +1562,7 @@ Where the colours change nowhere clearly, as on a box of one colour, nothing is 
 1. **Constants that come from a list.** `const [BAND, NEAR] = [3, 1.5];` at the top of a file looks the same as two lines. But the tool that packs the page does not put these numbers into the code that uses them, and Safari looks them up again each time. One loop took 280 ms with the list, and 20 with a line for each.
 2. **Objects that were made elsewhere.** Safari makes a function fast for the kind of object it has seen. Objects that arrive from another worker have the same names in them, but count as another kind. The function then fell back to its slow form, again and again, before it was made fast anew. Comparing two positions of an object took 2190 ms instead of 378 for the same work.
 
-**What we do instead.** Every constant has a line of its own, and a test makes sure of that ([`constants.test.ts`](../src/constants.test.ts)). The functions that run millions of times take only numbers and lists of numbers. A short one around them takes the objects apart first (`inLook` in [`fit.ts`](../src/shape/fit.ts)).
+**What we do instead.** Every constant has a line of its own, and a test makes sure of that ([`constants.test.ts`](../src/constants.test.ts)). The functions that run millions of times take only numbers and lists of numbers. A short one around them takes the objects apart first (`inLook` in [`fit.ts`](../src/shape/joining/fit.ts)).
 
 **Evidence.** With the same cube in Safari's engine on a Mac, joining its two positions took 1.4 seconds of work instead of 3.5, and the final surface with its colours 3.4 instead of 4.7. That includes some smaller savings. The results are the same to the last bit. In the whole page's code, run in the same engine with its graphics, the time from the solved cameras to the finished cube went from 13.1 to 7.8 seconds. That was one build of each, and part of it comes from other changes: three pictures share the graphics chip, and a known object is measured once.
 
@@ -1583,9 +1583,9 @@ Where the colours change nowhere clearly, as on a box of one colour, nothing is 
 
 **What we do instead.**
 
-1. *Every camera moves a little by itself* ([`bend.ts`](../src/shape/bend.ts)), to where the matches of the room and the outlines of the object are least off together. This is only tried when moving a side as a whole did not help. At least 200 matches have to hold the two sides together, and 98% of those that agreed have to agree still.
+1. *Every camera moves a little by itself* ([`bend.ts`](../src/shape/positions/bend.ts)), to where the matches of the room and the outlines of the object are least off together. This is only tried when moving a side as a whole did not help. At least 200 matches have to hold the two sides together, and 98% of those that agreed have to agree still.
 2. *Single pictures beside the largest position* are taken in the same way, when each keeps 80% of its matches.
-3. *Pictures without a camera are solved by themselves* ([`leftOut.ts`](../src/shape/leftOut.ts)), and then moved as a whole as in 51. At least three pairs of pictures have to hold them to the others, and 95% of the matches have to agree.
+3. *Pictures without a camera are solved by themselves* ([`leftOut.ts`](../src/shape/positions/leftOut.ts)), and then moved as a whole as in 51. At least three pairs of pictures have to hold them to the others, and 95% of the matches have to agree.
 
 **Why three pairs.** One pair of pictures does not tell how large the other side is, and then almost any outlines fit. Without this rule, sides that had really been turned were joined in 69 of 1080 trials with most of the room's matches taken away. In 56 of the 69 it was one or two pairs that held them.
 
@@ -1606,7 +1606,7 @@ Where the colours change nowhere clearly, as on a box of one colour, nothing is 
 - *The last pictures waited for all outlines.* When filming ends, the outline model is still busy with up to 16 pictures. Those were only read once the last outline was there. Most of the reading is to find what stands out in the whole picture, and that needs no outline.
 - *The same pair could get two answers.* For every two pictures, the page checks which matches one motion of the camera explains. While filming it used the places of the features as they were read. The solver moves them by parts of a pixel first, and pairs that were checked after that used those. In one scan that changed the number of matches that agree by about 150 of 600,000, and it was enough: a cube was tipped so that orange came to lie on top instead of blue, and the pictures before and after were taken for one position. With 16 pictures left at the end this happened, with 30 left or none read ahead it did not.
 
-**What we do instead.** A picture is looked at as a whole while it waits for its outline, and read and compared as soon as it has one. A pair is always checked with the places as they were read, whoever asks first ([`pictureWork.ts`](../src/shape/pictureWork.ts)).
+**What we do instead.** A picture is looked at as a whole while it waits for its outline, and read and compared as soon as it has one. A pair is always checked with the places as they were read, whoever asks first ([`pictureWork.ts`](../src/shape/work/pictureWork.ts)).
 
 **Evidence.** 21 recordings were given to the page's own worker on a Mac, with the last 16 outlines arriving one by one within 2.4 seconds after filming. With the second change in both versions, the first one gave the same cameras and positions to the last bit in all 21, and the shape could begin 1.3 to 2.6 seconds sooner (1.6 in the middle), after 4.8 to 9.8 seconds instead of 7.1 to 12.2. In Safari's engine two of them gave the same, 1.6 and 1.7 seconds sooner. The result also stayed the same to the last bit whether 7 or 16 pictures were read after filming (four recordings) or all of them (three), which was not so before.
 
@@ -1628,9 +1628,9 @@ A second thing kept films searching for nothing. In another film, of a closed ea
 
 **What we do instead.**
 
-- *A guess at the flat thing.* If the two pictures show something flat, it is stretched from one to the other in a way that leaves only two motions. That is a known method (Ma, Soatto, Košecká and Sastry). Both are tried, beside 15 guesses from eight matches. Each guess is moved to where it fits best before it is judged, and a place that would lie behind the phone counts against it ([`startMotion.ts`](../src/shape/startMotion.ts)).
+- *A guess at the flat thing.* If the two pictures show something flat, it is stretched from one to the other in a way that leaves only two motions. That is a known method (Ma, Soatto, Košecká and Sastry). Both are tried, beside 15 guesses from eight matches. Each guess is moved to where it fits best before it is judged, and a place that would lie behind the phone counts against it ([`startMotion.ts`](../src/shape/cameras/startMotion.ts)).
 - *The largest part first.* Where a scan hangs together by few places, the search begins in the largest part, and the next try is in another one.
-- *Enough is what can be reached.* The page counts how many pictures could be added at all, and stops once 90% of those have a place ([`starts.ts`](../src/shape/starts.ts)).
+- *Enough is what can be reached.* The page counts how many pictures could be added at all, and stops once 90% of those have a place ([`starts.ts`](../src/shape/cameras/starts.ts)).
 
 **Evidence.** In the film of the open case the motion is now right for 155 of the 160 pairs, and 138 instead of three can serve as a start, none of them wrong. It takes about 3.5 thousandths of a second per pair.
 
@@ -1708,7 +1708,7 @@ A second thing was lost in a redesign. The page knew when a side was missing, an
 
 A cube shows what happens when outlines cannot tell. It fits its own on any side, so the closest way is luck, but then the lead is small.
 
-**What we do instead** ([`clearest` in `join.ts`](../src/shape/join.ts)). For objects that mirror the room, and only for those, a lead of 1.2 is enough, and the outlines may be a tenth further apart than within one position.
+**What we do instead** ([`clearest` in `join.ts`](../src/shape/joining/join.ts)). For objects that mirror the room, and only for those, a lead of 1.2 is enough, and the outlines may be a tenth further apart than within one position.
 
 **Evidence.** The two chrome films with all pictures, both shortened versions of the second, and 16 random choices of 70% of the pictures were built with both rules. Seven builds had lost a side that they now keep, among them both complete films. In all seven it is the way that the film shows. Three still leave a side out. All other objects take the old path.
 
@@ -1729,8 +1729,8 @@ A cube shows what happens when outlines cannot tell. It fits its own on any side
 
 **What we do instead.**
 
-1. *A picture counts for less near its outline,* from nine pixels on ([`paint.ts`](../src/shape/paint.ts)). It also notes for every place how far inside it was ever seen.
-2. *Beside a gap between filmed parts, colours seen only near an outline are filled in like the gap itself* ([`gaps.ts`](../src/shape/gaps.ts)). If nothing surer is close, as on a thin strap, they stay.
+1. *A picture counts for less near its outline,* from nine pixels on ([`paint.ts`](../src/shape/paint/paint.ts)). It also notes for every place how far inside it was ever seen.
+2. *Beside a gap between filmed parts, colours seen only near an outline are filled in like the gap itself* ([`gaps.ts`](../src/shape/paint/gaps.ts)). If nothing surer is close, as on a thin strap, they stay.
 3. *The line between two colours is drawn short,* and so straight. A place takes the other colour when more of what is around it has that. At last the two run into each other over two splats, or the steps of the grid would show.
 
 **Evidence.** The same recordings were painted with and without this, from the same shape. The number is how much the colour changes from one splat to the next around the band. A torn line is longer, so it is higher:
@@ -1799,7 +1799,7 @@ Everywhere else on these the colours moved by 0.001 to 0.004 on average.
 
 Taken for paint, the reflections of two different rooms were mixed, and "light" was taken out of what was all light.
 
-**What we do instead** ([`own.ts`](../src/shape/own.ts), [`paint.ts`](../src/shape/paint.ts)).
+**What we do instead** ([`own.ts`](../src/shape/surface/own.ts), [`paint.ts`](../src/shape/paint/paint.ts)).
 
 1. *Compare only pictures of the same round* when asking whether something is a mirror.
 2. *Take no light out of a mirror.* What it shows of the table and the ceiling is all there is to see on it.
@@ -1824,7 +1824,7 @@ Taken for paint, the reflections of two different rooms were mixed, and "light" 
 
 **What we found.** Entry 53 finds how much darker a side is for facing away from the lamp, because the turn shows the same side in two places. It took that light to be white. A desk lamp is warm and the light from a window is cool, so a side changes in colour too.
 
-**What we do instead** ([`fromAbove.ts`](../src/shape/fromAbove.ts)).
+**What we do instead** ([`fromAbove.ts`](../src/shape/paint/fromAbove.ts)).
 
 1. *Measure the same for red, green and blue,* from places that both rounds show.
 2. *Believe only what a lamp can do.* Lamps and daylight differ from warm to cool, and hardly from red to green. Only that part of the difference is taken out, and none of it when most of what was measured points elsewhere.
@@ -1863,7 +1863,7 @@ On a solved cube the measured difference was 0.54 in red and 0.47 in green, agai
 
 But a picture that is not sure may follow the one next to it, because the object mostly lies still from one picture to the next. Here it did not. The wrong way was taken, with the certainty of the picture before the turn. It painted green over orange, and that spoiled the measured light of the whole cube.
 
-**What we do instead** ([`strays.ts`](../src/shape/strays.ts), [`inTurn.ts`](../src/shape/inTurn.ts)).
+**What we do instead** ([`strays.ts`](../src/shape/joining/strays.ts), [`inTurn.ts`](../src/shape/joining/inTurn.ts)).
 
 1. *A picture only follows those between which the object was not turned.*
 2. *What stays open is asked again.* Before, the rest of a moment was dropped once a part of it had been laid. Now it gets another chance, when the first part has shown a side that nobody knew.
@@ -1891,7 +1891,7 @@ But a picture that is not sure may follow the one next to it, because the object
 
 Neither column alone names the right one.
 
-**What we do instead** (`almostProven` in [`join.ts`](../src/shape/join.ts), `putTogether` in [`makeObject.ts`](../src/shape/makeObject.ts)). The second round is still left out of the shape. But if it is clear how the object lay, its pictures may colour what the first round does not show.
+**What we do instead** (`almostProven` in [`join.ts`](../src/shape/joining/join.ts), `putTogether` in [`makeObject.ts`](../src/shape/makeObject.ts)). The second round is still left out of the shape. But if it is clear how the object lay, its pictures may colour what the first round does not show.
 
 1. *Drop the ways that the colours refuse,* or in which the surfaces lie apart.
 2. *Of the rest, take the one whose outlines are closest,* if it is close at all and clearly ahead of every other way that shows another side.
@@ -1921,7 +1921,7 @@ The harm that a mistake could do is small for that reason. It could only colour 
 | The next closest | 0.017 | 0.0226 | 63 |
 | Limit | 0.020 | 0.027 | 10 |
 
-**What we do instead** (`coloursAllow` in [`join.ts`](../src/shape/join.ts)). Where the measured surfaces are one and the same, colours only refuse what no right pair ever had. Of 588 right pairs, none was off by more than 22, and the limit is 30.
+**What we do instead** (`coloursAllow` in [`join.ts`](../src/shape/joining/join.ts)). Where the measured surfaces are one and the same, colours only refuse what no right pair ever had. Of 588 right pairs, none was off by more than 22, and the limit is 30.
 
 This must not hold for something round. A can fits its outlines however far it is turned, so only its colours can tell. We first asked how much the outlines resist a tiny turn, and by that a mug is round as well. So it is really turned, by 20 and by 60 degrees, and the outlines may pull it back. A handle does.
 
@@ -1939,7 +1939,7 @@ This must not hold for something round. A can fits its outlines however far it i
 
 **What is normally done.** Panoramas take the broad colours from all photographs and the fine detail from one (Burt and Adelson, 1983).
 
-**What we do instead** ([`bands.ts`](../src/shape/bands.ts)).
+**What we do instead** ([`bands.ts`](../src/shape/paint/bands.ts)).
 
 1. *Average what each round shows of every point,* and what all rounds show together.
 2. *Compare the two over small cells,* separately for every way that the surface faces, so that nothing runs over an edge.

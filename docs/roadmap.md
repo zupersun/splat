@@ -32,18 +32,7 @@ Each chunk gets a rough pass by Dec 24, then an optimizing pass in this order.
 
 ## Schedule
 
-| Date | Built | Needed from Jasper |
-|---|---|---|
-| Dec 22 | iPhone test | Film and import the test clips |
-| Dec 23 | Test page live on HTTPS. Bare in-page capture. Viewer and share working with a sample splat | Cloudflare login |
-| Dec 24 | Rough full path: scan → solve → build splat → view → save → link | Run it on the iPhone. Results set how much to lighten the work |
-| Dec 25 | Light day: automated tests, error messages | Optional: let a relative try a scan |
-| Dec 26 | Engine and cutout optimized. First-time-user test | iPhone runs. **Decide: keep or cut the cutout** |
-| Dec 27 | Capture guidance optimized. No new features after tonight | iPhone runs |
-| Dec 28 | UI design pass | Approve the look |
-| Dec 29 | Launch check, fixes, launch | **Final go or no-go** |
-
-**If time runs short, cut in this order:** example carousel, second higher ring, `.ply` download, object cutout, detailed ring visuals.
+The first plan had the launch on 2026-12-29. Since 2026-12-28 it ships when it is polished.
 
 **Smallest version worth shipping:** scan in the page, build the splat on the phone, rotate the result, save it as a file to send on. The background may still be visible.
 
