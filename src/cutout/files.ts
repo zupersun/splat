@@ -162,7 +162,8 @@ async function fetchFile(url: string, quietFor: number, how: RequestInit): Promi
 
 /** Opens a model, telling how much of it has been read. */
 export async function openModel(folder: string, files: ModelFile, onProgress: (share: number) => void): Promise<ReadableStreamDefaultReader<Uint8Array>> {
-  const kept = await globalThis.caches?.open(SHELF).then((shelf) => shelf.match(folder + files.model)).catch(() => undefined);
+  const shelf = await globalThis.caches?.open(SHELF).catch(() => undefined);
+  const kept = await shelf?.match(folder + files.model).catch(() => undefined);
   if (!kept) return (await fetchModel(folder, files, onProgress)).getReader();
   let received = 0;
   const reader = kept.body!.getReader();
@@ -170,6 +171,11 @@ export async function openModel(folder: string, files: ModelFile, onProgress: (s
     read: async () => {
       const part = await reader.read();
       received += part.value?.length ?? 0;
+      // A damaged model, or the one of an older version of the page. The next try fetches it again.
+      if (part.done ? received !== files.bytes : received > files.bytes) {
+        await shelf!.delete(folder + files.model).catch(() => {});
+        throw new DownloadProblem(`The kept ${files.model} has ${received} bytes instead of ${files.bytes}`);
+      }
       onProgress(Math.min(1, received / files.bytes));
       return part;
     },

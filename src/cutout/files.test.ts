@@ -15,7 +15,7 @@ const serve = async (url: string) => {
 let shelf: Map<string, ArrayBuffer>;
 beforeEach(() => {
   shelf = new Map();
-  vi.stubGlobal('caches', { open: async () => ({ match: async (url: string) => shelf.get(url), put: async (url: string, response: Response) => void shelf.set(url, await response.arrayBuffer()) }) });
+  vi.stubGlobal('caches', { open: async () => ({ match: async (url: string) => shelf.get(url), put: async (url: string, response: Response) => void shelf.set(url, await response.arrayBuffer()), delete: async (url: string) => shelf.delete(url) }) });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -64,6 +64,20 @@ it('does not fetch a model that is already there', async () => {
   vi.stubGlobal('fetch', async (url: string) => (asked.push(url), sending(1, true)));
   await fetchAhead('/files/', FILES);
   expect(asked.sort()).toEqual(['/files/loader.js', '/files/program.wasm']);
+});
+
+it.each([['shorter', 4000], ['longer', 6000]])('throws away a kept model that is %s than it should be, so that the next try fetches it', async (_, length) => {
+  shelf.set('/files/model.task', new ArrayBuffer(length));
+  vi.stubGlobal('caches', { open: async () => ({ match: async (url: string) => shelf.has(url) ? new Response(shelf.get(url)) : undefined, delete: async (url: string) => shelf.delete(url) }) });
+  vi.stubGlobal('fetch', serve);
+  const all = async () => {
+    const reader = await openModel('/files/', FILES, () => {});
+    const got: number[] = [];
+    for (let part = await reader.read(); !part.done; part = await reader.read()) got.push(...part.value);
+    return Uint8Array.from(got);
+  };
+  await expect(all()).rejects.toBeInstanceOf(DownloadProblem);
+  expect(await all()).toEqual(MODEL);
 });
 
 it('says so at once when the file is not there', async () => {
