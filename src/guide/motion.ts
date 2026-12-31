@@ -9,6 +9,9 @@ export const FIRST_FROM = 0.42;
 export const SECOND_FROM = -1.9;
 /** How long one step takes to become the next. */
 export const HANDOVER = 0.45;
+/** When the ball drops onto the table in the beginning, and when it lies there. Before that the page is dark, and the words come (guide.css). */
+const DROPS = 0.8;
+export const LANDED = 2.1;
 /** What is shown of each step when somebody wants less motion. */
 const STILL = [3, 7.4, 6.6];
 
@@ -48,9 +51,9 @@ const isThere = (from: number, to: number, x: number) => ease(from, from + 0.7, 
 export function poseAt(step: number, t: number): Pose {
   const pose: Pose = { table: 1, ball: 1, lift: 0, tip: 0, first: 0, second: 0, dots: 1, trips: [] };
   if (step === 0) {
-    pose.table = ease(0, 0.8, t);
-    pose.ball = ease(0.5, 1.2, t);
-    pose.lift = 2.5 * (1 - clamp((t - 0.5) / 2)) ** 3;
+    pose.table = ease(DROPS - 0.1, DROPS + 0.5, t);
+    pose.ball = ease(DROPS, DROPS + 0.45, t);
+    pose.lift = 2.5 * (1 - clamp((t - DROPS) / (LANDED - DROPS))) ** 3;
   } else if (step === 1) {
     const now = t % 13;
     const turned = (TAU - 0.05) * calm(0.8, 10.8, now);

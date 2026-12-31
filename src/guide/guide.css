@@ -9,13 +9,17 @@
 .guide-words { position: fixed; inset: auto 0 calc(var(--low) + 70 * var(--u)); display: grid; align-items: end; justify-items: center; }
 .guide-words p { grid-area: 1 / 1; max-width: calc(350 * var(--u)); color: #ededed; font-size: calc(31 * var(--u)); font-weight: 500; line-height: 1.14; letter-spacing: -0.042em; text-align: center; text-wrap: balance; opacity: 0; transition: opacity 0.1s; }
 .guide-words [data-on] { opacity: 1; transition: opacity 0.25s 0.1s; }
+/* In the beginning there are only the lines. Then come the words, the ball (motion.ts), and once that lies there, what to tap. */
+.guide-words [data-on]:first-child { animation: guide-in 0.5s 0.3s backwards; }
 .guide-next { position: fixed; inset: 0; display: grid; align-items: end; justify-items: center; padding: 0 0 var(--low); border: 0; background: none; color: #b4b4b4; font: inherit; font-size: calc(15 * var(--u)); line-height: calc(36 * var(--u)); letter-spacing: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .guide-next:focus-visible { outline-offset: -4px; }
-.guide-next span { animation: guide-hint 0.8s 1.4s backwards; }
-.guide-next [data-last] { color: #fff; font-size: calc(17 * var(--u)); font-weight: 600; animation: guide-hint 0.4s 0.2s backwards; }
+.guide-next span { position: relative; animation: guide-in 0.7s 2.1s backwards; }
+.guide-next [data-last] { color: #fff; font-size: calc(17 * var(--u)); font-weight: 600; }
+/* Light from behind like that of the home page's button, further to the top right and through the same grain, but dimmer: a word has less to stand out with. */
+.guide-next [data-last]::before { content: ''; position: absolute; inset: -72px -112px; z-index: -1; background: radial-gradient(closest-side at 52% 46%, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.36) 16%, rgb(255 255 255 / 0.19) 36%, rgb(255 255 255 / 0.07) 62%, transparent); mask: url(../site/grain.png) 0 0 / 72px; }
 .guide .close { top: calc(var(--edge-top) + 18 * var(--u)); left: calc(6 * var(--u)); background: none; }
-@keyframes guide-hint { from { opacity: 0; } }
+@keyframes guide-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .guide-next span, .guide-next [data-last] { animation: none; }
+  .guide-next span, .guide-words [data-on]:first-child { animation: none; }
   .guide-bars span, .guide-words p, .guide-words [data-on] { transition: none; }
 }

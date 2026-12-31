@@ -16,7 +16,7 @@ export function WorkingPage({ fraction, shape, isOver }: Working & { isOver: boo
   return (
     <section className="building" data-over={isOver || undefined} inert={isOver}>
       <Gathering progress={fraction} shape={shape} />
-      <Lower title="Building your splat" more="Keep this page open">
+      <Lower title="Building your Splat" more="Keep this page open">
         <Line share={Math.min(1, fraction + AHEAD)} label="Building" />
       </Lower>
     </section>

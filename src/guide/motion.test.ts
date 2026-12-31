@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { HANDOVER, Motion, poseAt, STEPS, type Pose } from './motion';
+import { HANDOVER, LANDED, Motion, poseAt, STEPS, type Pose } from './motion';
 
 const FRAME = 1 / 60;
 const numbers = ({ trips, ...rest }: Pose) => rest;
@@ -49,7 +49,11 @@ test('without motion every step is one picture', () => {
   expect(pose.first).toBeGreaterThan(1);
 });
 
+test('the page is dark until the words are there', () => {
+  expect(poseAt(0, 0.6)).toMatchObject({ table: 0, ball: 0 });
+});
+
 test('the ball ends up on the table and lies the other way in the end', () => {
-  expect(poseAt(0, 3)).toMatchObject({ ball: 1, lift: 0 });
+  expect(poseAt(0, LANDED)).toMatchObject({ ball: 1, lift: 0 });
   expect(poseAt(2, 4).tip).toBeCloseTo(Math.PI);
 });
