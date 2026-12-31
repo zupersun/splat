@@ -80,6 +80,7 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 58 | Two pictures of a table say little about how the camera moved | Known ideas, new combination |
 | 59 | The guide fell silent right after the flip | An ordinary mistake, and what we measured on the way |
 | 60 | How sure the outlines of a mirror have to be | Our own use of known physics, measured anew |
+| 61 | The torn line around an object that was turned over | Known ideas, new setting |
 
 **Words used below**
 
@@ -1709,3 +1710,41 @@ A cube shows what happens when outlines cannot tell. It fits its own on any side
 **Limits.** All of this is one chrome case in two films. The limit of 1.2 lies between 1.11 and 1.24, which is not much room. With three positions the outlines are still only asked once two are left, and in one of the builds that cost the largest one.
 
 **How new.** *Our own use of known physics, measured anew.* The lesson is an old one: a limit that was measured on some objects says nothing about others.
+
+## 61. The torn line around an object that was turned over
+
+**The problem.** Someone goes around an object, turns it over, and goes around it again. Where the two halves met, a ragged line ran around the object, with pale or dark crumbs beside it.
+
+**What we found.** Two things, both on the rounded rim that lay on the table in one half of the film.
+
+1. *A narrow band there is in no picture.* It is about 1% of the surface (0.9 to 1.8% in four scans). The phone looks down, so the rim faces away from it, and we do not use the last three pixels before the outline. The band took the nearest filmed colour, so the line between two colours followed the ragged ends of what was filmed.
+2. *What was filmed right beside it is mixed with the table.* Outlines are a pixel or two off, and pictures are soft. On a scrambled cube the colours were off by 0.11 (of 1) at 5 pixels from the outline, 0.05 at 7, and 0.015 at 9, in pictures of 480 pixels. The band then spread exactly those colours.
+
+**What we do instead.**
+
+1. *A picture counts for less near its outline,* from nine pixels on ([`paint.ts`](../src/shape/paint.ts)). It also notes for every place how far inside it was ever seen.
+2. *Beside a gap between filmed parts, colours seen only near an outline are filled in like the gap itself* ([`gaps.ts`](../src/shape/gaps.ts)). If nothing surer is close, as on a thin strap, they stay.
+3. *The line between two colours is drawn short,* and so straight. A place takes the other colour when more of what is around it has that. At last the two run into each other over two splats, or the steps of the grid would show.
+
+**Evidence.** The same recordings were painted with and without this, from the same shape. The number is how much the colour changes from one splat to the next around the band. A torn line is longer, so it is higher:
+
+| | Before | After |
+|---|---|---|
+| Scrambled cube | 39.3 | 33.1 |
+| Solved cube | 37.4 | 28.7 |
+| Another cube, turned over twice | 30.0 | 26.6 |
+| Cube turned by hand five times | 26.5 | 22.7 |
+| Open white earbud case | 18.1 | 9.0 |
+| Chrome glasses case | 38.2 | 36.2 |
+
+Everywhere else on these the colours moved by 0.001 to 0.004 on average.
+
+**Attempts that failed.**
+
+- *Doing it beside every gap.* An earbud case that was never turned over got a hard, ragged line all around, and its charging port was drawn out down to the table. Nothing surer comes from a side that nobody filmed. So it is only done between filmed parts.
+- *Using the pixels closer to the outline.* That made the band narrower, and filled it with table and shadow.
+- *Leaving the rim out when judging how crisp a picture is.* It changed nothing at the line, and colours elsewhere.
+
+**Limits.** Chrome hardly gains. Its line is mostly another one: each half mirrors another room, and where both show a place, their colours are 0.23 apart (0.03 to 0.12 on the others). A dark charging port that lies right in the band had been a ragged black slit, and is now a faint grey smudge. Half of it is in no picture, and the rest cannot be told from the shadow under the case. A faint trace of the old line is still there on the scrambled cube.
+
+**How new.** *Known ideas, new setting.* Counting pictures for less near their edge, and shortening lines by asking the neighbours, are both old. We use them for the rim of something that was turned over.
