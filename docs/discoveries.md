@@ -82,6 +82,9 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 60 | How sure the outlines of a mirror have to be | Our own use of known physics, measured anew |
 | 61 | The torn line around an object that was turned over | Known ideas, new setting |
 | 62 | A toy that lost its hood when it was turned over | Known idea, new setting |
+| 63 | A mirror that was turned over looks like paint | Our own use of known physics |
+| 64 | Turning an object over also shows the colour of the lamp | Known idea, extends entry 53 |
+| 65 | What was sure before a turn is not sure after it | A mistake of ours, and what it taught |
 
 **Words used below**
 
@@ -1776,3 +1779,94 @@ Everywhere else on these the colours moved by 0.001 to 0.004 on average.
 **Limits.** A part that is less than 30% of the picture of an object goes missing as before. A phone that moves far back during the turn makes the object smaller too, and leads to needless questions. What those cost on an iPhone is not measured. The size was chosen on these few films. It has not run on an iPhone yet.
 
 **How new.** *Known idea, new setting.* That such models drift when something changes its look is well known, and others prompt them again by themselves, for example [ReCue](https://arxiv.org/pdf/2612.06839), which also checks the answer before it believes it, and [an entry to the MOSE contest with SAM 3](https://arxiv.org/pdf/2603.23788). We read only what a search showed of them (2026-12-30). Ours is triggered by the size before and after a turn by hand, and runs in the phone's browser while filming.
+
+---
+
+## 63. A mirror that was turned over looks like paint
+
+**The problem.** A chrome glasses case was filmed all around, turned over, and filmed all around again. It came out milky, with a grey underside. The first round alone had given clear metal.
+
+**What we found.** Entry 60 and those before it tell a mirror from paint by whether what shows on it slides as the phone moves. That comparison took pictures from both rounds. After the turn the room lies another way for the object, so what a place mirrored before says nothing about what it mirrors now.
+
+| Chrome case, how much places change like a mirror | Reading | Taken for |
+|---|---|---|
+| First round alone | 0.85 | a mirror |
+| Second round alone | 0.63 | a mirror |
+| Both together | 0.33, below the limit of 0.35 | paint |
+
+Taken for paint, the reflections of two different rooms were mixed, and "light" was taken out of what was all light.
+
+**What we do instead** ([`own.ts`](../src/shape/own.ts), [`paint.ts`](../src/shape/paint.ts)).
+
+1. *Compare only pictures of the same round* when asking whether something is a mirror.
+2. *Take no light out of a mirror.* What it shows of the table and the ceiling is all there is to see on it.
+3. *Let the first round decide its look.* A picture of that round counts 20 times as much as one of another. The others only colour what the first round hardly saw, so no place shows two rooms at once.
+
+**Evidence.** The case is recognised as a mirror, its underside shows metal, and none of its pictures is left out. A stranger who compared it with the film gave 5 of 10, and 8 of 10 for being complete. Two cubes, a pouch, a toy, a tissue box and two earbud cases are still taken for paint, with 0.10 to 0.26 where a mirror has more than 0.35.
+
+**Attempts that failed.**
+
+- *Letting each place show the round in which it faced up.* With the ceiling in both halves the case looked striped, and got 4 of 10.
+- *Letting the longest round decide.* It may be the second, and then the table shows on top.
+
+**Limits.** The reflections stay where they are when the object is turned. The build before this one also got 5 of 10, because its look from above was as good, and the corners are too round in both.
+
+**How new.** *Our own use of known physics.* We have not searched for others who tell mirrors apart in a film in which the object was turned over.
+
+---
+
+## 64. Turning an object over also shows the colour of the lamp
+
+**The problem.** The white tiles of a cube were white on top, cream on two sides and bluish on two others.
+
+**What we found.** Entry 53 finds how much darker a side is for facing away from the lamp, because the turn shows the same side in two places. It took that light to be white. A desk lamp is warm and the light from a window is cool, so a side changes in colour too.
+
+**What we do instead** ([`fromAbove.ts`](../src/shape/fromAbove.ts)).
+
+1. *Measure the same for red, green and blue,* from places that both rounds show.
+2. *Believe only what a lamp can do.* Lamps and daylight differ from warm to cool, and hardly from red to green. Only that part of the difference is taken out, and none of it when most of what was measured points elsewhere.
+3. *Keep the colour of the object as a whole.* Only differences between its sides go.
+
+**Evidence.** Six white tiles on five sides of one real cube, by the spread of blue against red (as a logarithm):
+
+| | Spread |
+|---|---|
+| Before | 0.345 |
+| With the lamp's colour taken out | 0.18 |
+
+On a solved cube the measured difference was 0.54 in red and 0.47 in green, against each other. That is no lamp. It came from pictures that had been laid wrongly (entry 65), and the rule kept it out of the paint.
+
+**Attempts that failed.**
+
+- *Making the pictures of both rounds equally bright and equally tinted.* It bleached a brown toy and turned its hood blue, and hardly helped the cube (0.37). Half of the toy faces another way after the turn, so the two rounds should not look alike.
+- *Taking the top for right.* All white tiles then turned out bluish, since the top was lit by the lamp.
+
+**Limits.** It needs the motion sensor and a turn. Two sides of that cube are still slightly bluish. Tried on one cube with white tiles all around.
+
+**How new.** *Known idea.* That lights differ mostly from warm to cool is widely used for white balance. We have not searched for its use on an object that was turned over.
+
+---
+
+## 65. What was sure before a turn is not sure after it
+
+**The problem.** A solved cube came out with a brown side that was orange, and a murky underside that was green.
+
+**What we found.** A hand had turned it twice in a row, and each time it lay still for only three pictures. Such moments are laid over the known object (entries 11 and 32). For the second one, two ways fitted almost equally well, so it had to stay open:
+
+| Second moment | Misfit |
+|---|---|
+| Wrong, by a quarter turn | 0.566 |
+| Right | 0.602 |
+
+But a picture that is not sure may follow the one next to it, because the object mostly lies still from one picture to the next. Here it did not. The wrong way was taken, with the certainty of the picture before the turn. It painted green over orange, and that spoiled the measured light of the whole cube.
+
+**What we do instead** ([`strays.ts`](../src/shape/strays.ts), [`inTurn.ts`](../src/shape/inTurn.ts)).
+
+1. *A picture only follows those between which the object was not turned.*
+2. *What stays open is asked again.* Before, the rest of a moment was dropped once a part of it had been laid. Now it gets another chance, when the first part has shown a side that nobody knew.
+
+**Evidence.** On that cube the second moment stays open at first. With the green side known, the right way wins by 0.09, and all six sides have their colours. Another cube that was turned over twice comes out as before.
+
+**How we fooled ourselves on the way.** The test for the second step passed, and the first real recording then stopped with an error: the test had used words for moments, where the build uses lists. The brown side had been there for days, and we had taken it for a matter of light.
+
+**How new.** *A mistake of ours,* and a general one: certainty was passed on along with a position, across the one event that ends it.
