@@ -167,10 +167,19 @@ it('tells the solver what is known already, and where to keep the rest', async (
   expect(solve.input.scanId).toBe(scanId);
 });
 
-it('keeps an object made by an older version of the page until a new one is saved, and can open it as it is', async () => {
+it('shows an object made by an older version of the page, without building it again', async () => {
   const { store, scanId, run } = await scan();
   await run();
   await store.saveProgress(scanId, { version: 1 });
+  job = async () => { throw new Error('nothing to do'); };
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+});
+
+it('keeps an object made by an older version while more pictures are added, and can open it as it is', async () => {
+  const { store, scanId, run } = await scan();
+  await run();
+  await store.saveProgress(scanId, { version: 1 });
+  await store.addFrame(scanId, 12, { image: new Blob(['new']), time: 100, focus: 1 });
   job = async ({ kind }) => (kind === 'solve' ? { solved: null } : { built: BUILT });
   expect((await run()).at(-1)).toMatchObject({ name: 'failed', canGoBack: true });
   await goBack(store, scanId);

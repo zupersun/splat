@@ -1354,7 +1354,17 @@ Foam needed a rule of its own. Splats are normally as large as the surface allow
 
 A case that looks the same from both ends fits nearly as well laid onto itself as turned over. People turn a thing over to show another side, so for a while we took the way that shows more. In a second film the case had been set upright and then put back the same way up. The rule laid that on as an underside nobody had filmed, and the object looked fuller for it.
 
-The depths measured on chrome are wrong too, because they are partly those of what is seen in it. They bore holes and leave ragged edges. The smooth shape that closes such holes on plain sides is held back on chrome, because the room looks like print and the pictures never agree about it. Letting it work on anything that mirrors gave clean surfaces in all three scans of chrome. It also filled every real hollow of a computer-made mirror to the rim, so a chrome bowl would have come out solid. How well the depths agree from different directions does not tell the two apart: 18 to 24% of the picture pairs agreed at the false holes in chrome, and 14 to 63% where the same step wanted to change other objects. We took it out again.
+The depths measured on chrome are wrong too, because they are partly those of what is seen in it. They bore holes and leave ragged edges. The smooth shape that closes such holes on plain sides is held back on chrome, because the room looks like print and the pictures never agree about it. Letting it work on anything that mirrors gave clean surfaces in all three scans of chrome. It also filled every real hollow of a computer-made mirror to the rim, so a chrome bowl would have come out solid. How well the depths agree from different directions does not tell the two apart: 18 to 24% of the picture pairs agreed at the false holes in chrome, and 14 to 63% where the same step wanted to change other objects. We took it out again. Since then it is back, with a check that asks each hole by itself.
+
+**The caves, and how they are told from hollows** ([`bored.ts`](../src/shape/bored.ts)). In three scans of chrome the depths had dug one connected cave out of the object, of 17 to 45% of its volume. What looked like separate faults (a loose strip under a long side, pits, ridges) was what the outlines had kept standing around it. What is seen in a mirror lies behind it, for every picture somewhere else. So hardly any depth ends at the bottom of such a cave: the few that went deepest dug it. Into a real hollow the pictures look, and many depths end at its bottom. On an object that mirrors, everything now counts as plain, so the smooth shape closes the holes, and one of more than 2% of the object stays open if enough depths end at its bottom.
+
+| Share of the depths near the bottom of the hole | |
+|---|---|
+| Caves in three scans of two chrome cases | 0.23 to 0.28 |
+| The same, 24 builds with a third of the pictures left out | 0.12 to 0.34, and once 0.50 in a small one |
+| Hollows of two drawn chrome cups, also with pictures left out | 0.44 to 0.50 |
+
+The limit is 0.39. The hollows it is set by are computer-made. No chrome cup was filmed yet, and the walls of the drawn ones come out torn, before as now.
 
 **Evidence.** Ten of our recordings, built in the browser with and without the change. Eight came out as the same file to the last bit: the second film of the chrome case, a third scan of chrome, a white case, two glossy cubes, a glass jar and two bottles.
 

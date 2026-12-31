@@ -29,6 +29,7 @@ export const SEGMENTER_FILES = {
   parts: 2,
 };
 export type EngineFiles = typeof TRACKER_FILES;
+export type ModelFile = Pick<EngineFiles, 'model' | 'bytes' | 'parts'>;
 export const partOf = (model: string, part: number) => `${model}.packed${part + 1}`;
 
 /** The model stays on the phone under this name, so that the next scan need not fetch it. Browsers may not keep a file this large by themselves. */
@@ -49,20 +50,23 @@ const WAITS = [500, 1000, 2000, 4000];
 export async function fetchAhead(folder: string, files: EngineFiles, onProgress: (share: number) => void = () => {}): Promise<void> {
   // The browser keeps these two, because the library fetches them itself.
   const programs = [files.loader, files.program].map((name) => fetchWhole(folder + name));
-  // Private browsing may refuse the shelf. Then the model is fetched when it is opened.
-  const shelf = await globalThis.caches?.open(SHELF).catch(() => undefined);
-  const wait = [...programs];
-  if (shelf && !(await shelf.match(folder + files.model))) {
-    wait.push(fetchModel(folder, files, onProgress).then((model) => shelf.put(folder + files.model, new Response(model))).catch((error) => {
-      if (error instanceof DownloadProblem) throw error;
-      console.warn('The model could not be kept', error);
-    }));
-  }
-  await Promise.all(wait);
+  await Promise.all([...programs, shelve(folder, files, onProgress)]);
   onProgress(1);
 }
 
-async function fetchModel(folder: string, { model, bytes, parts }: EngineFiles, onProgress: (share: number) => void): Promise<ReadableStream<Uint8Array<ArrayBuffer>>> {
+/** Fetches a model that the phone does not have yet. Private browsing may refuse the shelf. Then it is fetched when it is opened. */
+export async function shelve(folder: string, files: ModelFile, onProgress: (share: number) => void = () => {}): Promise<void> {
+  const shelf = await globalThis.caches?.open(SHELF).catch(() => undefined);
+  if (!shelf || (await shelf.match(folder + files.model))) return;
+  try {
+    await shelf.put(folder + files.model, new Response(await fetchModel(folder, files, onProgress)));
+  } catch (error) {
+    if (error instanceof DownloadProblem) throw error;
+    console.warn('The model could not be kept', error);
+  }
+}
+
+async function fetchModel(folder: string, { model, bytes, parts }: ModelFile, onProgress: (share: number) => void): Promise<ReadableStream<Uint8Array<ArrayBuffer>>> {
   const packed: Blob[] = [];
   for (let part = 0; part < parts; part++) packed.push(await (await fetchPatiently(folder + partOf(model, part), (share) => onProgress((part + share) / parts), true)).blob());
   return unpacked(new Blob(packed).stream() as ReadableStream<Uint8Array<ArrayBuffer>>, bytes);
@@ -157,7 +161,7 @@ async function fetchFile(url: string, quietFor: number, how: RequestInit): Promi
 }
 
 /** Opens a model, telling how much of it has been read. */
-export async function openModel(folder: string, files: EngineFiles, onProgress: (share: number) => void): Promise<ReadableStreamDefaultReader<Uint8Array>> {
+export async function openModel(folder: string, files: ModelFile, onProgress: (share: number) => void): Promise<ReadableStreamDefaultReader<Uint8Array>> {
   const kept = await globalThis.caches?.open(SHELF).then((shelf) => shelf.match(folder + files.model)).catch(() => undefined);
   if (!kept) return (await fetchModel(folder, files, onProgress)).getReader();
   let received = 0;

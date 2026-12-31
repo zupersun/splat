@@ -13,12 +13,13 @@ import { evenLight } from './evenLight';
 import { judge, mirrors, sideOf, spread, type Middle, type Side } from './fit';
 import { fillGaps } from './gaps';
 import { carve } from './grid';
+import type { Guess } from './guessed';
 import { layInTurn, skinOf } from './inTurn';
 import { clearest, fallBack, joinParts, layTheSame, toldByPrint, SHARED, weightOf, type Part, type Joined } from './join';
 import { paint, type Paint } from './paint';
 import { placeOf, type Place } from './place';
 import { refine } from './refine';
-import { viewOf, type Shot } from './shot';
+import { viewOf, type Shot, type View } from './shot';
 import { about, halfTurns, roundAxis, tryTurns, trySides } from './rivals';
 import { openAxis, spinByPrint } from './spin';
 import { finishIf, grow, inSteps, joinDepths, joinInSteps, pointsOn, prepareToJoin, type Points, type Solid } from './surface';
@@ -44,6 +45,8 @@ export interface MakeOptions {
   turned?: Turned[];
   /** Pictures that belong to no position, because the object lay like that for too short a time. A promise means that some may well be of use, and the rough shape is begun without them. */
   strays?: StrayShot[] | Promise<StrayShot[]>;
+  /** What a small model guessed about a picture, if it did. */
+  guessed?(picture: number, view: View): Guess | null;
   log?(line: string): void;
   /** Called once, with the object as it is known before the final surface is painted. */
   onShape?(shape: RoughShape): void;
@@ -129,7 +132,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
 
 /** Gives the positions that were used instead, when nothing solid came out of them. */
 async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], options: MakeOptions): Promise<Made | { nothingIn: Shot[][] }> {
-  const { detail, colourPixels, sharpPixels, crew, onProgress } = options;
+  const { detail, colourPixels, sharpPixels, crew, guessed, onProgress } = options;
   let table: Table;
   let turned = options.turned && believable(positions, options.turned);
   const atFirst = positions;
@@ -169,7 +172,7 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
     const maps = deep.length ? views.map((view, i) => (tells[i] ? deep.shift()! : withoutDepth(view))) : deep;
     await report(0.25);
     if (!isWanted()) return null;
-    const joining = joinInSteps(maps, place, grid, preparing.finish());
+    const joining = joinInSteps(maps, place, grid, preparing.finish(), guessed && { guesses: views.map((view, i) => guessed(shots[i].picture, view)), log: options.log });
     // While it is not sure yet, laying the others goes first, as that may make this useless.
     const solid = found.length || Array.isArray(strayed.laid) ? inSteps(joining).finish() : await finishIf(isWanted, joining);
     return solid && { shots, views, place, grid, solid };

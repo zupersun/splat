@@ -4,6 +4,7 @@
 
 import { handsNear, type Surroundings } from '../cutout/hands';
 import type { Outline } from '../cutout/outliner';
+import { GuessAhead } from '../depth/guessAhead';
 import { phoneLog } from '../phoneLog';
 import type { Quaternion } from '../capture/motion';
 import type { Sightings } from '../shape/features';
@@ -14,6 +15,7 @@ import { newWorker } from './runJob';
 
 export class SolveAhead {
   private worker: Worker | undefined;
+  readonly guessing = new GuessAhead(phoneLog);
   /** Per picture, what surrounds the object. */
   private readonly around: (Surroundings | null)[] = [];
   private isTurned = false;
@@ -27,13 +29,14 @@ export class SolveAhead {
     this.worker.onmessage = ({ data }: MessageEvent<Message>) => { if (data.type === 'log') phoneLog(data.line); };
     this.worker.onerror = ({ message }) => {
       phoneLog('working ahead stopped:', message);
-      this.stop();
+      this.stopSolving();
     };
     this.tell({ kind: 'scan', scanId });
   }
 
   outline(index: number, picture: Blob, { mask, width, height, around }: Outline): void {
     this.around[index] = around;
+    this.guessing.add(index, picture, mask && { mask, width, height });
     this.tell({ kind: 'picture', index, given: { picture, outline: mask && { mask, width, height }, solvePixels: LEVELS[0].solvePixels } });
   }
 
@@ -72,6 +75,11 @@ export class SolveAhead {
   }
 
   stop(): void {
+    this.guessing.stop();
+    this.stopSolving();
+  }
+
+  private stopSolving(): void {
     this.take()?.terminate();
   }
 }

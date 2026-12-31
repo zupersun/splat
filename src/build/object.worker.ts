@@ -3,6 +3,7 @@
 
 import { ScanProblem } from '../problems';
 import { ROOM_TO_REHEARSE } from './levels';
+import type { WindowGuess } from '../shape/guessed';
 import { buildObject, buildSheet, solveObject, solveWith, type BuildSettings, type SolvedObject, type SolveInput, type SolveStep } from '../shape/fromScan';
 import type { Sightings } from '../shape/features';
 import { keeperOf } from '../shape/kept';
@@ -16,7 +17,10 @@ import { add, positionOf, scale, turn, type Vec3 } from '../shape/vec';
 
 export type Job =
   | { kind: 'solve'; input: SolveInput }
-  | { kind: 'build'; pictures: Blob[]; solved: SolvedObject; settings: BuildSettings; cut?: CutOut };
+  | { kind: 'build'; pictures: Blob[]; solved: SolvedObject; settings: BuildSettings; cut?: CutOut; guesses?: Guesses };
+
+/** By number of the picture. */
+export type Guesses = (WindowGuess | null | undefined)[];
 
 /** About the pictures of the next job, which is to solve them. The first one says which scan they are of, the last one that these may have been all. */
 export type Note =
@@ -102,7 +106,7 @@ scope.onmessage = async ({ data: job }) => {
 /** Straight in front of a sheet, and a little above. */
 const FACING: Vec3 = [0, 0.15, 1];
 
-async function build({ pictures, solved, settings, cut }: Extract<Job, { kind: 'build' }>): Promise<Built> {
+async function build({ pictures, solved, settings, cut, guesses }: Extract<Job, { kind: 'build' }>): Promise<Built> {
   if (solved.flat) {
     const { splats } = await buildSheet(pictures, solved, solved.flat, settings, progress);
     return { bytes: await writeSpz(splats), splats: splats.count, start: FACING, leftOut: solved.flat.others, open: false, unseen: 0, filled: 1, positions: 1, pictures: solved.flat.views.length, flat: true };
@@ -111,7 +115,7 @@ async function build({ pictures, solved, settings, cut }: Extract<Job, { kind: '
   const lost = device.lost.then(({ reason, message }): never => {
     throw new Error(`The graphics chip stopped: ${reason} ${message}`);
   });
-  const made = await Promise.race([buildObject(device, pictures, solved, settings, never, progress, cut, log, showShape), lost]);
+  const made = await Promise.race([buildObject(device, pictures, solved, settings, never, progress, cut, log, showShape, guesses), lost]);
   lost.catch(() => {}); // Destroying it below also counts as losing it.
   device.destroy();
   const bytes = await writeSpz(made.splats, made.gloss);

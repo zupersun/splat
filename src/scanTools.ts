@@ -2,6 +2,8 @@
 
 import { fetchWhole } from './cutout/files';
 import { fetchModel } from './cutout/outliner';
+import { fetchDepthModel } from './depth/files';
+import { phoneLog } from './phoneLog';
 import { fetchParts, Tools } from './tools';
 
 // The solver and the 3D library are large, so they load only once there is something to build.
@@ -12,5 +14,9 @@ export const tools = new Tools({
     await fetchParts(fetchWhole, onArriving);
     await loadBuildScreen();
   },
-  model: fetchModel,
+  model: async (onArriving) => {
+    await fetchModel(onArriving);
+    // Nobody waits for this one: a scan works without it, and it is fetched again when it is needed.
+    fetchDepthModel().catch((error) => phoneLog('the depth model did not arrive:', String(error)));
+  },
 });

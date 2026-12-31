@@ -22,6 +22,12 @@ const [TINT, SHADE, DARKEST] = [0.4, 0.45, 0.16];
 const WHOLE_SIDE = 0.05;
 /** Colour creeps this many neighbourhoods into a gap. On a side it fades into the plain colour that soon, which is about 6% of an object's size. */
 const [REACH, FADE] = [40, 12];
+/** Facing another way by a right angle counts like this many steps of distance, squared. So two sides meet in the middle of the edge between them. */
+const TURN = 9;
+/** Rounds until that line lies still. */
+const SETTLE = 2;
+/** Rounds of evening out what was filled in, among colours that differ by less than this. Where they differ more, two sides meet, unless both came from the same side: then they may differ by more. */
+const [EVENING, ALIKE, ON_ONE_SIDE] = [4, 0.15, 1];
 /** One number for a cell. Far fewer cells than this lie along any side of an object. */
 const ALONG = 2 ** 17;
 const keyOf = (x: number, y: number, z: number) => (x * ALONG + y) * ALONG + z;
@@ -29,7 +35,8 @@ const keyOf = (x: number, y: number, z: number) => (x * ALONG + y) * ALONG + z;
 const STEPS = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => keyOf(x, y, z))));
 
 /**
- * Small gaps take the colour around them. The side the object stands on gets a plain
+ * Small gaps take the colour of the nearest filmed place that faces the same way. With an average
+ * of all around, the edge between two sides looked frayed. The side the object stands on gets a plain
  * colour, and so does any other that nobody filmed. What it looks like would be a guess,
  * but left open the object was a broken shell from behind. Returns the share of the
  * surface in such other sides.
@@ -61,6 +68,12 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
 
   const base = new Uint8Array(count);
   const coloured = filmed.slice();
+  /** The filmed point that each got its colour from. */
+  const source = Int32Array.from(filmed, (v, i) => (v ? i : -1));
+  const filled: number[] = [];
+  /** Cells that were filmed all over, and so were those around them: 1, or 2 when not. 0 is not known yet. */
+  const whole = new Uint8Array(members.length);
+  const calmed = new Map<number, number[]>();
   /** How much of the plain colour there is in the colour that crept in. */
   const plainness = new Float32Array(count);
   /** Cells in which something got its colour in the last round. Only next to those can anything change. */
@@ -77,33 +90,102 @@ export function fillGaps({ count, at, facing }: Points, { colour, filmed }: Pain
   if (shown > below * FILMED) base.fill(0);
   const onSide = wholeSides();
   for (let round = 0; round < REACH && fresh.size; round++) {
-    const found: [number, number[]][] = [];
+    const found: [number, number][] = [];
     for (const c of new Set([...fresh].flatMap(nextTo))) {
       for (const i of members[c]) {
         if (coloured[i] || base[i] || (round >= FADE && onSide[i])) continue;
-        const sum = [0, 0, 0];
-        let total = 0;
-        for (const n of nextTo(c)) {
-          for (const j of members[n]) {
-            if (!coloured[j]) continue;
-            const w = Math.max(0.05, facing[i * 3] * facing[j * 3] + facing[i * 3 + 1] * facing[j * 3 + 1] + facing[i * 3 + 2] * facing[j * 3 + 2]);
-            total += w;
-            for (let k = 0; k < 3; k++) sum[k] += w * colour[j * 3 + k];
-          }
-        }
-        if (total > 1) found.push([i, sum.map((v) => v / total)]);
+        const nearest = nearestTo(i);
+        if (nearest >= 0) found.push([i, nearest]);
       }
     }
     fresh = new Set();
-    for (const [i, rgb] of found) {
-      colour.set(rgb, i * 3);
+    for (const [i, from] of found) {
+      source[i] = from;
+      filled.push(i);
       coloured[i] = 1;
       if (onSide[i]) plainness[i] = (round + 1) / (FADE + 1);
       fresh.add(cellOf[i]);
     }
   }
+  // Colour from the other side may have come nearer since.
+  for (let round = 0; round < SETTLE; round++) for (const i of filled) source[i] = nearestTo(i);
+  for (const i of filled) {
+    let rgb = calmed.get(source[i]);
+    if (!rgb) calmed.set(source[i], (rgb = calm(source[i])));
+    colour.set(rgb, i * 3);
+  }
+  for (let round = 0; round < EVENING; round++) evenOut();
   shade();
   return onSide.reduce((sum, v) => sum + v, 0) / count;
+
+  /** Of the filmed points that those around one got their colour from, the one that is nearest and faces most alike. -1 when there are none. */
+  function nearestTo(i: number): number {
+    let [best, least] = [-1, Infinity];
+    for (const n of nextTo(cellOf[i])) {
+      for (const j of members[n]) {
+        const from = coloured[j] ? source[j] : -1;
+        if (from < 0 || from === best) continue;
+        const x = (at[i * 3] - at[from * 3]) / step;
+        const y = (at[i * 3 + 1] - at[from * 3 + 1]) / step;
+        const z = (at[i * 3 + 2] - at[from * 3 + 2]) / step;
+        const alike = facing[i * 3] * facing[from * 3] + facing[i * 3 + 1] * facing[from * 3 + 1] + facing[i * 3 + 2] * facing[from * 3 + 2];
+        const far = x * x + y * y + z * z + TURN * (1 - alike);
+        if (far < least) [best, least] = [from, far];
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The colour beside a gap, at the filmed point nearest to it: from around that point, but not from its very edge.
+   * Pictures only just see that, so it is mixed with what is behind it, and one point by itself would be drawn out into a streak.
+   */
+  function calm(from: number): number[] {
+    const wider = new Set(nextTo(cellOf[from]).flatMap(nextTo).flatMap(nextTo));
+    const inside = [...wider].filter((n) => (whole[n] ||= nextTo(n).every((c) => members[c].every((j) => filmed[j])) ? 1 : 2) === 1);
+    return mean(from, inside) ?? mean(from, nextTo(cellOf[from]))!;
+  }
+
+  /** The average of the filmed points in these cells that face like one, leaning on the closest. */
+  function mean(from: number, inCells: number[]): number[] | null {
+    const sum = [0, 0, 0];
+    let total = 0;
+    for (const n of inCells) {
+      for (const j of members[n]) {
+        if (!filmed[j]) continue;
+        const alike = facing[from * 3] * facing[j * 3] + facing[from * 3 + 1] * facing[j * 3 + 1] + facing[from * 3 + 2] * facing[j * 3 + 2];
+        const far = ((at[from * 3] - at[j * 3]) ** 2 + (at[from * 3 + 1] - at[j * 3 + 1]) ** 2 + (at[from * 3 + 2] - at[j * 3 + 2]) ** 2) / step ** 2;
+        const w = Math.max(0, alike) ** 8 / (1 + far) ** 2;
+        total += w;
+        for (let k = 0; k < 3; k++) sum[k] += w * colour[j * 3 + k];
+      }
+    }
+    return total > 1e-6 ? sum.map((v) => v / total) : null;
+  }
+
+  /** Brings every filled point closer to those around it that look much the same. Otherwise what wavers a little along the edge of a gap was drawn out into streaks. */
+  function evenOut(): void {
+    const calmer = new Float32Array(filled.length * 3);
+    filled.forEach((i, place) => {
+      let [r, g, b, total] = [0, 0, 0, 0];
+      for (const n of nextTo(cellOf[i])) {
+        for (const j of members[n]) {
+          if (source[j] < 0 || filmed[j]) continue;
+          const off = (colour[i * 3] - colour[j * 3]) ** 2 + (colour[i * 3 + 1] - colour[j * 3 + 1]) ** 2 + (colour[i * 3 + 2] - colour[j * 3 + 2]) ** 2;
+          const mine = source[i] * 3;
+          const other = source[j] * 3;
+          const sameSide = Math.max(0, facing[mine] * facing[other] + facing[mine + 1] * facing[other + 1] + facing[mine + 2] * facing[other + 2]) ** 4;
+          const w = 1 / (1 + (off / (ALIKE + (ON_ONE_SIDE - ALIKE) * sameSide) ** 2) ** 2);
+          total += w;
+          r += w * colour[j * 3];
+          g += w * colour[j * 3 + 1];
+          b += w * colour[j * 3 + 2];
+        }
+      }
+      calmer.set([r / total, g / total, b / total], place * 3);
+    });
+    filled.forEach((i, place) => colour.set(calmer.subarray(place * 3, place * 3 + 3), i * 3));
+  }
 
   /** Gives the sides that nobody filmed their plain colour. */
   function shade(): void {

@@ -1,9 +1,13 @@
 // Joins the measured depths of all pictures into one closed surface.
 
+import { backing } from './backing';
 import type { DepthMap } from './depth';
+import { giveBack } from './giveBack';
 import { distanceToOutline, ENOUGH_OTHERS, type Grid } from './grid';
 import { lidsOn } from './hollows';
+import { betterGuesses, linedUp, type Help } from './guessed';
 import { iron } from './iron';
+import { MIRROR, ownShare } from './own';
 import { keepPieces } from './pieces';
 import type { Place } from './place';
 import { refused } from './refused';
@@ -56,6 +60,12 @@ const [SMOOTH_VOTE, PLAIN_DEPTHS, SOME_PRINT, MUCH_PRINT] = [1, 0.02, 0.05, 0.25
 const [MAY_CUT, DOUBTS, DENIES, NOBODY] = [0.1, 0.4, 0.7, 0.1];
 /** Of all votes, this much more must say "inside" where the smooth shape has its say. */
 const STRICTER = 0.05;
+/**
+ * Where there is no print, guessed depths are worth more than the smooth shape: rounds in which they are laid on the shape
+ * so far, what one is worth when all other pictures back it, what the smooth shape is still worth beside so many of them,
+ * and how far inside the outline they count, in pixels.
+ */
+const [GUESS_ROUNDS, GUESS_VOTE, SMOOTH_BESIDE, MANY, GUESS_INSIDE] = [3, 0.5, 0.3, 0.5, -1.5];
 /** Contrast is measured this many pixels to each side. */
 const CONTRAST_AROUND = 3;
 /**
@@ -161,8 +171,8 @@ export async function finishIf<T>(isWanted: () => boolean, steps: Generator<void
   }
 }
 
-/** The same as joinDepths, bit by bit, for when it may turn out to be of no use. */
-export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near, edges, limit, emptyVotes }: Outlined): Generator<void, Solid> {
+/** The same as joinDepths, bit by bit, for when it may turn out to be of no use. `help` is used if it is better than the depths. */
+export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near, edges, limit, emptyVotes }: Outlined, help?: Help): Generator<void, Solid> {
   const { side } = grid;
   const fill = !!emptyVotes;
   const cutOff = place.reach * CUT_OFF;
@@ -182,14 +192,37 @@ export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near,
     // The same again, with the smooth shape having a say where there is no print, and that wherever the pictures do not mind.
     const measured = distance;
     const [depthsSay, depthsHold] = [voted.slice(), held.slice()];
-    const shape = smoothShape(maps, emptyVotes, edges, grid);
+    // What shows on a mirror is the room. That has contrast but is no print, and its depth is not that of the mirror.
+    const isMirror = (ownShare(pointsOn({ grid, distance: measured }, 1), maps, place.reach) ?? 1) < MIRROR;
+    const contrast = isMirror ? emptyVotes.map(({ length }) => new Float32Array(length).fill(PLAIN_VOTE)) : emptyVotes;
+    const guesses = help && !isMirror ? betterGuesses(help, maps, edges, place) : null;
+    const shape = smoothShape(maps, contrast, edges, grid);
     yield;
-    const again = vote(maps, limit, grid, near, cutOff, emptyVotes, shape);
+    if (guesses) shape.print.fill(0); // What passes for print there is mostly a reflection.
+    const again = vote(maps, limit, grid, near, cutOff, contrast, shape);
     voted.set(again.voted);
     held.set(again.held);
     ({ followed, distance } = settle(voted, FOLLOW_ROUNDS));
     yield;
-    const back = refused(measured, distance, views, grid, grid.cell / cutOff);
+    for (let round = 0; guesses && round < GUESS_ROUNDS; round++) {
+      const depths = linedUp(guesses, views, edges, round ? distance : shape.distance, grid, place.reach);
+      const helped = vote(maps, limit, grid, near, cutOff, contrast, shape, { depths, edges, backed: backing(depths, views, place.reach) });
+      voted.set(helped.voted);
+      held.set(helped.held);
+      ({ followed, distance } = settle(voted, FOLLOW_ROUNDS));
+      yield;
+    }
+    if (guesses) {
+      const seen = edges.map((away, j) => pixelsWithin(away, WELL_INSIDE, views[j]));
+      const lost = missedBy(distance, limit, views, seen, views.map(({ size }) => new Int32Array(size * size).fill(-1)), grid, AGREE_MISSING);
+      if (lost.size) {
+        giveBack({ voted, held }, again, lost, side);
+        ({ followed, distance } = settle(voted, FOLLOW_ROUNDS));
+      }
+      yield;
+    }
+    // The depths are no judges of guesses that are better than them.
+    const back = guesses ? new Uint8Array(distance.length) : refused(measured, distance, views, grid, grid.cell / cutOff, isMirror ? { maps, reach: place.reach } : undefined);
     let any = false;
     for (let j = 0; j < back.length; j++) {
       if (!back[j]) continue;
@@ -260,11 +293,11 @@ export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near,
 // took longer than the calculation.
 
 /** For every cube, how far it is from the surface as the pictures see it, and how sure they are. `emptyVotes` are for the final surface. */
-function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number, emptyVotes: Float32Array[] | null, smooth: SmoothShape | null = null): { voted: Float32Array; held: Float32Array } {
+function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Grid, near: Uint8Array, cutOff: number, emptyVotes: Float32Array[] | null, smooth: SmoothShape | null = null, guessed?: { depths: Float32Array[]; edges: Float32Array[]; backed: Float32Array[] }): { voted: Float32Array; held: Float32Array } {
   const voted = new Float32Array(side ** 3).fill(1);
   const held = new Float32Array(side ** 3).fill(1);
-  const says = new Float64Array(maps.length + 2);
-  const worths = new Float64Array(maps.length + 2);
+  const says = new Float64Array(2 * maps.length + 2);
+  const worths = new Float64Array(2 * maps.length + 2);
   const outlineVote = emptyVotes ? OUTLINE_VOTE : ROUGH_OUTLINE_VOTE;
   let i = 0;
   for (let c = 0; c < side; c++) {
@@ -282,6 +315,7 @@ function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Gri
         const least = 1 - plain * (1 - PLAIN_DEPTHS);
         let empty = 0;
         let full = 0;
+        let guesses = 0;
         for (let j = 0; j < maps.length; j++) {
           const { view: { camera: k, size }, depth, clear, agree } = maps[j];
           const { R, t, f } = k;
@@ -290,6 +324,15 @@ function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Gri
           const v = (f * (R[3] * x + R[4] * y + R[5] * z + t[1])) / d + k.cy;
           if (!(u >= 0 && v >= 0 && u < size && v < size)) continue;
           const q = (v | 0) * size + (u | 0);
+          if (guessed && plain && guessed.depths[j][q] && guessed.edges[j][q] < GUESS_INSIDE) {
+            const guess = (guessed.depths[j][q] - d) / cutOff;
+            const worth = GUESS_VOTE * guessed.backed[j][q] ** 2 * plain * Math.min(1, (1 + guess) / (1 - BEHIND));
+            if (worth >= 0.004) {
+              n = insert(says, worths, n, Math.min(1, guess), worth);
+              sum += worth;
+              guesses += worth;
+            }
+          }
           if (!depth[q]) continue;
           const say = (depth[q] - d) / cutOff;
           if (say < -1) continue; // Hidden behind the surface: this picture cannot tell.
@@ -309,7 +352,7 @@ function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Gri
         if (smooth && plain) {
           const at = Math.max(limit[i], Math.min(1, (smooth.distance[i] * cell) / cutOff));
           const denied = Math.max(0, Math.min(1, ((empty + NOBODY) / (empty + full + NOBODY) - DOUBTS) / (DENIES - DOUBTS)));
-          const worth = SMOOTH_VOTE * plain * (at > 0 ? MAY_CUT + (1 - MAY_CUT) * denied : 1);
+          const worth = SMOOTH_VOTE * (guesses > MANY ? SMOOTH_BESIDE : 1) * plain * (at > 0 ? MAY_CUT + (1 - MAY_CUT) * denied : 1);
           n = insert(says, worths, n, Math.max(-1, at), worth);
           sum += worth;
         }

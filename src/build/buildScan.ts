@@ -8,7 +8,9 @@ import { upFrom } from '../capture/motion';
 import { cutOutObject, type Outline, type Tap } from '../cutout/cutOutObject';
 import type { LiveOutlines } from '../cutout/liveOutlines';
 import type { Outliner, Pick } from '../cutout/outliner';
+import { GuessAhead } from '../depth/guessAhead';
 import { isSlow } from '../pageSpeed';
+import { phoneLog } from '../phoneLog';
 import { ScanProblem } from '../problems';
 import type { Sightings } from '../shape/features';
 import type { SolvedObject } from '../shape/fromScan';
@@ -83,6 +85,9 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
   let { solved } = saved;
   /** What the build can start with, when the cameras were only just found. */
   let ready: CutOut | undefined;
+  // It takes some memory, so not after memory was short.
+  const guessing = level === 0 ? (live?.options.solving?.guessing ?? new GuessAhead(phoneLog)) : undefined;
+  signal.addEventListener('abort', () => guessing?.stop());
   if (!solved) {
     outliner.keepOpen = true;
     const cut = await cutOutObject(outliner, pictures, tap, { known: saved.outlines, ups: frames.map(({ turn }) => turn && upFrom(turn)), live, signal, onProgress: report, onPicked, onOutline });
@@ -94,6 +99,8 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
     if (isSlow('after the outlines')) await onNeedsFreshPage();
     signal.throwIfAborted();
     const { outlines, hands } = cut;
+    outlines.forEach(({ mask, width, height }, i) => guessing?.add(i, pictures[i], mask && { mask, width, height }));
+    guessing?.noMore();
     const { solved: found, cut: ahead } = await runJob(
       {
         kind: 'solve',
@@ -124,7 +131,11 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
   if (isSlow('before the shape')) await onNeedsFreshPage();
   signal.throwIfAborted();
   outliner.keepOpen = false; // With it, the next step reached 1 GB.
-  const { built } = await runJob({ kind: 'build', pictures, solved, settings, cut: ready }, signal, report, undefined, onShape && (({ points, up }) => onShape(points, up)));
+  solved.outlines.forEach((outline, i) => guessing?.add(i, pictures[i], outline));
+  const waited = performance.now();
+  const guesses = solved.flat ? guessing?.stop() : await guessing?.finish();
+  if (guesses) phoneLog(`waited ${((performance.now() - waited) / 1000).toFixed(1)} s for guessed depths`);
+  const { built } = await runJob({ kind: 'build', pictures, solved, settings, cut: ready, guesses: guesses ?? undefined }, signal, report, undefined, onShape && (({ points, up }) => onShape(points, up)));
   const thin = built.filled < MOSTLY_FILLED;
   return {
     bytes: built.bytes,

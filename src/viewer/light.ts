@@ -17,7 +17,7 @@ float lampsAt(vec3 way, float soft) {
   float large = smoothstep(0.80 - soft, 0.92 + soft * 0.3, dot(way, normalize(vec3(-0.50, 0.78, 0.38))));
   float narrow = smoothstep(0.90 - soft, 0.97 + soft * 0.2, dot(way, normalize(vec3(0.88, 0.25, 0.40))));
   float sky = smoothstep(-0.2, 1.0, way.y);
-  return 7.0 * large + 3.0 * narrow + 0.55 * sky;
+  return 2.4 * large + 1.6 * narrow + 0.3 * sky;
 }
 
 vec3 litColour(vec3 colour, vec3 facing, vec3 centre) {
@@ -25,7 +25,7 @@ vec3 litColour(vec3 colour, vec3 facing, vec3 centre) {
   vec3 eye = viewToStudio * normalize(-centre);
   float key = max(0.0, dot(outward, normalize(vec3(-0.45, 0.70, 0.55))) * 0.8 + 0.2);
   float fill = 0.5 + 0.5 * outward.y;
-  float day = 0.62 + 0.48 * key + 0.12 * fill;
+  float day = 0.87 + 0.16 * key + 0.06 * fill;
   float slant = 1.0 - clamp(dot(outward, eye), 0.0, 1.0);
   float mirrored = 0.04 + 0.16 * pow(slant, 5.0);
   // Dull things show the lamps weak and wide.

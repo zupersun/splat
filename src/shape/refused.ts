@@ -4,6 +4,8 @@
 // on the new surface, it stays as the depths measured it.
 
 import { frontsOf, patternOn, type Surface } from './agree';
+import { boredInto } from './bored';
+import type { DepthMap } from './depth';
 import type { Grid } from './grid';
 import type { View } from './shot';
 import { pointsOn } from './surface';
@@ -17,19 +19,35 @@ const [THICK, SMALLEST] = [1.8, 25];
 const NEARLY_AGREE = 0.035;
 /** Cubes around a change that belong to it, and points to look at on each. */
 const [AROUND, LOOKED_AT] = [2, 600];
+/** What a point looks into is this many cubes ahead of it. */
+const INTO = 1.5;
 
-/** Marks the cubes in which the change from `before` to `after` is refused. `inCube` is how much the distance changes from one cube to the next. */
-export function refused(before: Float32Array, after: Float32Array, views: View[], grid: Grid, inCube: number): Uint8Array {
+/**
+ * Marks the cubes in which the change from `before` to `after` is refused. `inCube` is how much the distance changes from one
+ * cube to the next. The pictures of a mirror never agree about what is on it, so there its depths are asked: `mirrored`.
+ */
+export function refused(before: Float32Array, after: Float32Array, views: View[], grid: Grid, inCube: number, mirrored?: { maps: DepthMap[]; reach: number }): Uint8Array {
   const out = new Uint8Array(before.length);
   const inCubes: Grid = { ...grid, origin: [-0.5, -0.5, -0.5], cell: 1 };
   const fills = changesIn(before, after, grid.side, THICK * inCube);
   if (fills.count) {
-    const surface = pointsOn({ grid: inCubes, distance: after }, 1);
-    const fronts = frontsOf(surface, views, grid);
-    const agreed = pointsBy(fills, surface, grid.side).map((points) => {
-      const { differ, count } = patternOn(points, fronts, views, grid, Math.ceil(points.count / LOOKED_AT) || 1);
-      return count > 0 && differ <= NEARLY_AGREE ** 2 * count;
-    });
+    const alike = () => {
+      const surface = pointsOn({ grid: inCubes, distance: after }, 1);
+      const fronts = frontsOf(surface, views, grid);
+      return pointsBy(fills, surface, grid.side).map((points) => {
+        const { differ, count } = patternOn(points, fronts, views, grid, Math.ceil(points.count / LOOKED_AT) || 1);
+        return count > 0 && differ <= NEARLY_AGREE ** 2 * count;
+      });
+    };
+    const bored = ({ maps, reach }: { maps: DepthMap[]; reach: number }) => {
+      const whole = after.reduce((sum, v) => sum + (v < 0 ? 1 : 0), 0);
+      const surface = pointsOn({ grid: inCubes, distance: before }, 1);
+      // Its bottom and walls: from there one looks into the hole. Around it the object is often measured well.
+      const ahead = surface.at.map((v, k) => v + INTO * surface.facing[k]);
+      const looksIn = (i: number) => before[i] >= 0 && after[i] < 0;
+      return boredInto(pointsBy(fills, surface, grid.side, ahead, looksIn), fills.sizes, whole, maps, grid, reach);
+    };
+    const agreed = mirrored ? bored(mirrored) : alike();
     fills.of.forEach((n, i) => {
       if (n && !agreed[n - 1]) out[i] = 1;
     });
@@ -51,6 +69,8 @@ export function refused(before: Float32Array, after: Float32Array, views: View[]
 interface Changes {
   of: Uint16Array;
   count: number;
+  /** How many cubes each has. */
+  sizes: number[];
 }
 
 /** Connected cubes that are empty in `empty` and full in `full`, by more than `thick`. */
@@ -82,13 +102,16 @@ function changesIn(empty: Float32Array, full: Float32Array, side: number, thick:
       for (let c = -AROUND; c <= AROUND; c++) for (let b = -AROUND; b <= AROUND; b++) for (let a = -AROUND; a <= AROUND; a++) of[i + (c * side + b) * side + a] ||= n + 1;
     }
   });
-  return { of, count: all.length };
+  return { of, count: all.length, sizes: all.map(({ length }) => length) };
 }
 
-/** The points of a surface that lie in each change. */
-function pointsBy({ of, count }: Changes, { count: points, at, facing }: Surface, side: number): Surface[] {
+/** The points of a surface that lie in each change, or by other places of theirs, `where`, and only in the cubes that count. */
+function pointsBy({ of, count }: Changes, { count: points, at, facing }: Surface, side: number, where = at, counts: (i: number) => boolean = () => true): Surface[] {
   const lists = Array.from({ length: count }, (): number[] => []);
-  for (let i = 0; i < points; i++) lists[of[(Math.round(at[i * 3 + 2]) * side + Math.round(at[i * 3 + 1])) * side + Math.round(at[i * 3])] - 1]?.push(i);
+  for (let i = 0; i < points; i++) {
+    const cube = (Math.round(where[i * 3 + 2]) * side + Math.round(where[i * 3 + 1])) * side + Math.round(where[i * 3]);
+    if (counts(cube)) lists[of[cube] - 1]?.push(i);
+  }
   return lists.map((list) => {
     const some = (from: Float32Array) => Float32Array.from({ length: list.length * 3 }, (_, k) => from[list[Math.floor(k / 3)] * 3 + (k % 3)]);
     return { count: list.length, at: some(at), facing: some(facing) };

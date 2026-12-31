@@ -8,7 +8,7 @@ const HALF = 0.5;
 const [SIZE, FOCAL] = [200, 480];
 
 /** The front and the right side of a cube, both of one plain colour. In this picture they are lit as given, and the front is hidden from `until` on. */
-function picture(from: Vec3, front: number, right: number, until = HALF): View {
+function picture(from: Vec3, front: number, right: number, until = HALF, own: Vec3 = [200, 200, 200]): View {
   const camera = { ...lookAt(from), f: FOCAL, cx: SIZE / 2, cy: SIZE / 2 };
   const { R, t } = undo(camera);
   const rgb = new Uint8ClampedArray(SIZE * SIZE * 3);
@@ -19,7 +19,7 @@ function picture(from: Vec3, front: number, right: number, until = HALF): View {
     const [onFront, onRight] = [hit(2), hit(0)];
     const isOn = (p: number[], a: number) => Math.abs(p[a]) <= HALF && Math.abs(p[1]) <= HALF;
     const light = t[2] > HALF && isOn(onFront, 0) ? (onFront[0] < until ? front : 0) : t[0] > HALF && isOn(onRight, 2) ? right : 0;
-    rgb.fill(light * 200, q * 3, q * 3 + 3);
+    rgb.set(own.map((v) => light * v), q * 3);
     outline[q] = light ? 255 : 0;
   }
   return { size: SIZE, camera, rgb, outline };
@@ -119,4 +119,54 @@ it('tells a shiny surface from a dull one', () => {
   expect(lampIn(0)).toBeLessThan(0.05);
   expect(lampIn(1)).toBeGreaterThan(0.5);
   expect(lampIn(0.1)).toBeLessThan(lampIn(1));
+});
+
+/** The front and the right side of a cube of one colour, each as bright as given: first in three pictures with the front on top, then in two after a turn. */
+function turnedOver(own: Vec3, first: [number, number], then: [number, number], up: Vec3): { front: number[]; right: number[] } {
+  const step = 0.02;
+  const [at, facing]: number[][] = [[], []];
+  for (let a = -HALF + step; a < HALF; a += step) {
+    for (let y = -HALF + step; y < HALF; y += step) {
+      at.push(a, y, HALF, HALF, y, a);
+      facing.push(0, 0, 1, 1, 0, 0);
+    }
+  }
+  const points = { count: at.length / 3, at: Float32Array.from(at), facing: Float32Array.from(facing) };
+  const front = [-0.3, 0, 0.3].map((y) => picture([1.6, y, 2.6], ...first, HALF, own));
+  const right = [-0.2, 0.2].map((y) => picture([2.6, y, 1.6], ...then, HALF, own));
+  const ups = [...front.map(({ camera }) => turn(camera.R, [0, 0, 1])), ...right.map(({ camera }) => turn(camera.R, up))];
+  const { colour } = paint(points, [...front, ...right], step, false, ups);
+  const average = (axis: number) => {
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let i = 0; i < points.count; i++) {
+      if (!facing[i * 3 + axis] || at.slice(i * 3, i * 3 + 3).some((v) => Math.abs(v) > 0.3 && Math.abs(v) < HALF)) continue;
+      for (let k = 0; k < 3; k++) sum[k] += colour[i * 3 + k];
+      count++;
+    }
+    return sum.map((v) => v / count);
+  };
+  return { front: average(2), right: average(0) };
+}
+
+it('takes out the light from above, once the object was turned over', () => {
+  const { front, right } = turnedOver([200, 200, 200], [0.9, 0.55], [0.55, 0.9], [1, 0, 0]);
+  // Both alike, and brighter than halfway between what the pictures show. A little of the shadow stays.
+  expect(front[0] / right[0]).toBeCloseTo(1, 1);
+  expect(front[0]).toBeGreaterThan((0.75 * 200) / 255);
+});
+
+
+it('keeps the hue of what that makes too bright', () => {
+  // The right side stands beside a window both times. Nothing can be brighter than white, so its orange turned yellow.
+  const { right: [red, green] } = turnedOver([140, 70, 14], [1, 1.6], [0.6, 1.6], [0, 1, 0]);
+  expect(red).toBeGreaterThan(0.9);
+  expect(green / red).toBeCloseTo(0.5, 1);
+});
+
+it('keeps fine lines in what that makes very bright', () => {
+  // Both would be brighter than white. The line between two tiles vanished.
+  const tile = turnedOver([140, 70, 14], [1, 1.6], [0.6, 1.6], [0, 1, 0]).right[0];
+  const line = turnedOver([140, 70, 14], [1, 1.4], [0.6, 1.4], [0, 1, 0]).right[0];
+  expect(tile - line).toBeGreaterThan(0.02);
 });

@@ -7,6 +7,7 @@ import { prepareDepths } from './depth';
 import { ScanStore } from '../store/scanStore';
 import type { ObjectFeatures, PictureFeatures, Sightings } from './features';
 import { findFlat, type Flat } from './flat';
+import { guessFor, type WindowGuess } from './guessed';
 import { inHalf, isEnough, whichToAdd } from './half';
 import { Helpers } from './helpers';
 import { makeObject, type Made, type MakeOptions, type MakeStep } from './makeObject';
@@ -278,6 +279,7 @@ export async function buildObject(
   ahead?: CutOut,
   log?: (line: string) => void,
   onShape?: MakeOptions['onShape'],
+  guesses?: (WindowGuess | null | undefined)[],
 ): Promise<Made> {
   const cameras = new Map(solved.cameras.map((camera) => [camera.picture, camera]));
   const helpers = new Helpers();
@@ -315,6 +317,7 @@ export async function buildObject(
       turned: sorted.flatMap(({ turned }) => turned ?? []),
       strays: strays.every(({ picture }) => touchesEdge(solved.outlines[picture]!)) ? await strayShots : strayShots,
       crew: helpers,
+      guessed: guesses && ((picture, view) => { const guess = guesses[picture]; return guess ? guessFor(view, guess, focal, width, height, lens) : null; }),
       log,
       onShape,
       onProgress(step, share) {

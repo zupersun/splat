@@ -87,3 +87,75 @@ it('gives a gap along the edge of a filmed underside the colour beside it', () =
   fillGaps(points, paint, { up: [0, 1, 0] }, 1);
   for (let i = 0; i < points.count; i++) expect(paint.colour[i * 3]).toBeCloseTo(0.8);
 });
+
+it('lets two sides meet in a clean line along a rim that nobody filmed', () => {
+  // A red side and a green one, and a round rim between them. It runs aslant, as objects hardly ever lie straight in the grid.
+  const [at, facing, filmed, colour, place]: number[][] = [[], [], [], [], []];
+  const [ALONG, RADIUS] = [80, 6];
+  // What pictures only just see is mixed with what is behind it.
+  const DIRT = [0.6, 0.6, 0.6];
+  const add = (x: number, y: number, z: number, down: number, seen?: number[]) => {
+    const [c, s] = [Math.cos(0.3), Math.sin(0.3)];
+    at.push(c * x - s * y, s * x + c * y, z);
+    facing.push(-s * -down, c * -down, Math.sqrt(1 - down * down));
+    filmed.push(seen ? 1 : 0);
+    colour.push(...(seen ?? [0, 0, 0]));
+    place.push(down);
+  };
+  for (let x = 0; x < ALONG; x++) {
+    for (let y = RADIUS; y < 110; y++) add(x, y, 0, 0, y < RADIUS + 2 ? DIRT : [1, 0, 0]);
+    for (let e = 1; e < 10; e++) add(x, RADIUS - RADIUS * Math.sin((e * Math.PI) / 20), RADIUS * (Math.cos((e * Math.PI) / 20) - 1), Math.sin((e * Math.PI) / 20));
+    for (let z = RADIUS; z < 110; z++) add(x, 0, -z, 1, z < RADIUS + 2 ? DIRT : [0, 1, 0]);
+  }
+  const count = filmed.length;
+  const paint = { colour: Float32Array.from(colour), filmed: Uint8Array.from(filmed) };
+  fillGaps({ count, at: Float32Array.from(at), facing: Float32Array.from(facing) }, paint, { up: [-Math.sin(0.3), Math.cos(0.3), 0] }, 1);
+  const [reds, greens]: number[][] = [[], []];
+  for (let i = 0; i < count; i++) {
+    if (filmed[i]) continue;
+    const [r, g] = paint.colour.subarray(i * 3, i * 3 + 2);
+    if (r > 0.9) reds.push(place[i]);
+    else if (g > 0.9) greens.push(place[i]);
+  }
+  expect(reds.length + greens.length).toBeGreaterThan(0.95 * ALONG * 9);
+  // Everywhere along the rim the colour changes at about the same place.
+  expect(Math.max(...reds) - Math.min(...greens)).toBeLessThan(0.15);
+});
+
+it('does not draw small differences out into streaks', () => {
+  // A plain side whose brightness wavers a little along the edge, and a gap below it.
+  const [WIDE, HIGH, GAP] = [90, 120, 8];
+  const count = WIDE * HIGH;
+  const points = { count, at: new Float32Array(count * 3), facing: new Float32Array(count * 3) };
+  const paint = { colour: new Float32Array(count * 3), filmed: new Uint8Array(count) };
+  for (let i = 0; i < count; i++) {
+    const [x, y] = [i % WIDE, Math.floor(i / WIDE)];
+    points.at.set([x, y, 0], i * 3);
+    points.facing.set([0, 0, 1], i * 3);
+    if (y < GAP) continue;
+    paint.filmed[i] = 1;
+    paint.colour.fill(0.7 + 0.06 * Math.sin(x / 1.6), i * 3, i * 3 + 3);
+  }
+  fillGaps(points, paint, { up: [0, 1, 0] }, 1);
+  const lowest = Array.from({ length: WIDE - 20 }, (_, k) => paint.colour[(k + 10) * 3]);
+  expect(Math.max(...lowest) - Math.min(...lowest)).toBeLessThan(0.03);
+});
+
+it('lets strong differences along one side run into each other', () => {
+  // One side with dark and light patches along the edge, as on a chain, and a gap below it.
+  const [WIDE, HIGH, GAP] = [90, 120, 14];
+  const count = WIDE * HIGH;
+  const points = { count, at: new Float32Array(count * 3), facing: new Float32Array(count * 3) };
+  const paint = { colour: new Float32Array(count * 3), filmed: new Uint8Array(count) };
+  for (let i = 0; i < count; i++) {
+    const [x, y] = [i % WIDE, Math.floor(i / WIDE)];
+    points.at.set([x, y, 0], i * 3);
+    points.facing.set([0, 0, 1], i * 3);
+    if (y < GAP) continue;
+    paint.filmed[i] = 1;
+    paint.colour.fill(Math.floor(x / 15) % 2 ? 0.7 : 0.2, i * 3, i * 3 + 3);
+  }
+  fillGaps(points, paint, { up: [0, 1, 0] }, 1);
+  const lowest = Array.from({ length: WIDE }, (_, x) => paint.colour[x * 3]);
+  expect(Math.max(...lowest.slice(1).map((v, x) => Math.abs(v - lowest[x])))).toBeLessThan(0.15);
+});

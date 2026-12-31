@@ -122,6 +122,12 @@ it('closes a wide hole that a highlight bored into a plain side, though all pict
   expect(inside(0, 0, 0.25)).toBe(false);
 });
 
+it('closes a hole that the depths bored into a mirror, where every picture sees something else at another depth', () => {
+  const inside = filmed({ mirror: true }, { farther: ([x, y, z], picture) => (z > 0.19 && Math.hypot(x, y) < 0.15 ? 0.04 + 0.28 * ((picture * 0.618) % 1) : 0) });
+  for (const [x, y] of [[0, 0], [0.08, 0], [0, -0.08]]) expect(inside(x, y, 0.15)).toBe(true);
+  expect(inside(0, 0, 0.25)).toBe(false);
+});
+
 it.each<[string, Looks]>([['a plain side', { plain: true }], ['a printed side', {}], ['a mirror', { mirror: true }]])('leaves a real hollow open, as wide and as deep as that, in %s', (_, looks) => {
   const inside = filmed({ ...looks, pocket: { half: 0.12, deep: 0.15 } });
   for (const [x, y] of [[0, 0], [0.05, 0], [0, -0.05]]) expect(inside(x, y, 0.12)).toBe(false);

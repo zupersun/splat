@@ -36,9 +36,9 @@ const ON = 200;
  * compared between pictures from clearly different directions. How bright or
  * tinted a whole picture is does not count, because each is exposed by itself.
  */
-export function ownShare({ at, facing }: Points, maps: DepthMap[], reach: number, filmed: Uint8Array): number | null {
+export function ownShare({ count: points, at, facing }: Points, maps: DepthMap[], reach: number, filmed?: Uint8Array): number | null {
   const seen: number[] = [];
-  filmed.forEach((v, i) => { if (v) seen.push(i); });
+  for (let i = 0; i < points; i++) if (!filmed || filmed[i]) seen.push(i);
   const places = spread(seen.length, PLACES).map((n) => seen[n]);
   const looks = spread(maps.length, TOLD_BY).map((i) => coloursOf(maps[i], places, at, facing, reach));
   const [low, high] = [SLID, FAR].map((degrees) => Math.cos((degrees * Math.PI) / 180));
