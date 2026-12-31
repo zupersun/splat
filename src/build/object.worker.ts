@@ -10,6 +10,7 @@ import { keeperOf } from '../shape/kept';
 import type { MakeStep } from '../shape/makeObject';
 import { PictureWork, type Given } from '../shape/pictureWork';
 import { Rehearsal } from '../shape/rehearsal';
+import { buffersOf, type Reflections } from '../shape/reflections';
 import type { RoughShape } from '../shape/rough';
 import { pixelsOf, type CutOut } from '../shape/shot';
 import { writeSpz } from '../shape/spz';
@@ -45,6 +46,8 @@ export interface Built {
   pictures: number;
   /** It is one flat sheet, seen from the front. */
   flat: boolean;
+  /** See Made. */
+  reflections?: Reflections;
 }
 export type Step = SolveStep | MakeStep;
 export type Message =
@@ -96,7 +99,7 @@ scope.onmessage = async ({ data: job }) => {
       return;
     }
     const built = await build(job);
-    scope.postMessage({ type: 'built', built }, [built.bytes]);
+    scope.postMessage({ type: 'built', built }, [built.bytes, ...buffersOf(built.reflections)]);
   } catch (error) {
     const aboutScan = error instanceof ScanProblem;
     scope.postMessage({ type: 'failed', message: aboutScan ? error.message : String(error), aboutScan });
@@ -131,6 +134,7 @@ async function build({ pictures, solved, settings, cut, guesses }: Extract<Job, 
     positions: made.positions,
     pictures: cameras.length,
     flat: false,
+    reflections: made.reflections,
   };
 }
 

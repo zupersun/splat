@@ -14,7 +14,7 @@ interface Props extends SplatFile {
   onHold?(isHeld: boolean): void;
 }
 
-export function SplatViewer({ name, bytes, view, onBlack = false, onOpened, onHold }: Props) {
+export function SplatViewer({ name, bytes, view, reflections, onBlack = false, onOpened, onHold }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const room = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -25,7 +25,7 @@ export function SplatViewer({ name, bytes, view, onBlack = false, onOpened, onHo
   useEffect(() => {
     let current = true;
     setStatus('loading');
-    const viewer = createViewer(container.current!, { name, bytes, view }, () => setRun((n) => n + 1), { room: room.current ?? undefined, onHold: (isHeld) => tell.current.onHold?.(isHeld) });
+    const viewer = createViewer(container.current!, { name, bytes, view, reflections }, () => setRun((n) => n + 1), { room: room.current ?? undefined, onHold: (isHeld) => tell.current.onHold?.(isHeld) });
     const opened = (as: Status) => {
       if (!current) return;
       setStatus(as);
@@ -37,7 +37,7 @@ export function SplatViewer({ name, bytes, view, onBlack = false, onOpened, onHo
       tell.current.onHold?.(false);
       viewer.dispose();
     };
-  }, [name, bytes, view, run, onBlack]);
+  }, [name, bytes, view, reflections, run, onBlack]);
 
   return (
     <div className="viewer">

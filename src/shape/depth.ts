@@ -14,6 +14,8 @@ export interface DepthMap {
   clear: Float32Array;
   /** How many neighbouring pictures measured the same place. */
   agree: Uint8Array;
+  /** Its camera may be a little off, so it only says what others do not. */
+  loose?: boolean;
 }
 
 const DISTANCES = 80;

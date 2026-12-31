@@ -78,6 +78,8 @@ const BEHIND = 0.2;
 const CLEAR = 0.12;
 /** What a depth is worth by how many neighbours agree with it. */
 const WORTH = [0.05, 0.35, 1];
+/** And what is left of that when the camera may be a little off: enough where nobody else measured anything. */
+const LOOSE = 0.1;
 /** Clear votes after which a cube no longer follows its surroundings. */
 const FULL = 4;
 const FOLLOW = 1.2;
@@ -245,7 +247,9 @@ export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near,
   }
   const hits = views.map(({ size }) => new Int32Array(size * size).fill(-1));
   const putBack = new Set<number>();
-  const inside = edges.map((away, j) => pixelsWithin(away, WELL_INSIDE, views[j]));
+  // Loose ones would put back what only seems to be missing, as horns on the lid of a jar.
+  const pixelsOf = (most: number) => edges.map((away, j) => (maps[j].loose ? new Int32Array(0) : pixelsWithin(away, most, views[j])));
+  const inside = pixelsOf(WELL_INSIDE);
   for (let round = 0; fill && round < FILL_ROUNDS; round++) {
     const missed = missedBy(distance, limit, views, inside.map((list) => list.slice()), hits, grid, 1);
     if (!round) for (const j of pitsIn(distance, limit, held, side)) missed.add(j);
@@ -266,7 +270,7 @@ export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near,
     yield;
   }
   // A push only ever adds to the object, so a line that hits it once is not looked at again.
-  const open = edges.map((away, j) => pixelsWithin(away, NEARLY_INSIDE, views[j]));
+  const open = pixelsOf(NEARLY_INSIDE);
   for (let round = 0; fill && round < PUSHES; round++) {
     const missed = missedBy(distance, limit, views, open, hits, grid, AGREE_MISSING);
     if (!missed.size) break;
@@ -317,7 +321,7 @@ function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Gri
         let full = 0;
         let guesses = 0;
         for (let j = 0; j < maps.length; j++) {
-          const { view: { camera: k, size }, depth, clear, agree } = maps[j];
+          const { view: { camera: k, size }, depth, clear, agree, loose } = maps[j];
           const { R, t, f } = k;
           const d = R[6] * x + R[7] * y + R[8] * z + t[2];
           const u = (f * (R[0] * x + R[1] * y + R[2] * z + t[0])) / d + k.cx;
@@ -337,7 +341,7 @@ function vote(maps: DepthMap[], limit: Float32Array, { side, cell, origin }: Gri
           const say = (depth[q] - d) / cutOff;
           if (say < -1) continue; // Hidden behind the surface: this picture cannot tell.
           const sure = Math.min(1, clear[q] / CLEAR);
-          let worth = sure * sure * WORTH[Math.min(2, agree[q])];
+          let worth = sure * sure * WORTH[Math.min(2, agree[q])] * (loose ? LOOSE : 1);
           if (emptyVotes && smooth) {
             if (say > 0) empty += worth;
             else full += worth;

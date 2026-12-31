@@ -3,6 +3,7 @@ import { outlinesAgree } from './check';
 import { alone } from './crew';
 import type { Side } from './fit';
 import { placeOf } from './place';
+import { isSeen } from './reflections';
 import type { Shot, View } from './shot';
 import { lookAt, ring, shoot, trueDepths, type Looks } from './testBox';
 import type { Turned } from './turned';
@@ -42,6 +43,23 @@ it('survives one wrong outline in a small group of pictures', async () => {
   const made = await make(position(ring(12, 1.4), 0, 1));
   expect(made.onSurface).toBeGreaterThan(0.97);
   expect(made.wide).toBeCloseTo(1, 1);
+}, 60_000);
+
+it('keeps pictures for the viewer only of an object that mirrors the room, and only when asked', async () => {
+  half = BOX;
+  const shots = position(ring(24, 1.4));
+  const hand = (picture: number) => picture === shots[3].picture;
+  expect((await make(shots)).reflections).toBeUndefined();
+  const ask = async (of: 'mirrors' | 'all') => makeObject(null as never, [shots], [], { detail: 64, colourPixels: 160, sharpPixels: 160, crew: alone(), onProgress() {}, reflections: { of, hand } });
+  expect((await ask('mirrors')).reflections).toBeUndefined();
+  const { reflections, splats } = await ask('all');
+  expect(reflections!.pictures).toBe(23);
+  const top = splats.opacity.filter((v) => v < 1).length;
+  expect(reflections!.seen).toHaveLength(Math.ceil(splats.count / 2048) * 2048 * 2);
+  // Those on the sides are hidden from whoever stands behind the box.
+  const seen = Array.from({ length: top }, (_, i) => Array.from({ length: 23 }, (_, n) => +isSeen(reflections!.seen, i, n)).reduce((a, b) => a + b));
+  expect(seen.filter((n) => n > 0).length / top).toBeGreaterThan(0.6);
+  expect(seen.filter((n) => n > 0 && n < 18).length / top).toBeGreaterThan(0.3);
 }, 60_000);
 
 it('leaves a group out, and says so, when nothing solid comes out of it', async () => {

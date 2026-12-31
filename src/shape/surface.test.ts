@@ -210,3 +210,37 @@ describe('joinInSteps', () => {
     expect((await finishIf(() => true, joinInSteps(maps, place, grid, prepared().finish())))!.distance).toEqual(joinDepths(maps, place, grid).distance);
   });
 });
+
+describe('pictures whose cameras may be a little off', () => {
+  const shots = [...ring(12, 0.6), ...ring(8, 2, 10)].map((camera, i) => shoot(HALF, camera, camera, i));
+  const place = placeOf(shots, []);
+  const grid = carve(shots, place, 64);
+  const right = trueDepths(HALF, shots.map((shot) => viewOf(shot, 96)));
+  /** The same pictures once more, which measure everything too far away. */
+  const off = right.map((map) => ({ ...map, depth: map.depth.map((d) => (d ? d + 0.05 : 0)) }));
+  /** Where the surface is in the middle of the front. */
+  const front = (maps: typeof right) => {
+    const { count, at } = pointsOn(joinDepths(maps, place, grid, false), 1);
+    const there = Array.from({ length: count }, (_, i) => at.subarray(3 * i, 3 * i + 3)).filter(([x, y, z]) => Math.abs(x) < 0.2 && Math.abs(y) < 0.1 && z > 0);
+    return there.reduce((sum, [, , z]) => sum + z, 0) / there.length;
+  };
+  const loose = <T>(maps: T[]) => maps.map((map) => ({ ...map, loose: true }));
+
+  it('do not move the surface where others measured it', () => {
+    const alone = front(right);
+    expect(alone - front([...right, ...off, ...off])).toBeGreaterThan(0.02);
+    expect(Math.abs(alone - front([...right, ...loose([...off, ...off])]))).toBeLessThan(0.006);
+  });
+
+  it('still show what nobody else does', () => {
+    expect(Math.abs(front(loose(right)) - front(right))).toBeLessThan(0.02);
+  });
+
+  it('put nothing back where the others saw nothing', () => {
+    // Beside the box, what is hollow in the depths of all of them is filled again only for the outlines of the sure ones.
+    const hollow = right.map((map) => ({ ...map, depth: map.depth.map((d, q) => (d && Math.abs(Math.floor(q / 96) - 48) < 12 ? d + 0.12 : d)) }));
+    const filled = (maps: typeof right) => isInside(joinDepths(maps, place, grid), 0.44, 0, 0.14);
+    expect(filled(hollow)).toBe(true);
+    expect(filled(loose(hollow))).toBe(false);
+  });
+});

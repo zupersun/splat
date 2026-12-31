@@ -85,7 +85,7 @@ const FEW_MATCHES = 4;
 /** Never less, so that many matches that all disagree still tell that something round was turned. */
 const LEAST_TRUST = 0.35;
 /** Pictures of a group whose outlines are compared. */
-const OUTLINES = 14;
+export const OUTLINES = 14;
 
 /** What looks alike in two pictures, by their numbers in the scan. Undefined for two that were not compared. */
 export type Compared = (kind: 'object' | 'room', a: number, b: number) => LookAlike[] | undefined;
@@ -124,7 +124,7 @@ export function handsOn(hands: boolean[]): boolean[] {
   return hands.map((hand) => believe && hand);
 }
 
-type Seen = Omit<SolvedScan, 'cameras' | 'points'>;
+export type Seen = Omit<SolvedScan, 'cameras' | 'points'>;
 
 /**
  * Of the pictures with a hand, those where the object may have been moved or
@@ -179,7 +179,7 @@ export function realHands(sights: Sight[], { focal, width, height, lens }: Seen,
   });
 }
 
-function eyeIn(sight: Sight, { focal, width, height, lens }: Seen): Eye {
+export function eyeIn(sight: Sight, { focal, width, height, lens }: Seen): Eye {
   const { cutOff, ...corners } = cornersOf(sight.outline, width);
   return eyeOf(sight, STILL, { rays: straightRays(corners, focal, width, height, lens), cutOff });
 }

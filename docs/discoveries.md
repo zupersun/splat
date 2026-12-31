@@ -69,6 +69,10 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 47 | Glass made of splats, without the mosaic | Known idea, new combination |
 | 48 | What a mirror shows is not its colour | Known physics, our own use of it |
 | 49 | A phone that stands still while a hand turns the object | Known idea, new combination |
+| 50 | A few matches hold a scan together where nothing better does | Known idea, new setting |
+| 51 | A gap between cameras that looks like a turned object | Known idea, new combination |
+| 52 | The nearest picture is not the sharpest | Known idea, new combination |
+| 53 | Turning an object over shows which part of its colour is shadow | Known idea, new setting |
 
 **Words used below**
 
@@ -1412,3 +1416,94 @@ All six sides had their own colour in the five results that were looked at. Edge
 **Limits.** One real film of one cube, taken apart in many ways, is no proof for other objects. Something round tells nothing by its outline, so bottles are refused and come out as before. So is anything that is turned while held in the hand. In a few runs the side that was tipped over last lay 20 to 26 degrees off. It costs 11 to 14 s on a Mac, more than we want. Not timed on an iPhone.
 
 **How new.** *Known idea, new combination.* Finding shapes and turns from outlines is decades old. We have not searched for its use on a scan where a hand did the turning.
+
+## 50. A few matches hold a scan together where nothing better does
+
+**The problem.** The cameras come from what pictures of the room have in common. On a bare table that is little. A glass jar was filmed on one, and in builds of the same film between 15 and 26 of 37 pictures were used. Once in about five live runs so few got a place that nothing was built.
+
+**The cause.** Two pictures only counted as belonging together with at least 25 matches that one motion of the camera explains. Where the phone moved fast, every pair across the gap was just below: 22 of 41 matches, 24 of 37, 24 of 29, 19 of 25. So the scan fell in two, though most of those matches were right. Pictures 26 to 36 are another matter. They are dark and blurred and have nothing in common with the others: 0 of 12 and 0 of 10. Nothing in the room can place them.
+
+**What is normally done.** A fixed least number of matches per pair, as in Splat.js.
+
+**What we do instead** ([`links.ts`](../src/shape/links.ts)).
+
+1. *Pairs with many matches are checked first,* as before. Those with 40 or more that agree show which pictures surely hang together.
+2. *Only between parts that nothing holds together do few matches count:* 12 or more that agree, and at least half of all. In five scans, pairs with 12 to 24 matches mostly had either fewer than 12 that agree, or more than six in ten.
+3. *Sides of an object that was turned are not joined like this.* They may only look alike.
+4. *A part that hangs on few matches only shows what the others do not.* It keeps its shape, but all of it may be a little off. Parts count as one when some pair between them has 40 or more matches that agree, or all pairs between them have 250. Otherwise the part with the most pictures in the scan decides, and the other is "loose" ([`looselyHeld`](../src/shape/links.ts)). Wherever the first one shows a spot at all well, it gives the colour. Depths measured from loose pictures count a tenth. Loose outlines may cut something away, but not put anything back. Loose pictures are matched to the light of the rest, and hardly count in it. A single picture is never loose, because it gets its place from all the others at once.
+
+**Attempts that failed.** On a table seen from above, wrong cameras fit nearly as well as right ones: the start was off by 40 to 50 degrees in the direction of movement for half of the pairs. A lens without bend, a narrower range of lenses, adjusting more often and starting from more pairs did not cure that. Nor did choosing among several starts by the number of matches that agree in place of pictures placed: 265 right and 39 wrong, against 267 and 39.
+
+**Evidence.** Twenty choices of pictures from one film of the jar, compared with cameras from a far denser set of its pictures. Of the pictures that were used, 221 had a right place and 56 a wrong one before, and 267 and 39 after. It was better in 11 of the 20, worse in 5. For another film, where little was missing, it was 200 and 3 before, 202 and 4 after. In the browser the jar went from 15 to 26 pictures used to 23 to 25, in six runs with other random numbers. Scans that hang together anyway keep the same cameras.
+
+**Limits.** This makes the outcome steadier, not good. About one used picture in eight still has a wrong place on such a table. The last three or four pictures of the jar are 5 to 11 degrees off, as they often were before. A build from 14 to 16 pictures left a side of the jar grey but showed the print on its label clearly. With 23 that side was there and the print was smeared, because the two parts meet only within 2.4% of the width of the lid. Point 4 is for that. How well the print matches the pictures (1 would be the same) was 0.80 to 0.82 with that side grey, 0.67 to 0.73 with both parts counting alike, and 0.81 with point 4, in three builds with other random numbers. In three other choices of pictures it rose from 0.69, 0.73 and 0.76 to 0.78, 0.81 and 0.85. Horns on the lid went away in two of the three builds. They came from outlines that put back what only seemed to be missing. In the third two small spikes are left, from two pictures at the end that are placed wrongly but have many matches. Where the parts meet, a narrow strip of the label is ragged. The two limits rest on few films: across the gap of the jar the best pair had 24 to 27 and all of them 46 to 141, and in three films whose parts fitted all of them had 412 or more. On one of those, a tissue box, point 4 without the second limit made the object a little worse. That the largest part has to be counted over the whole scan showed in one choice, where counting only placed pictures gave 0.55 in place of 0.85. The dense set is itself worked out from pictures, and not a measured truth.
+
+**How new.** *Known idea, new setting.* That a scan falls apart at its weakest link is well known. We have not searched for this way of choosing which weak pairs to believe.
+
+## 51. A gap between cameras that looks like a turned object
+
+**The problem.** A chrome glasses case was filmed without touching it. In many builds the page took it for turned in the middle of the film. It then measured two halves apart, could not join them, and left one out. A side came out grey and bent.
+
+**What we found.** It was not the reflections. Where the phone moved fast, only a few pictures share anything of the room across the gap, and the cameras on both sides are right only among themselves. There are two cases:
+
+- *A little off.* All 159 matches across the gap agreed with the cameras, and still the object was 6% of its size aside. So few matches leave the size of one side open. Turning it by 0.7 degrees and making it 1.8% larger put the object right, and 158 of the matches still agreed.
+- *Far off.* The solver had crossed at another place. One side was 40 degrees off, and 5 of 127 matches agreed.
+
+**What does not tell.** A small difference does not mean that nobody touched it. Two positions of a white bottle that was turned by hand fit by their outlines after 1.4 degrees and a slide of 10% of its size.
+
+**What we do instead** ([`hinge.ts`](../src/shape/hinge.ts)).
+
+1. *Every picture belongs to one of the two sides,* also when it is in neither position. It goes to the side whose matches agree more with its camera. Where the film comes back round at the end, one such picture may be all that shows both sides. In one scan the two sides shared 14 matches directly, and 183 more by a single picture at the end.
+2. *One side is moved as a whole,* to where the outlines fit together and the matches of the room agree at the same time. The search begins from three places: where the side is, where the outlines alone would have it, and where the room alone would. The last one is needed when the solver was far off. Once it had made one side eight times too small.
+3. *Few places count.* At least 24 matches have to agree, and at least 99% as many as before or in any other place that was found. The side may grow or shrink by more than half only if the object then has the same size from both sides.
+4. *The positions are looked for again* with those cameras, by the same limits as always. Only when the two are one, and the largest position has grown, do the cameras stay moved.
+
+When an object really was turned, thousands of matches hold the cameras, and no such place exists.
+
+**Evidence.** Pictures were chosen from the films of the chrome case and of a glass jar, neither of which was touched, in different ways. Of 13 choices that were split, 9 became one position or a larger one, and nothing changed in the other 4. Six were built whole, with 34, 28, 28, 44, 33 and 34 pictures instead of 18, 14, 17, 37, 17 and 18. In all but the fourth, a side that had been grey, white or black got the colour that it has in better builds. In nine real scans with turns none of 61 pairs of positions became one, also when firmly held ones were tried too.
+
+**Limits.** In the fourth build nothing had been missing, and a red stripe on the case became paler with the seven added pictures. A scan in four pieces is only changed when its largest position grows: without that rule one came out worse. An object that is turned exactly where the phone moves fast may be taken for lying still. With 99% of the room's matches taken away on purpose, that happened in 16 of 684 trials, with a bottle, a cube and a chrome case. Sides that were far off were seen in one film only. Pictures that have no camera at all are not helped by this.
+
+**How new.** *Known idea, new combination.* Adjusting cameras by outlines is known. We have not searched for its use to tell a gap from a turn.
+
+## 52. The nearest picture is not the sharpest
+
+**The problem.** The logo on a cube came out smeared, although many pictures showed it clearly. The tiles around it were washed out and streaky.
+
+**What is normally done.** A place on the surface takes its colour from the pictures that see it from nearby and squarely. That is right for a camera on a stand. A person films with a moving hand, and often moves fastest close to the object. Then the nearest picture is a blurred one.
+
+**What we do instead** ([`crispness` in `paint.ts`](../src/shape/paint.ts)).
+
+1. In one of seven places that a picture sees squarely, we measure how much the colour changes across two pixels.
+2. For each place we take the middle value of all pictures that show it, if there are at least four. Where even that is small there is no print, and the place says nothing.
+3. A picture is as crisp as its own values are large, compared with those middle ones. So it is only compared with pictures of the same print, and a plain side does not make a picture count as blurred.
+4. What a picture counts for is multiplied by the square of that number, held between 0.2 and 1.5. A picture that shows too little print counts like the others.
+
+**Attempts that failed.** We also took the coarse colours from all pictures and the fine detail from the best one alone. Our measure of sharpness rose, but to the eye the logos were more smeared than before. The measure compared the result with the pictures it had been made from, so it rewarded the mistake. We trust it no longer without looking.
+
+**Evidence.** Ten recordings of real objects, with and without the change, in the viewer's light. A judge who knew neither the change nor the versions preferred the new one in eight: 96% sure for the scrambled cube, 88% for a white case, 60 to 72% for the other six. An open white case and a glass jar looked about the same. The brand on a tissue box can be read now.
+
+**Limits.** On the long side of the chrome case the reflections broke into patches with harder edges, although the judge preferred the whole. Where two sides meet, the colours are still a little soft. If all pictures of a place are blurred, nothing helps. The time was not measured on an iPhone.
+
+**How new.** *Known idea, new combination.* Leaving out blurred pictures is common. Here each picture is compared only at the places it shares with others, and none is left out. We have not searched for the same.
+
+## 53. Turning an object over shows which part of its colour is shadow
+
+**The problem.** A cube was filmed vividly and came out dull. The same yellow was bright on top and olive on the sides. A lamp hangs above, so what faces up is filmed up to twice as bright as an upright side.
+
+**Why this is hard.** In one position nobody can tell a side in shadow from a side of a darker colour. Methods and models that separate the two exist, but we found none that fits both a phone page and our licence rule.
+
+**What we do instead** ([`fromAbove.ts`](../src/shape/fromAbove.ts)). People turn the object over to show its underside. Then the same spot was filmed facing up and facing sideways. Its own colour cannot have changed, so what did change is the light.
+
+1. For one in three places we keep how bright each picture shows it, and how far it faced up in the room at that moment.
+2. We work out three things in turn, 25 times: the colour of each place, the brightness of each picture, and one curve that says how much light a surface gets by how far it faces up. What differs by more than is likely for light, such as shine, counts less.
+3. The curve is only believed fully when at least 8% of the places were turned towards the light or away from it.
+4. 65% of the shadow is taken out, and never more than a factor of two.
+
+**Attempts that failed.** Taking out all of the shadow made sides look like stickers, and red and yellow like neon. A judge said so without knowing what had been done. Bright colours also lost their fine lines at first, because they ran into the upper limit, and their hue shifted. Both had to be held back there.
+
+**Evidence.** On two cubes a judge who did not know the versions put the new colours first, and those from before last. Part of that is the viewer, which had been adding a shadow and a milky shine of its own, and lights objects more gently now. Our own earlier comparisons had been drawn without the viewer's light, so nobody noticed until a person looked at their own cube.
+
+**Limits.** An object that was never turned over keeps its shadow, and so does one filmed without the motion sensor, since nobody knows then which way was up. A white case and a chrome case did not change. One curve stands for the whole room, so a window on one side is not covered.
+
+**How new.** *Known idea, new setting.* Telling colour from light by moving the object is old. We have not searched for its use with the turn that people make anyway.

@@ -167,7 +167,7 @@ export class LiveOutlines {
 
   private keep({ index, picture }: Numbered, outline: Outline): void {
     this.outlines[index] = outline;
-    this.options.solving?.outline(index, picture, outline);
+    this.options.solving?.outline(index, picture, outline, this.shots.size);
     this.options.onOutline(index, outline);
     this.onMore(index, outline);
   }

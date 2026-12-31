@@ -10,11 +10,13 @@ import type { LiveOutlines } from '../cutout/liveOutlines';
 import type { Outliner, Pick } from '../cutout/outliner';
 import { GuessAhead } from '../depth/guessAhead';
 import { isSlow } from '../pageSpeed';
-import { phoneLog } from '../phoneLog';
+import { phoneLog, testingOnPhone } from '../phoneLog';
 import { ScanProblem } from '../problems';
 import type { Sightings } from '../shape/features';
 import type { SolvedObject } from '../shape/fromScan';
+import type { Reflections } from '../shape/reflections';
 import type { CutOut } from '../shape/shot';
+import { shine } from '../shine';
 import type { Vec3 } from '../shape/vec';
 import { pausesIn, type CapturedFrame } from '../store/scanStore';
 import { LEVELS, ROOM_FOR_MODEL } from './levels';
@@ -32,6 +34,8 @@ export interface BuiltSplat {
   bytes: ArrayBuffer;
   /** Where the first picture was taken from. The object is upright at 0, 0, 0. */
   view: { start: [number, number, number] };
+  /** For shiny things, while that is on trial. */
+  reflections?: Reflections;
   stats: BuildStats;
 }
 
@@ -135,10 +139,11 @@ export async function buildScan(frames: CapturedFrame[], options: BuildOptions):
   const waited = performance.now();
   const guesses = solved.flat ? guessing?.stop() : await guessing?.finish();
   if (guesses) phoneLog(`waited ${((performance.now() - waited) / 1000).toFixed(1)} s for guessed depths`);
-  const { built } = await runJob({ kind: 'build', pictures, solved, settings, cut: ready, guesses: guesses ?? undefined }, signal, report, undefined, onShape && (({ points, up }) => onShape(points, up)));
+  const { built } = await runJob({ kind: 'build', pictures, solved, settings: { ...settings, reflections: shine.shown || testingOnPhone ? 'mirrors' : undefined }, cut: ready, guesses: guesses ?? undefined }, signal, report, undefined, onShape && (({ points, up }) => onShape(points, up)));
   const thin = built.filled < MOSTLY_FILLED;
   return {
     bytes: built.bytes,
+    reflections: built.reflections,
     view: { start: built.start },
     stats: {
       pictures: frames.length,

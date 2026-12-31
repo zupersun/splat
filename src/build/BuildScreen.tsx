@@ -244,11 +244,11 @@ export default function BuildScreen({ store, scanId, outliner, live, failure, on
     );
   }
 
-  const { bytes, view } = state.splat;
+  const { bytes, view, reflections } = state.splat;
   const words = notSaved ? { title: 'That didn’t work', more: 'Try saving it again' } : {};
   return (
     <>
-      <SplatViewer name="object.spz" bytes={bytes} view={view} onBlack onOpened={() => setIsOpen(true)} onHold={setIsHeld} />
+      <SplatViewer name="object.spz" bytes={bytes} view={view} reflections={reflections} onBlack onOpened={() => setIsOpen(true)} onHold={setIsHeld} />
       <div className="around" data-held={isHeld || undefined}>
         {isOpen ? (
           <Lower {...words}>

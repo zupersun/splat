@@ -76,10 +76,20 @@ const [GLINT_SAMPLE, SQUARE_ENOUGH, MOST_GLINTS] = [5, 0.35, 64];
 const [FEWEST_GLINTS, FEWEST_POINTS] = [5, 8];
 /** Glints are averaged over places this many steps wide, and this much brighter than usual is as shiny as it gets. */
 const [AROUND, GLARING] = [15, 0.06];
+/** How crisp a picture is shows in one of so many points, seen at least this square on, in no more pictures than this. */
+const [CRISP_SAMPLE, SQUARE_ON, MOST_SEEN] = [7, 0.5, 64];
+/** With fewer pictures of a point nothing can be told, and with less difference in brightness across two pixels there is no print. */
+const [FEWEST_SEEN, PRINT] = [4, 12];
+/** A picture with less print than this, all differences added up, is taken to be as crisp as the others. */
+const LITTLE_PRINT = 500;
+/** The least and the most that crispness may count for. */
+const [BLURRED, CRISP] = [0.2, 1.5];
 /** Once shadows are taken out, colours from here on come ever closer to the brightest there is, without reaching it. Cut off there, the lines between bright tiles vanished. */
 const BRIGHT = 0.8;
 /** Pictures that decide a point's colour. */
 const VOTERS = 6;
+/** What a loose picture counts for among them, so that the others decide wherever they show a point at all well. With 0.1 it still smeared the print of a jar near the side that only loose ones show. */
+const LOOSE = 0.01;
 
 // The functions below go through millions of points. They make and take apart no
 // lists (`const [a, b] = …`) in there, because in Safari that took longer than
@@ -88,16 +98,18 @@ const VOTERS = 6;
 /**
  * `step` is the distance between neighbouring points. `fine` keeps small print sharp, which takes longer.
  * With `ups`, up as each picture's camera saw it, the colour of the ground is taken out of the light.
+ * `loose` holds the numbers of pictures whose cameras may be a little off, so that they would smear the print that others show.
  */
-export function paint(points: Points, views: View[], step: number, fine = false, ups?: (Vec3 | undefined)[]): Painted {
+export function paint(points: Points, views: View[], step: number, fine = false, ups?: (Vec3 | undefined)[], loose: Set<number> = new Set()): Painted {
   const look = looker(points, step);
   // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
   const shown = views.map(look);
-  const lights = shareLight(points, views.map((view, s) => sample(points, view, shown[s])), ups);
+  const lights = shareLight(points, views.map((view, s) => sample(points, view, shown[s])), ups, loose);
   const shifts = views.map(() => new Float32Array(LIGHT_GRID * LIGHT_GRID * 3));
+  const worth = crispness(points, views, shown).map((crisp, s) => crisp ** 2 * (loose.has(s) ? LOOSE : 1));
   const mix = mixer(points);
   const showing = function* (lists: Int32Array[]): Iterable<Showing> {
-    for (let s = 0; s < views.length; s++) yield { view: views[s], shown: lists[s], light: lights[s], shifts: shifts[s], pixel: 1 };
+    for (let s = 0; s < views.length; s++) yield { view: views[s], shown: lists[s], light: lights[s], shifts: shifts[s], worth: worth[s] };
   };
   const some = shown.map((all) => all.filter((i) => i % NUDGE_SAMPLE === 0));
   for (const reach of fine ? NUDGES : []) {
@@ -113,7 +125,7 @@ export function paint(points: Points, views: View[], step: number, fine = false,
         for (let s = 0; s < views.length; s++) {
           const view = viewAt(s);
           const larger = view.size / views[s].size;
-          yield { view, shown: look(view), light: lights[s], shifts: shifts[s].map((v) => v * larger), pixel: 1 / larger };
+          yield { view, shown: look(view), light: lights[s], shifts: shifts[s].map((v) => v * larger), worth: worth[s] / larger };
         }
       };
       return painted(mixer(others)(sharp(), 1));
@@ -123,14 +135,71 @@ export function paint(points: Points, views: View[], step: number, fine = false,
 
 const painted = ({ colour, weight }: { colour: Float32Array; weight: Float32Array }): Paint => ({ colour, filmed: Uint8Array.from(weight, (w) => (w > 0 ? 1 : 0)) });
 
+/**
+ * How crisp each picture is: how steep the print in it is, compared with the middle one of all pictures
+ * that show the same points. Moving the phone blurs some, and which ones is not known otherwise. When only
+ * nearness counted, blurred pictures from close by smeared what others showed clearly.
+ */
+function crispness(points: Points, views: View[], shown: Int32Array[]): number[] {
+  const n = Math.ceil(points.count / CRISP_SAMPLE);
+  const values = new Float32Array(n * MOST_SEEN);
+  const counts = new Uint8Array(n);
+  const each = views.map((view, s) => steepness(points, view, shown[s], values, counts));
+  const usual = new Float32Array(n);
+  for (let q = 0; q < n; q++) if (counts[q] >= FEWEST_SEEN) usual[q] = values.subarray(q * MOST_SEEN, q * MOST_SEEN + counts[q]).sort()[counts[q] >> 1];
+  return each.map(({ point, steep }) => {
+    let [own, others] = [0, 0];
+    for (let j = 0; j < point.length; j++) {
+      const middle = usual[point[j]];
+      if (middle < PRINT) continue;
+      // The outline of something behind, or a glint, is no print.
+      own += Math.min(steep[j], 4 * middle);
+      others += middle;
+    }
+    return others < LITTLE_PRINT ? 1 : Math.max(BLURRED, Math.min(CRISP, own / others));
+  });
+}
+
+/** How much the colour changes across two pixels, at the points one picture shows. Also adds that to `values`. */
+function steepness(points: Points, view: View, shown: Int32Array, values: Float32Array, counts: Uint8Array): { point: Int32Array; steep: Float32Array } {
+  const from: Vec3 = positionOf(view.camera);
+  const row = view.size * 3;
+  const far = view.size - 4;
+  const point = new Int32Array(Math.ceil(points.count / CRISP_SAMPLE));
+  const steep = new Float32Array(point.length);
+  let n = 0;
+  for (let j = 0; j < shown.length; j++) {
+    const i = shown[j];
+    if (i % CRISP_SAMPLE) continue;
+    look(points, view.camera, from, i);
+    const u = here.x - 0.5;
+    const v = here.y - 0.5;
+    if (here.square < SQUARE_ON || u < 3 || v < 3 || u > far || v > far) continue;
+    // One pixel to each side is as far into its own pixel, so the place has to be found only once.
+    const at = pixelAt(view, u, v);
+    let sum = 0;
+    for (let k = 0; k < 3; k++) {
+      const across = between(view.rgb, at + 3 + k, row) - between(view.rgb, at - 3 + k, row);
+      const down = between(view.rgb, at + row + k, row) - between(view.rgb, at - row + k, row);
+      sum += across * across + down * down;
+    }
+    const q = i / CRISP_SAMPLE;
+    point[n] = q;
+    steep[n] = Math.sqrt(sum);
+    if (counts[q] < MOST_SEEN) values[q * MOST_SEEN + counts[q]++] = steep[n];
+    n++;
+  }
+  return { point: point.subarray(0, n), steep: steep.subarray(0, n) };
+}
+
 /** One picture, and the points to colour from it. */
 interface Showing {
   view: View;
   shown: Int32Array;
   light: Light;
   shifts: Float32Array;
-  /** The size of its pixels, compared to those the pictures were first weighed with. */
-  pixel: number;
+  /** More for a crisp picture, less for a loose one, and less by as much as its pixels are smaller than those the pictures were first weighed with. */
+  worth: number;
 }
 
 /** Gives a colour to one in `every` points, from the pictures that show it. The result is written over by the next. */
@@ -154,7 +223,7 @@ function mixer(points: Points): (pictures: Iterable<Showing>, every: number) => 
 }
 
 /** Adds what one picture shows of the points to their averages, and to their best few where it is among them. */
-function addPicture(points: Points, { view, shown, light, shifts, pixel }: Showing, samples: Float32Array, colour: Float32Array, weight: Float32Array): void {
+function addPicture(points: Points, { view, shown, light, shifts, worth }: Showing, samples: Float32Array, colour: Float32Array, weight: Float32Array): void {
   const from: Vec3 = positionOf(view.camera);
   const knee = light.above === NONE ? 1 - 1e-6 : BRIGHT;
   for (let n = 0; n < shown.length; n++) {
@@ -166,7 +235,7 @@ function addPicture(points: Points, { view, shown, light, shifts, pixel }: Showi
     const at = worst(samples, i);
     // The average only serves points that are never seen better than slanted. So most pictures of a point need no closer look.
     if (!slanted) {
-      const good = here.square * here.sharp * pixel;
+      const good = here.square * here.sharp * worth;
       if (good <= samples[at]) continue;
       samples[at] = good;
     }
@@ -333,7 +402,7 @@ function sample(points: Points, view: View, shown: Int32Array): Sighting {
 }
 
 /** Gives the numbers of the points a picture shows: facing it, with none of `hiding` in front, and away from the outline. */
-function looker(points: Points, step: number, hiding = points): (view: View) => Int32Array {
+export function looker(points: Points, step: number, hiding = points): (view: View) => Int32Array {
   const { count } = points;
   // Used again for every picture, because phones are slow to free memory.
   const room = (n: number): Seen => ({ depths: new Float32Array(n), us: new Float32Array(n), vs: new Float32Array(n) });
@@ -429,9 +498,9 @@ function keepShown({ count, at, facing }: Points, { camera, size, outline }: Vie
  * What is left changes slowly across the picture. What the ground and a lamp above do to
  * the light is known before that, when it is known which way is up.
  */
-function shareLight({ count, facing }: Points, sightings: Sighting[], ups?: (Vec3 | undefined)[]): Light[] {
+function shareLight({ count, facing }: Points, sightings: Sighting[], ups: (Vec3 | undefined)[] | undefined, loose: Set<number>): Light[] {
   const inRoom = sightings.map(({ view }, s): Vec3 => turn(transpose(view.camera.R), ups?.[s] ?? USUAL_UP));
-  const above = ups?.every((up) => up) ? fromAbove(facing, count, sightings.map((sighting, s) => ({ ...sighting, up: inRoom[s] }))) : NONE;
+  const above = ups?.every((up) => up) ? fromAbove(facing, count, sightings.map((sighting, s) => ({ ...sighting, up: inRoom[s] })).filter((_, s) => !loose.has(s))) : NONE;
   const lights: Light[] = sightings.map(({ view }, s) => ({
     sides: ups ? withoutGround(view, ups[s]) : new Float32Array(SIDES * 3),
     above,
@@ -443,7 +512,7 @@ function shareLight({ count, facing }: Points, sightings: Sighting[], ups?: (Vec
   for (let round = 0; round < LIGHT_ROUNDS; round++) {
     average.fill(0);
     weight.fill(0);
-    sightings.forEach((sighting, s) => addToAverage(sighting, lights[s], facing, average, weight));
+    sightings.forEach((sighting, s) => addToAverage(sighting, lights[s], facing, average, weight, loose.has(s) ? LOOSE : 1));
     for (let i = 0; i < count; i++) if (weight[i]) for (let k = 0; k < 3; k++) average[i * 3 + k] /= weight[i];
     sightings.forEach((sighting, s) => {
       lightSides(sighting, lights[s], facing, average);
@@ -453,10 +522,10 @@ function shareLight({ count, facing }: Points, sightings: Sighting[], ups?: (Vec
   return lights;
 }
 
-function addToAverage({ point, x, y, square, log }: Sighting, light: Light, facing: Float32Array, average: Float32Array, weight: Float32Array): void {
+function addToAverage({ point, x, y, square, log }: Sighting, light: Light, facing: Float32Array, average: Float32Array, weight: Float32Array, counts: number): void {
   for (let j = 0; j < point.length; j++) {
     const i = point[j];
-    const w = say(square[j]);
+    const w = say(square[j]) * counts;
     weight[i] += w;
     placeOnGrid(x[j], y[j]);
     const known = belowUp(light, facing, i);

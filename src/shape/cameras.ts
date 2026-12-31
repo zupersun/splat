@@ -5,7 +5,8 @@
 import { runSfM, solveTierOpts } from 'splat.js';
 import type { Features, PictureFeatures, Sightings } from './features';
 import type { FeatureAnswer, FeatureJob } from './features.worker';
-import type { PairToCheck } from './pairCheck';
+import { believable, FEWEST_LIKELY } from './links';
+import { FEWEST, type PairToCheck } from './pairCheck';
 import { askOrReplace } from './patience';
 import type { Lens, Outline } from './shot';
 import type { Motion, Vec3 } from './vec';
@@ -28,6 +29,8 @@ export interface SolvedScan {
   points: Vec3[];
   /** By number of the picture: where the solver found the features of the room when it looked at them more closely. They go with these cameras only. */
   refined?: Map<number, Pick<Features, 'x' | 'y'>>;
+  /** What surely hangs together, if that is not all of it. See links.ts. */
+  parts?: number[][];
 }
 
 /** The pictures' features where the solver found them. */
@@ -179,8 +182,10 @@ export async function solveCameras(
       }),
       checkPairs: (jobs: { i: number; j: number; x1: Float32Array; x2: Float32Array }[]) => {
         const toCheck = jobs.map(({ i, j, x1, x2 }) => ({ a: used[i].picture, b: used[j].picture, x1, x2, focal: PHONE_LENS * Math.max(width, height) }));
-        return by === 'room' ? pairs.check(toCheck) : pairs.checkOthers(toCheck);
+        // An object that was turned has sides that only look alike.
+        return believable(toCheck, by === 'room' ? pairs.check : pairs.checkOthers, FEWEST, onlyObject);
       },
+      fewestMatches: FEWEST_LIKELY,
       ...(onlyObject && { focalPx: by.focal, lockIntrinsics: true }),
       signal,
       onEvent: ({ stage, done, total }: { stage: string; done: number; total: number }) => {

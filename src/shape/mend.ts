@@ -7,6 +7,7 @@
 import { bundleAdjust, type Problem } from './adjust';
 import { PHONE_LENS, type RoomPairs, type SolvedPicture, type SolvedScan } from './cameras';
 import type { PictureFeatures } from './features';
+import { believable, FEWEST_LIKELY, partsOf } from './links';
 import { FEWEST, pairToCheck } from './pairCheck';
 import { lineBetween, offLine, straightRays } from './positions';
 import { standsFor } from './threePoints';
@@ -16,8 +17,6 @@ import { add, cross, dice, dot, length, move, multiply, nearestTo, normalize, pe
 const RIGHT = 0.9;
 /** Pixels a match may be off. */
 const OFF = 3;
-/** Splat.js ignores a pair of which a smaller share of the matches agrees. */
-const PAIR_AGREES = 0.4;
 /** Pixels a known point may be off when a picture is placed by it. */
 const POINT_OFF = 4;
 /** Matches with known points that must agree with a new place, and which share of them. Places with 12 to 16 were wrong, those with 24 or more right. */
@@ -37,14 +36,16 @@ const TRIES = 1000;
 const WIDE_ENOUGH = 2;
 
 /** Two pictures and the matches that one motion of the camera explains. */
-interface Pair {
+export interface Pair {
   a: number;
   b: number;
   /** Numbers of features: one of `a`, one of `b`, and so on. */
   agreeing: number[];
+  /** How many matches they are of. */
+  of: number;
 }
 /** A point in the room, and how far apart the two views were that it is known from (the cosine). */
-interface Point {
+export interface Point {
   at: Vec3;
   apart: number;
 }
@@ -55,15 +56,17 @@ interface Match {
 }
 
 /** Cameras that contradict the others are placed again or left out. Pictures without a camera get one if that is possible. `areFew`: many never had a chance to get one, and are adjusted together with the others. Without that, the edges of a real cube came out wavy. */
-export async function mendCameras(solved: SolvedScan, features: (PictureFeatures | null)[], pairs: RoomPairs, log: (line: string) => void = () => {}, areFew = false): Promise<SolvedScan> {
+export async function mendCameras(found: SolvedScan, features: (PictureFeatures | null)[], pairs: RoomPairs, log: (line: string) => void = () => {}, areFew = false): Promise<SolvedScan> {
   const started = performance.now();
-  const { focal, width, height, lens } = solved;
-  const cameras = new Map(solved.cameras.map((camera) => [camera.picture, camera]));
+  const { focal, width, height, lens } = found;
+  const cameras = new Map(found.cameras.map((camera) => [camera.picture, camera]));
   const pictures = features.flatMap((f, i) => (f ? [i] : []));
-  const every = pictures.flatMap((a, i) => pictures.slice(i + 1).map((b): [number, number] => [a, b]));
+  const every = everyTwo(pictures);
   const matches = await pairs.match(every);
   const rays = features.map((f) => (f ? straightRays(f.room, focal, width, height, lens) : []));
   const sure = await surePairs(every, matches, features, pairs);
+  const parts = partsOf(sure.map(({ a, b, agreeing, of }) => ({ a, b, agreeing: agreeing.length / 2, matches: of })));
+  const solved = parts.length > 1 ? { ...found, parts } : found;
   const mended = { wrong: new Map<number, SolvedPicture>(), placed: new Map<number, string>() };
   const left = new Set(pictures.filter((i) => !cameras.has(i)));
   for (let round = 0; round < ROUNDS; round++) {
@@ -187,13 +190,21 @@ function placeLeft(left: Set<number>, cameras: Map<number, SolvedPicture>, sure:
   }
 }
 
+const everyTwo = (pictures: number[]) => pictures.flatMap((a, i) => pictures.slice(i + 1).map((b): [number, number] => [a, b]));
+
+/** What these pictures surely have in common, of the room. */
+export async function surelyShared(pictures: number[], features: (PictureFeatures | null)[], pairs: RoomPairs): Promise<Pair[]> {
+  const every = everyTwo(pictures);
+  return surePairs(every, await pairs.match(every), features, pairs);
+}
+
 async function surePairs(every: [number, number][], matches: number[][], features: (PictureFeatures | null)[], pairs: RoomPairs): Promise<Pair[]> {
-  const enough = every.flatMap(([a, b], k) => (matches[k].length / 2 < FEWEST ? [] : [{ a, b, matches: matches[k] }]));
-  const checked = await pairs.check(enough.map(({ a, b, matches }) => pairToCheck(features[a]!, features[b]!, a, b, matches, PHONE_LENS)));
+  const enough = every.flatMap(([a, b], k) => (matches[k].length / 2 < FEWEST_LIKELY ? [] : [{ a, b, matches: matches[k] }]));
+  const checked = await believable(enough.map(({ a, b, matches }) => pairToCheck(features[a]!, features[b]!, a, b, matches, PHONE_LENS)), pairs.check, FEWEST);
   return enough.flatMap(({ a, b, matches }, k) => {
     const found = checked[k];
-    if (!found || found.length < Math.max(FEWEST, (matches.length / 2) * PAIR_AGREES)) return [];
-    return [{ a, b, agreeing: Array.from(found).flatMap((m) => [matches[m * 2], matches[m * 2 + 1]]) }];
+    if (!found) return [];
+    return [{ a, b, agreeing: Array.from(found).flatMap((m) => [matches[m * 2], matches[m * 2 + 1]]), of: matches.length / 2 }];
   });
 }
 
@@ -226,7 +237,7 @@ function takeOutWrong(cameras: Map<number, SolvedPicture>, sure: Pair[], rays: V
 }
 
 /** Finds where in the room the matches of a pair are. A point that is known from views further apart stays. */
-function learnPoints({ a, b, agreeing }: Pair, cameras: Map<number, SolvedPicture>, rays: Vec3[][], focal: number, known: Map<number, Point>[]): void {
+export function learnPoints({ a, b, agreeing }: Pair, cameras: Map<number, SolvedPicture>, rays: Vec3[][], focal: number, known: Map<number, Point>[]): void {
   const [first, second] = [cameras.get(a), cameras.get(b)];
   if (!first || !second) return;
   const [from, to] = [positionOf(first), positionOf(second)];
@@ -247,7 +258,7 @@ function learnPoints({ a, b, agreeing }: Pair, cameras: Map<number, SolvedPictur
 }
 
 /** The matches between a picture and the known points of another, which comes first or second (`side`) in `matches`. */
-function toKnown(matches: number[], side: 0 | 1, own: Vec3[], known: Map<number, Point>): Match[] {
+export function toKnown(matches: number[], side: 0 | 1, own: Vec3[], known: Map<number, Point>): Match[] {
   const out: Match[] = [];
   for (let k = 0; k < matches.length; k += 2) {
     const point = known.get(matches[k + side]);
@@ -258,7 +269,7 @@ function toKnown(matches: number[], side: 0 | 1, own: Vec3[], known: Map<number,
 }
 
 /** Undefined when too few of the matches agree on a place. */
-function placeBy(matches: Match[], focal: number, seed: number): { motion: Motion; agreeing: number; of: number } | undefined {
+export function placeBy(matches: Match[], focal: number, seed: number): { motion: Motion; agreeing: number; of: number } | undefined {
   const count = (list: Match[]) => new Set(list.map(({ feature }) => feature)).size;
   const of = count(matches);
   const needed = Math.max(FEWEST_POINTS, of * SHARE);

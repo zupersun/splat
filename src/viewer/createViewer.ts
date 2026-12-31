@@ -9,6 +9,9 @@ import { ObjectMotion } from './objectMotion';
 import { pageAngle } from '../capture/videoTurn';
 import { turnedBack, within } from '../upright';
 import { Parallax } from './parallax';
+import { FrameTimes, Mirror } from './reflections';
+import type { Reflections } from '../shape/reflections';
+import { shine } from '../shine';
 import { shadowOf, spreadOf } from './shadow';
 import { Studio } from './studio';
 
@@ -28,6 +31,8 @@ export interface SplatFile {
   bytes: ArrayBuffer;
   /** Where the first picture was taken from, for scans made here. The object is upright at 0, 0, 0. */
   view?: { start?: ArrayLike<number> };
+  /** What it mirrors, for shiny things scanned here. */
+  reflections?: Reflections;
 }
 
 interface Options {
@@ -77,6 +82,8 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
   const studio = new Studio();
   const spark = new SparkRenderer({ renderer, onDirty: () => requestFrame() });
   const light = new Light(spark.material, room !== undefined);
+  const mirror = shine.shown && file.reflections ? new Mirror(spark.material, file.reflections, shine.lamps) : null;
+  const times = new FrameTimes(mirror ? 'with reflections' : 'with paint alone');
   // Spark takes ownership of the bytes, so it gets its own copy.
   const mesh = new SplatMesh({ fileBytes: file.bytes.slice(0), fileName: file.name });
   scene.add(spark, mesh);
@@ -111,17 +118,20 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
     const undo = orientation.clone().invert();
     camera.position.copy(eye).setY(eye.y - hover).applyQuaternion(undo);
     camera.quaternion.copy(undo).multiply(turn);
+    mirror?.lookFrom(camera, mesh);
     renderer.render(scene, camera);
   };
 
   const tick = (time: number) => {
     frame = 0;
+    times.begin(time);
     const seconds = Math.min(LONGEST_FRAME, Math.max(0, time - last) / 1000);
     last = time;
     clock += seconds;
     motion.step(seconds);
     parallax.step(seconds, motion.held);
     draw();
+    times.end();
     // Hovering never stops. Without it, the next touch or finished sort asks for a frame.
     if (!calm) requestFrame();
   };
@@ -243,6 +253,7 @@ export function createViewer(container: HTMLElement, file: SplatFile, onRestored
       stopEvents.abort();
       stopGestures();
       observer.disconnect();
+      mirror?.dispose();
       mesh.dispose();
       spark.dispose();
       studio.dispose();

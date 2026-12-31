@@ -13,14 +13,17 @@ import { LEVELS, ROOM_TO_REHEARSE } from './levels';
 import type { Message, Note } from './object.worker';
 import { newWorker } from './runJob';
 
+/** With more pictures than this waiting for their outline, nothing else gets the graphics chip. */
+const KEEPING_UP = 1;
+
 export class SolveAhead {
   private worker: Worker | undefined;
-  readonly guessing = new GuessAhead(phoneLog);
   /** Per picture, what surrounds the object. */
   private readonly around: (Surroundings | null)[] = [];
   private isTurned = false;
+  private isOver = false;
 
-  constructor(scanId: number) {
+  constructor(scanId: number, readonly guessing = new GuessAhead(phoneLog)) {
     try {
       this.worker = newWorker();
     } catch {
@@ -34,7 +37,10 @@ export class SolveAhead {
     this.tell({ kind: 'scan', scanId });
   }
 
-  outline(index: number, picture: Blob, { mask, width, height, around }: Outline): void {
+  /** `behind` is how many pictures still wait for theirs. */
+  outline(index: number, picture: Blob, { mask, width, height, around }: Outline, behind = 0): void {
+    if (this.isOver || behind > KEEPING_UP) this.guessing.wait();
+    else this.guessing.goOn();
     this.around[index] = around;
     this.guessing.add(index, picture, mask && { mask, width, height });
     this.tell({ kind: 'picture', index, given: { picture, outline: mask && { mask, width, height }, solvePixels: LEVELS[0].solvePixels } });
@@ -60,6 +66,8 @@ export class SolveAhead {
 
   /** Filming is over. What is still to be read is read while the page changes over to the build. */
   over(): void {
+    this.isOver = true;
+    this.guessing.wait();
     this.tell({ kind: 'over' });
   }
 

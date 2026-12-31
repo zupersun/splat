@@ -20,6 +20,9 @@ const ours = (file: string) => new URL(file, import.meta.url).pathname;
 const REPLACED: Fix[] = [
   ["import { bundleAdjust } from './ba.js';", `import { bundleAdjust } from '${ours('./adjust.ts')}';`],
   ["import { gpuMatchAll } from './gpumatch.js';", `import { matchAll as gpuMatchAll } from '${ours('./match.ts')}';`],
+  // Which pairs are to be believed is for links.ts to say.
+  ['if (m.length / 2 < 25) continue;', 'if (m.length / 2 < (opts.checkPairs ? opts.fewestMatches : 25)) continue;'],
+  ['if (res && res.inliers.length >= (adj ? 15 : 25) && (', 'if (res && (opts.checkPairs || res.inliers.length >= (adj ? 15 : 25)) && ('],
   // What was compared and checked while the person filmed.
   ['gpuAll = await gpuMatchAll(', 'gpuAll = await (opts.matchPairs ?? gpuMatchAll)('],
   ['  if (useWorkers) {', '  if (opts.checkPairs) (await opts.checkPairs(jobs)).forEach((inliers, q) => { inliersOf[jobs[q].pi] = inliers; }); else if (useWorkers) {'],
@@ -46,7 +49,7 @@ const AGAIN: Fix[] = [
 
 type Fix = [before: string, after: string];
 
-/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs`, `checkPairs` and `placedBefore` and our own adjust.ts, match.ts and starts.ts. */
+/** Changes Splat.js's sfm.js, which gets the options `pairLens`, `leastAgreeing`, `matchPairs`, `checkPairs`, `fewestMatches` and `placedBefore` and our own adjust.ts, match.ts and starts.ts. */
 export function fixSolver(code: string): string {
   for (const [before, after] of [...AGAIN, ...PLACING, ...REPLACED, ...WHOLE_NUMBERS]) {
     const parts = code.split(before);

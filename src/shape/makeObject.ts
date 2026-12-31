@@ -17,11 +17,13 @@ import type { Guess } from './guessed';
 import { layInTurn, skinOf } from './inTurn';
 import { clearest, fallBack, joinParts, layTheSame, toldByPrint, SHARED, weightOf, type Part, type Joined } from './join';
 import { paint, type Paint } from './paint';
+import { MIRROR, ownShare } from './own';
 import { placeOf, type Place } from './place';
 import { refine } from './refine';
 import { viewOf, type Shot, type View } from './shot';
 import { about, halfTurns, roundAxis, tryTurns, trySides } from './rivals';
 import { openAxis, spinByPrint } from './spin';
+import { reflectionsOf, type Reflections } from './reflections';
 import { finishIf, grow, inSteps, joinDepths, joinInSteps, pointsOn, prepareToJoin, type Points, type Solid } from './surface';
 import { lineUpOutlines } from './touching';
 import { layMostTogether, layTogether, type LaidShot } from './moment';
@@ -45,8 +47,12 @@ export interface MakeOptions {
   turned?: Turned[];
   /** Pictures that belong to no position, because the object lay like that for too short a time. A promise means that some may well be of use, and the rough shape is begun without them. */
   strays?: StrayShot[] | Promise<StrayShot[]>;
+  /** Pictures whose cameras may be a little off. They show the sides that the others do not. See looselyHeld. */
+  loose?: Set<number>;
   /** What a small model guessed about a picture, if it did. */
   guessed?(picture: number, view: View): Guess | null;
+  /** Whether to keep pictures for the viewer: of an object that mirrors the room, or of any. `hand` says which show one. */
+  reflections?: { of: 'mirrors' | 'all'; hand(picture: number): boolean };
   log?(line: string): void;
   /** Called once, with the object as it is known before the final surface is painted. */
   onShape?(shape: RoughShape): void;
@@ -76,6 +82,8 @@ export interface Made extends Placed {
   positions: number;
   /** The camera of every picture used, in filming order, as if the object had never moved. */
   cameras: (Motion & { picture: number })[];
+  /** The pictures it is best shown from, if that was asked for and it is such an object. */
+  reflections?: Reflections;
   /** Share of the outlines that the surface fills. Low for wire baskets and the like, which have no solid surface. */
   filled: number;
 }
@@ -132,7 +140,7 @@ export async function makeObject(device: GPUDevice, positions: Shot[][], points:
 
 /** Gives the positions that were used instead, when nothing solid came out of them. */
 async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], options: MakeOptions): Promise<Made | { nothingIn: Shot[][] }> {
-  const { detail, colourPixels, sharpPixels, crew, guessed, onProgress } = options;
+  const { detail, colourPixels, sharpPixels, crew, guessed, loose = new Set(), onProgress } = options;
   let table: Table;
   let turned = options.turned && believable(positions, options.turned);
   const atFirst = positions;
@@ -156,9 +164,10 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
   const measured: Measured = new Map();
   const strayed = options.strays || leftOver.length || byHand.length ? await layStrays(device, positions.flat(), table, options.strays ?? [], leftOver, byHand, measured, options) : { laid: [], found: undefined, outlined: new Set<number>() };
   // Mostly none of them is used. So the surface is measured as if that were sure, while they are laid over the object.
-  const { extra, made: { shots, views, place, grid, solid } } = await betOnNone(strayed.laid, async (found, isWanted) => {
+  const { extra, made: { shots, groups, views, place, grid, solid, own } } = await betOnNone(strayed.laid, async (found, isWanted) => {
     const report = (share: number) => (found.length ? undefined : onProgress('finishing', share));
-    const groups = [...positions, ...found].flatMap((shots, group) => shots.map(() => group));
+    // Loose ones are a group of their own, whose depths go together.
+    const groups = [...positions, ...found].flatMap((shots, group) => shots.map(({ picture }) => (loose.has(picture) ? -1 - group : group)));
     const shots = [...positions, ...found].flat();
     const place = { ...placeOf(shots, []), up: table.up, floor: table.floor };
     const grid = carve(shots, place, detail);
@@ -169,13 +178,13 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
     const preparing = inSteps(prepareToJoin(views, place, grid));
     // The surface lies right at the edge of what the outlines allow. Without a cube more, depth can only be wrong to the inside.
     const deep = await measureDepths(device, those(views), those(groups), place, { ...grid, allowed: grow(grid.allowed, detail, 1) }, NEIGHBOURS, isWanted, { pictures: those(shots).map(({ picture }) => picture), measured, log: options.log, meanwhile: preparing.step });
-    const maps = deep.length ? views.map((view, i) => (tells[i] ? deep.shift()! : withoutDepth(view))) : deep;
+    const maps = deep.length ? views.map((view, i) => ({ ...(tells[i] ? deep.shift()! : withoutDepth(view)), loose: loose.has(shots[i].picture) })) : deep;
     await report(0.25);
     if (!isWanted()) return null;
     const joining = joinInSteps(maps, place, grid, preparing.finish(), guessed && { guesses: views.map((view, i) => guessed(shots[i].picture, view)), log: options.log });
     // While it is not sure yet, laying the others goes first, as that may make this useless.
     const solid = found.length || Array.isArray(strayed.laid) ? inSteps(joining).finish() : await finishIf(isWanted, joining);
-    return solid && { shots, views, place, grid, solid };
+    return solid && { shots, groups, views, place, grid, solid, own: options.reflections && ownShare(pointsOn(solid, 1), maps, place.reach) };
   }, strayed.found);
   // One that was used in part is not missing.
   const leftOut = notUsed(atFirst, positions).filter((shots) => notUsed([shots], extra).flat().length === shots.length).flat().length;
@@ -186,7 +195,7 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
   const step = grid.cell / finer;
   const upTo = (pixels: number) => (shot: Shot) => viewOf(shot, Math.min(Math.round(pixels * stretch), shot.size));
   const first = pointsOn(solid, finer);
-  const painted = paint(first, shots.map(upTo(colourPixels)), step, true, shots.map(({ up }) => up));
+  const painted = paint(first, shots.map(upTo(colourPixels)), step, true, shots.map(({ up }) => up), new Set(shots.flatMap(({ picture }, i) => (loose.has(picture) ? [i] : []))));
   if (filmedOf(painted) < NOTHING_THERE) return { nothingIn: positions };
   options.onShape?.(roughOf({ points: first, paint: painted }, place.up));
   let [surface, colours]: [Points, Paint] = [first, painted];
@@ -206,7 +215,16 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
   });
   [top.points.facing] = await facings!;
   const placed = layTiles(top, under, solid, step, place.up, place.reach);
-  return { ...placed, leftOut, open, unseen, gloss: painted.gloss(), positions: positions.length + moments(extra.flat()).length, cameras: shots.map(({ picture, camera: { R, t } }) => ({ picture, R, t })), filled: shareFilled(solid, views) };
+  const gloss = painted.gloss();
+  let reflections: Reflections | undefined;
+  if (options.reflections) {
+    options.log?.(`its colours are its own by ${own?.toFixed(2) ?? 'nobody knows how much'}, and it shines by ${gloss.toFixed(2)}`);
+    const started = performance.now();
+    const lying = positions.concat(extra).map((_, group) => shots.filter((_, i) => groups[i] === group));
+    if (options.reflections.of === 'all' || (own ?? 1) < MIRROR) reflections = reflectionsOf(lying, options.reflections.hand, [top.points, under.points], step, placed, place.centre) ?? undefined;
+    if (reflections) options.log?.(`kept ${reflections.pictures} pictures of what it mirrors, in ${((performance.now() - started) / 1000).toFixed(2)}`);
+  }
+  return { ...placed, leftOut, open, unseen, gloss, reflections, positions: positions.length + moments(extra.flat()).length, cameras: shots.map(({ picture, camera: { R, t } }) => ({ picture, R, t })), filled: shareFilled(solid, views) };
 }
 
 /** For the log: its first and last picture. */

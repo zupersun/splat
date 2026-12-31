@@ -13,6 +13,8 @@ export class GuessAhead {
   private readonly asked = new Set<number>();
   private worker: Worker | undefined;
   private isOpen = false;
+  /** What the worker is told later, while it has to wait. */
+  private later: GuessOrder[] | undefined;
   private end = () => {};
   private readonly ended = new Promise<void>((resolve) => { this.end = resolve; });
 
@@ -40,8 +42,20 @@ export class GuessAhead {
     this.tell({ kind: 'picture', index, image, outline });
   }
 
+  /** Asks for nothing new until it may go on. Outlines are more urgent, and took nearly twice as long on an iPhone beside this. */
+  wait(): void {
+    this.later ??= [];
+  }
+
+  goOn(): void {
+    const { later } = this;
+    this.later = undefined;
+    later?.forEach((order) => this.tell(order));
+  }
+
   /** That was the last picture. What is left is guessed in the background. */
   noMore(): void {
+    this.goOn();
     this.tell({ kind: 'finish' });
   }
 
@@ -68,6 +82,7 @@ export class GuessAhead {
   }
 
   private tell(order: GuessOrder): void {
-    this.worker?.postMessage(order);
+    if (this.later) this.later.push(order);
+    else this.worker?.postMessage(order);
   }
 }

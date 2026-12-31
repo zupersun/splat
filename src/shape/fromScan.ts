@@ -10,8 +10,10 @@ import { findFlat, type Flat } from './flat';
 import { guessFor, type WindowGuess } from './guessed';
 import { inHalf, isEnough, whichToAdd } from './half';
 import { Helpers } from './helpers';
+import { withoutHinges } from './hinge';
 import { makeObject, type Made, type MakeOptions, type MakeStep } from './makeObject';
-import { mendCameras } from './mend';
+import { mendCameras, surelyShared } from './mend';
+import { looselyHeld } from './links';
 import { newFit, withNew } from './more';
 import { PictureWork, type Work, type WorkInput } from './pictureWork';
 import { sortWithout } from './looseParts';
@@ -39,6 +41,8 @@ export interface SolvedObject extends SolvedScan {
   still?: number[][];
   /** For each picture, up in the room as its camera saw it, by the motion sensor. */
   ups?: (Vec3 | undefined)[];
+  /** For each picture, whether a hand seems to hold the object in it. */
+  hands?: boolean[];
   /** Pictures that were not looked at, because the others were enough. */
   spared?: number;
   /** Set when the object is one flat sheet. Then there are no cameras, because they are not needed. */
@@ -100,7 +104,7 @@ export async function solveWith(
   const lay = new Map(solved.still?.flatMap((group, i) => group.map((picture) => [picture, i] as const)));
   const strays = solved.outlines.flatMap((outline, picture) => (outline && solved.features[picture] && !used.has(picture) && !hand[picture] ? [{ picture, room: room.get(picture), lay: lay.get(picture) }] : []));
   log(`pictures in between: ${moments(strays).flatMap(partsOf).map((some) => `${some[0].picture}-${some.at(-1)!.picture}`).join(', ') || 'none'}`);
-  return { ...solved, refined: undefined, still: undefined, strays, ups: upsOf(input.turns) };
+  return { ...solved, refined: undefined, still: undefined, strays, ups: upsOf(input.turns), hands: hand };
 }
 
 const upsOf = (turns: SolveInput['turns']) => turns.map((turn) => turn && upFrom(turn));
@@ -228,12 +232,12 @@ async function placeCameras(
   if (!found) return null;
   if (!start) onLens?.(found);
   const seen = withRefined(features, found);
-  const solved = { ...await mendCameras(found, seen, pairs, log, !!start) };
+  let solved = { ...await mendCameras(found, seen, pairs, log, !!start) };
   const placed = solved.cameras.length;
   const stretches = solved.cameras.map(({ picture }) => pauses.filter((from) => from <= picture).length);
   const trusted = turnedAsFelt(solved.cameras, solved.cameras.map(({ picture }) => turns[picture]), stretches);
   if (trusted) solved.cameras = solved.cameras.filter((_, i) => trusted[i]);
-  const sights = solved.cameras.flatMap((camera): Sight[] => {
+  let sights = solved.cameras.flatMap((camera): Sight[] => {
     const picture = seen[camera.picture];
     const outline = outlines[camera.picture];
     return picture && outline ? [{ ...camera, object: picture.object, room: picture.room, outline, hand: hands[camera.picture] }] : [];
@@ -241,7 +245,16 @@ async function placeCameras(
   const known = await compared;
   /** Also those that are too small for a position. */
   let groups: number[][] = [];
-  const sorted = sortWithout(sights, solved, (some) => largeOnes(groups = stillGroups(some, solved, known)), log);
+  const sort = () => sortWithout(sights, solved, (some) => largeOnes(groups = stillGroups(some, solved, known)), log);
+  let sorted = sort();
+  if (sorted.positions.length > 1) {
+    const sure = await surelyShared(sights.map(({ picture }) => picture), seen, pairs);
+    const lying = withoutHinges({ solved, sights, groups }, sure, seen, (some, scan) => stillGroups(some, scan, known), log);
+    if (lying.solved !== solved) {
+      ({ solved, sights } = lying);
+      sorted = sort();
+    }
+  }
   const still = groups.map((group) => group.map((i) => sights[i].picture));
   const positions = sorted.positions.map((group) => group.map((i) => sights[i].picture));
   const clean = outlines.map((outline, picture) => sorted.outlines.get(picture) ?? outline);
@@ -266,6 +279,7 @@ export interface BuildSettings {
   detail: number;
   colourPixels: number;
   sharpPixels: number;
+  reflections?: 'mirrors' | 'all';
 }
 
 /** The device must be new: iPhones do not free all of its memory while it lives. `ahead` may hold what was cut out of the pictures already. */
@@ -273,7 +287,7 @@ export async function buildObject(
   device: GPUDevice,
   pictures: Blob[],
   solved: SolvedObject,
-  settings: BuildSettings,
+  { reflections, ...settings }: BuildSettings,
   signal: AbortSignal,
   onProgress: (step: MakeStep, share: number) => void,
   ahead?: CutOut,
@@ -289,6 +303,8 @@ export async function buildObject(
     const poseOf = (picture: number) => cameras.get(picture) ?? STILL;
     const order = (picture: number) => ({ kind: 'shot', order: { image: pictures[picture], outline: solved.outlines[picture]!, pose: poseOf(picture), focal, width, lens, pixels: settings.sharpPixels } }) as const;
     const strays = solved.strays ?? [];
+    const loose = new Set(solved.positions.flatMap((position) => looselyHeld(solved.parts, position)));
+    if (loose.size) log?.(`only held loosely: ${[...loose].join(', ')}`);
     const wanted = [...solved.positions.flat(), ...strays.map(({ picture }) => picture)];
     const cut = new Map<number, CutShot | null>();
     for (const picture of wanted) {
@@ -314,7 +330,9 @@ export async function buildObject(
     const sorted = solved.positions.map((group, i) => ({ turned: solved.turned?.[i], shots: shotsOf(group) })).filter(({ shots }) => shots.length);
     return await makeObject(device, sorted.map(({ shots }) => shots), solved.points, {
       ...settings,
+      reflections: reflections && { of: reflections, hand: (picture) => solved.hands?.[picture] ?? false },
       turned: sorted.flatMap(({ turned }) => turned ?? []),
+      loose,
       strays: strays.every(({ picture }) => touchesEdge(solved.outlines[picture]!)) ? await strayShots : strayShots,
       crew: helpers,
       guessed: guesses && ((picture, view) => { const guess = guesses[picture]; return guess ? guessFor(view, guess, focal, width, height, lens) : null; }),

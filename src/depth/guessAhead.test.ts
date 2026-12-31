@@ -79,3 +79,14 @@ it('goes on in the background after the last picture for as long as nobody waits
   answer({ type: 'done' });
   expect(await ahead.finish()).toEqual([guess]);
 });
+
+it('leaves the graphics chip to the outlines after filming, until the last of them is there', async () => {
+  const { ahead, told } = begin();
+  ahead.add(0, new Blob(), null);
+  ahead.wait();
+  ahead.add(1, new Blob(), null);
+  ahead.add(2, new Blob(), null);
+  expect(told.length).toBe(1);
+  ahead.noMore();
+  expect(told.map((order) => (order.kind === 'picture' ? order.index : order.kind))).toEqual([0, 1, 2, 'finish']);
+});
