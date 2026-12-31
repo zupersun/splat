@@ -85,6 +85,7 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 63 | A mirror that was turned over looks like paint | Our own use of known physics |
 | 64 | Turning an object over also shows the colour of the lamp | Known idea, extends entry 53 |
 | 65 | What was sure before a turn is not sure after it | A mistake of ours, and what it taught |
+| 66 | A soft thing has another shape once it is turned over | Our own arrangement |
 
 **Words used below**
 
@@ -1870,3 +1871,36 @@ But a picture that is not sure may follow the one next to it, because the object
 **How we fooled ourselves on the way.** The test for the second step passed, and the first real recording then stopped with an error: the test had used words for moments, where the build uses lists. The brown side had been there for days, and we had taken it for a matter of light.
 
 **How new.** *A mistake of ours,* and a general one: certainty was passed on along with a position, across the one event that ends it.
+
+---
+
+## 66. A soft thing has another shape once it is turned over
+
+**The problem.** A leather pouch was filmed all around, rolled over, and filmed all around again. It came out without its underside, although that had been filmed for a whole round.
+
+**What we found.** Leather gives way. Lying on its zip, the pouch is wider and flatter than on its base, and its strap points elsewhere. So the two rounds contradict each other, however they are joined, and the second was left out. A higher limit is no cure: right ways of something soft are as far apart as wrong ones of something hard.
+
+| How the pouch may have lain in the second round | Outlines apart | Colours off by |
+|---|---|---|
+| Rolled over, which is what the film shows | 0.026 | 9.5 to 9.9 |
+| End over end | 0.022 | 23.6 |
+| Never turned over, two ways | 0.030 to 0.046 | 2.9 to 10.9 |
+| Limit for joining | 0.020 | 10 |
+
+Neither column alone names the right one.
+
+**What we do instead** (`almostProven` in [`join.ts`](../src/shape/join.ts), `putTogether` in [`makeObject.ts`](../src/shape/makeObject.ts)). The second round is still left out of the shape. But if it is clear how the object lay, its pictures may colour what the first round does not show.
+
+1. *Drop the ways that the colours refuse,* or in which the surfaces lie apart.
+2. *Of the rest, take the one whose outlines are closest,* if it is close at all and clearly ahead of every other way that shows another side.
+3. *Let its pictures count for a hundredth.* Wherever the first round shows anything, that decides.
+
+The harm that a mistake could do is small for that reason. It could only colour a side that would be grey without it.
+
+**Evidence.** The pouch has its underside in leather, its largest unseen area went from 25% of the surface to none, and nothing else on it changed. A bottle and a jar, whose rounds are not of that kind, are built as before.
+
+**How we fooled ourselves on the way.** The first rule only asked the outlines, and its test used the angles by which each way tips the object. Two ways that tip it alike, but swap its ends, looked like one there. The real pouch showed that they are two, and that the closer one was wrong.
+
+**Limits.** One real object so far. Where both rounds meet, a difference in light stays visible as a line. It is only done for two rounds. The strap is missing.
+
+**How new.** *Our own arrangement.* There is much work on objects that change their shape while they are filmed. Using a round that does not fit only for its colours is a simpler step, and we have not searched for an earlier example.
