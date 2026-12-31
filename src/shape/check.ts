@@ -3,7 +3,7 @@
 // is looked whether it is any good, once everything is lined up exactly.
 
 import { judge, spread, type Middle, type Side } from './fit';
-import { weigh } from './join';
+import { STICKS_OUT, weigh } from './join';
 import { eyeOf, hullOf, planesApart } from './planes';
 import type { Shot } from './shot';
 import { chain, STILL, undo, type Motion } from './vec';
@@ -20,8 +20,6 @@ const APART = 0.02;
 const RAGGED = 1.5;
 /** Before they are lined up exactly, a few degrees off is no reason to doubt what the print told. */
 const ROUGHLY = 0.05;
-/** One position may stick out of the outlines and depths of another by this much, in reaches. Two that share little of a mug had up to 0.025 when right, and wrong ones that the outlines allowed 0.029 and more. */
-const STICKS_OUT = 0.027;
 /** Shape, colour and pattern together (see join.ts). Of 588 right pairs in 34 scans none had more than 22. */
 const AT_ODDS = 30;
 

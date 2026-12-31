@@ -327,6 +327,34 @@ describe('a position that was filmed from one spot and that no print ties to ano
   }, 90_000);
 });
 
+describe('a soft thing that settles in another shape when it is turned over', () => {
+  const over: Motion = { R: turnAround([1, 0, 0], Math.PI), t: [0, 0, 0] };
+  const filmed = async (settled: Vec3) => {
+    [half, pictures] = [BOX, 0];
+    const first = position(ring(16, 1.4));
+    return make(first, ring(12, 1.4, 5, 365).map((camera) => shoot(settled, chain(camera, over), camera, pictures++)));
+  };
+
+  it('keeps the shape of the first round, and gets its underside from the second', async () => {
+    const made = await filmed([0.56, 0.265, 0.2]);
+    expect(made.leftOut).toBe(0);
+    expect(made.unseen).toBeLessThan(0.02);
+    expect(made.stays.every(({ isUsed }) => isUsed)).toBe(true);
+    expect(made.wide).toBeCloseTo(1, 1);
+    // The underside is white, and the lid yellow.
+    const under = made.at.flatMap((p, i) => (p[1] < -half[1] * 0.9 && Math.abs(p[0]) < 0.4 && Math.abs(p[2]) < 0.15 ? [i] : []));
+    const mean = [0, 1, 2].map((k) => under.reduce((sum, i) => sum + made.splats.colour[i * 3 + k], 0) / under.length);
+    expect(under.length).toBeGreaterThan(20);
+    expect(mean[2]).toBeGreaterThan(mean[0] * 0.8);
+  }, 90_000);
+
+  it('goes without its underside when the second round is of quite another shape', async () => {
+    const made = await filmed([0.5, 0.18, 0.3]);
+    expect(made.leftOut).toBe(12);
+    expect(made.unseen).toBeGreaterThan(0.1);
+  }, 90_000);
+});
+
 it('leaves out, and counts, a position that contradicts the others after joining', async () => {
   half = BOX;
   // The third is of a box that was squashed.

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { alone, type Crew } from './crew';
 import { judge, settleTogether, sideOf } from './fit';
 import { carve } from './grid';
-import { clearest, fallBack, hintedByPrint, joinParts, leastFitting, looksTheSame, settleShared, weigh, weightOf, type Part } from './join';
+import { almostProven, clearest, fallBack, hintedByPrint, joinParts, leastFitting, looksTheSame, settleShared, weigh, weightOf, type Part } from './join';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
@@ -73,6 +73,24 @@ test('of a mirror, a smaller lead of the outlines is enough', () => {
   // One that fits its own outline on any side stays open, and so does one that fits nowhere.
   expect(clearest([way(0, 0.0125), way(90, 0.0138)], true)).toBeUndefined();
   expect(clearest([way(0, 0.0165), way(90, 0.03)], true)).toBeUndefined();
+});
+
+test('a soft thing that settled otherwise goes with no other way nearly as well', () => {
+  const way = (degrees: number, apart: number, shape = 0.008) => ({ motions: [STILL, { R: turnAround([1, 0, 0], (degrees * Math.PI) / 180), t: [0, 0, 0] as Vec3 }], apart, within: 0.0095, good: false, shape });
+  // A leather pouch, rolled over. What fits best by its colours is wrong.
+  const [over, nearly, colours, other] = [way(177, 0.0263), way(179, 0.0275), way(99, 0.0462), way(81, 0.0343)];
+  expect(clearest([colours, other, over, nearly])).toBeUndefined();
+  expect(almostProven([colours, other, over, nearly])).toBe(over);
+  // Nothing is told by a way that is hardly closer than another, or not close at all, or whose surface lies elsewhere.
+  expect(almostProven([over, way(81, 0.0315)])).toBeUndefined();
+  expect(almostProven([way(177, 0.034), way(99, 0.09)])).toBeUndefined();
+  expect(almostProven([way(177, 0.0263, 0.03), colours])).toBeUndefined();
+  // Where the outlines leave it open, its print may tell, but only among the ways that are close.
+  expect(almostProven([over, way(1, 0.0265)])).toBeUndefined();
+  const byPrint = way(1, 0.0265);
+  expect(almostProven([over, byPrint], byPrint)).toBe(byPrint);
+  expect(almostProven([over, other, colours], colours)).toBe(over);
+  expect(almostProven([over, way(1, 0.0265), colours], colours)).toBeUndefined();
 });
 
 test('a mirror that is the same from above and below was turned over', () => {

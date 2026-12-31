@@ -286,6 +286,8 @@ export interface Outlined {
   good: boolean;
 }
 
+const differs = (a: Outlined, b: Outlined) => a.motions.some((m, k) => degreesApart(m.R, b.motions[k].R) > RIVAL_TURN);
+
 /** As close as this is close, also when it is closer still within one position. Of 27 right joins none had more than 0.011. */
 const CLOSE = 0.01;
 /** Any other way must be this many times as far apart. */
@@ -310,7 +312,6 @@ const OF_A_MIRROR = { clearly: 1.2, roomier: 1.1 };
 export function clearest<W extends Outlined>(ways: W[], isMirror = false, up?: Vec3): W | undefined {
   const { clearly, roomier } = isMirror ? OF_A_MIRROR : { clearly: CLEARLY, roomier: 1 };
   const fits = ({ good, apart, within }: W) => good && apart <= Math.max(CLOSE, within * roomier);
-  const differs = (a: W, b: W) => a.motions.some((m, k) => degreesApart(m.R, b.motions[k].R) > RIVAL_TURN);
   const [best, ...rest] = [...ways].sort((p, q) => p.apart - q.apart);
   if (!best || !fits(best)) return undefined;
   const rivals = rest.filter((way) => way.apart < best.apart * clearly && differs(way, best));
@@ -318,6 +319,28 @@ export function clearest<W extends Outlined>(ways: W[], isMirror = false, up?: V
   if (!isMirror || !up || !rivals.every(fits)) return undefined;
   const over = [best, ...rivals].filter(({ motions }) => motions.some(({ R }) => dot(turn(R, up), up) < 0));
   return over.length && over.every((way) => !differs(way, over[0])) ? over[0] : undefined;
+}
+
+/** One position may stick out of the outlines and depths of another by this much, in reaches. Two that share little of a mug had up to 0.025 when right, and wrong ones that the outlines allowed 0.029 and more. */
+export const STICKS_OUT = 0.027;
+/**
+ * A bag or a plush toy sinks into another shape once it is turned over. Its outlines then never fit as in one position,
+ * and right ways are as far apart as wrong ones of a hard object. On a leather pouch it was 0.026, and 0.034 for the next.
+ */
+const ALMOST = 0.03;
+const AHEAD = 1.25;
+
+/**
+ * The way that a soft thing most likely lies, if one is clearly closer than all others. That is no proof, so its
+ * pictures may only show what no other does. `shape` is how far the surfaces are apart where both have one. When several
+ * are about as close, it is the one `told` by what shows in both, if that is among them.
+ */
+export function almostProven<W extends Outlined & { shape: number }>(ways: W[], told?: W): W | undefined {
+  const [best, ...rest] = [...ways].sort((p, q) => p.apart - q.apart);
+  if (!best || best.apart > ALMOST || best.shape > STICKS_OUT) return undefined;
+  const isClose = (way: W) => way.apart < Math.min(ALMOST, best.apart * AHEAD) && way.shape < STICKS_OUT;
+  if (!rest.some((way) => way.apart < best.apart * AHEAD && differs(way, best))) return best;
+  return told && isClose(told) ? told : undefined;
 }
 
 /** How badly positions fit that are lined up exactly. */
