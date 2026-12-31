@@ -3,7 +3,7 @@
 // build can do it too, and does the rest in the same way.
 
 import { DownloadProblem } from '../problems';
-import { lastLooks, type Tap } from './cutOutObject';
+import { takeUp, type Tap } from './cutOutObject';
 import type { SolveAhead } from '../build/solveAhead';
 import type { Axes } from '../capture/motion';
 import type { Numbered, Outline, Outliner, Pick } from './outliner';
@@ -108,7 +108,8 @@ export class LiveOutlines {
     if (done > from) {
       if (!(await this.open())) return;
       const before = Array.from({ length: done - 1 - from }, (_, i) => from + 1 + i);
-      await outliner.begin(tap.object!, shot(from), lastLooks(before, shot, this.outlines));
+      const { object, shot: first, after } = takeUp(tap.object!, shot(from), before, shot, this.outlines);
+      await outliner.begin(object, first, after);
       return this.follow(done);
     }
     const first = await this.arrival(from);

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { alone, type Crew } from './crew';
 import { judge, settleTogether, sideOf } from './fit';
 import { carve } from './grid';
-import { clearest, fallBack, hintedByPrint, joinParts, looksTheSame, settleShared, weigh, weightOf, type Part } from './join';
+import { clearest, fallBack, hintedByPrint, joinParts, leastFitting, looksTheSame, settleShared, weigh, weightOf, type Part } from './join';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
@@ -21,6 +21,15 @@ test('two halves of one position are the same, though their rough shapes differ 
   // The most alike that a turned object was, and one that only a few spots speak for.
   expect(looksTheSame({ pattern: 0.68, shape: 0.018, alike: 0.28 })).toBe(false);
   expect(looksTheSame({ pattern: 0.4, shape: 0.03, alike: 0.1 })).toBe(false);
+});
+
+test('what most pictures show is never left out for the sake of the rest', () => {
+  // A whole round of a furry toy, and two short ones that had lost its hood.
+  expect(leastFitting([90, 60, 40], [44, 12, 12])).toBe(1);
+  expect(leastFitting([10, 60, 40], [44, 12, 12])).toBe(1);
+  // Of two, only the pictures count.
+  expect(leastFitting([50, 50], [12, 44])).toBe(0);
+  expect(leastFitting([NaN, 60, 40], [12, 44, 12])).toBe(0);
 });
 
 test('when the best way contradicts itself, the one that fits best once lined up is taken', () => {

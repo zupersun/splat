@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cutOutObject, type Tap } from './cutOutObject';
+import { cutOutObject, takeUp, type Tap } from './cutOutObject';
 import { FakeOutliner } from './fakeOutliner';
 import { LiveOutlines } from './liveOutlines';
 import type { Outline } from './outliner';
@@ -134,6 +134,21 @@ it('goes on after a pause as if there had been none', async () => {
   expect(outliner.calls).toEqual(['open tracker', 'go on after 1, lost 1', 'next 3', 'next 4', 'next 5']);
   expect(saved).toEqual([3, 4, 5]);
   expect(numbers(live.outlines)).toEqual([0, 1, null, 3, 4, 5]);
+});
+
+it('goes on with all of the object when more of it was found after a turn', () => {
+  const [tapped, whole] = [FakeOutliner.pick(0).object, FakeOutliner.pick(3).object];
+  const outlines = [0, 1, 2, 3, 4, 5].map((i) => ({ ...FakeOutliner.outline(i, i !== 5), ...(i === 3 && { instead: whole }) }));
+  const shot = (index: number) => ({ index, picture: new Blob([]) });
+  const far = takeUp(tapped, shot(0), [1, 2, 3, 4, 5], shot, outlines);
+  expect([far.object, far.shot.index, far.after!.shots.map(({ index }) => index), far.after!.lost]).toEqual([whole, 3, [4], 1]);
+  // Nothing after the picture where it was found: that one is all there is to go on from.
+  const just = takeUp(tapped, shot(0), [1, 2, 3], shot, outlines);
+  expect([just.object, just.shot.index, just.after!.shots, just.after!.lost]).toEqual([whole, 3, [], 0]);
+  // Before the turn, and in the other direction, it is what was tapped.
+  const before = takeUp(tapped, shot(0), [1, 2], shot, outlines);
+  expect([before.object, before.shot.index, before.after!.shots.length]).toEqual([tapped, 0, 2]);
+  expect(takeUp(tapped, shot(0), [], shot, outlines)).toEqual({ object: tapped, shot: shot(0), after: undefined });
 });
 
 it('goes on after a tap in a later picture, and leaves those before it to the build', async () => {

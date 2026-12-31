@@ -53,7 +53,7 @@ export interface Joined {
   others: Motion[][];
   /** Of two positions, every way that was found, also those that show so little in both that they could not compete. */
   spare?: Motion[][];
-  /** Number of the position that fits the others worst. Of two, the one with fewer pictures. */
+  /** Number of the position to leave out if they do not fit. See leastFitting. */
   worst: number;
 }
 
@@ -234,10 +234,21 @@ export async function joinParts(parts: Part[], beat: (share: number) => void | P
   const rival = second && unlike(second.motions, motions) ? second.motions : undefined;
   const others: Motion[][] = [];
   for (const { motions: way } of all ?? []) if ([motions, ...others].every((other) => unlike(way, other))) others.push(way);
-  const strain = parts.map((part, i) => (parts.length > 2 ? score(fine, motions, { of: pairs.filter((p) => p.i === i || p.k === i) }).price : -part.shots.length)).map((v) => (Number.isNaN(v) ? Infinity : v));
+  const strain = parts.map((_, i) => score(fine, motions, { of: pairs.filter((p) => p.i === i || p.k === i) }).price);
   const [{ fits, hidden = [] }] = pairs;
   const spare = parts.length === 2 && !told ? [...fits.map((fit) => fit.motion), ...hidden].map((motion) => [STILL, motion]) : undefined;
-  return { motions, misfit, rival, others, spare, worst: strain.indexOf(Math.max(...strain)) };
+  return { motions, misfit, rival, others, spare, worst: leastFitting(strain, parts.map(({ shots }) => shots.length)) };
+}
+
+/**
+ * The position that fits the others worst, though never the one with the most
+ * pictures. Two short stretches that had lost the hood of a toy agreed better
+ * with each other than with the whole round before them, and won.
+ */
+export function leastFitting(strain: number[], pictures: number[]): number {
+  const most = pictures.indexOf(Math.max(...pictures));
+  const others = strain.flatMap((value, i) => (i === most ? [] : [{ i, value: Number.isNaN(value) ? Infinity : value }]));
+  return others.reduce((worst, one) => (one.value > worst.value ? one : worst)).i;
 }
 
 /** The same as a `settle` for each of `starts`, but the crew shares out every single try. `how.sides` are the numbers it knows the sides by. */
