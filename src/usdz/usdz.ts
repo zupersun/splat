@@ -20,7 +20,8 @@ export function usdzOf(mesh: Unfolded, jpeg: Uint8Array): Uint8Array<ArrayBuffer
     zip[name] = [bytes, { level: 0, extra: { 0x1986: new Uint8Array(gap) } }];
     at = start + gap + bytes.length;
   }
-  return zipSync(zip, { level: 0 }) as Uint8Array<ArrayBuffer>;
+  // Without a time of its own a zip says when it was made, and nobody was told that the file does.
+  return zipSync(zip, { level: 0, mtime: new Date(1980, 0, 1) }) as Uint8Array<ArrayBuffer>;
 }
 
 /** The colours glow by themselves. They already hold the light of the room, and must not be lit twice. */

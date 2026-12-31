@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { spzBytes, type Splats } from '../shape/spz';
 import type { Solid } from '../shape/surface';
 import { layTiles } from '../shape/tiles';
@@ -184,6 +184,20 @@ it('writes a file as Apple wants it: not compressed, the model first, everything
   const inside = unzipSync(file);
   expect(inside['colours.jpg']).toEqual(picture);
   expect(new TextDecoder().decode(inside['object.usda'])).not.toMatch(/NaN|Infinity|undefined/);
+});
+
+it('does not tell when it was made', () => {
+  const mesh = unfold(meshOf(skinOf(ball(0.3))), 256);
+  const madeAt = (time: string) => {
+    vi.setSystemTime(new Date(time));
+    return usdzOf(mesh, new Uint8Array([1, 2, 3]));
+  };
+  vi.useFakeTimers();
+  try {
+    expect(madeAt('2027-01-02T03:04:06')).toEqual(madeAt('2028-10-11T12:13:14'));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('reads which way the tiles face to a degree, whatever way that is', () => {
