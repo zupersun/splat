@@ -18,6 +18,7 @@ import { looselyHeld } from './links';
 import { newFit, withNew } from './more';
 import { PictureWork, type Work, type WorkInput } from './pictureWork';
 import { sortWithout } from './looseParts';
+import { levelIn, placeOf } from './place';
 import { handsOn, largeOnes, SMALLEST, stillGroups, straightRays, type Sight } from './positions';
 import { turnedAsFelt } from './sensor';
 import { paintSheet, viewSheet, type SheetView } from './sheet';
@@ -25,7 +26,7 @@ import { touchesEdge, type CutOut, type CutShot, type Outline, type Shot } from 
 import type { Placed } from './tiles';
 import { sortByPrint, type Turned } from './turned';
 import { moments, partsOf } from './strays';
-import { add, levelAxes, normalize, STILL, transpose, turn, type Motion, type Vec3 } from './vec';
+import { STILL, type Motion, type Vec3 } from './vec';
 
 /** Everything known about a scan before any shape is made. Plain data, so it can be stored. */
 export interface SolvedObject extends SolvedScan {
@@ -106,12 +107,6 @@ export async function solveWith(
   const strays = solved.outlines.flatMap((outline, picture) => (outline && solved.features[picture] && !used.has(picture) && !hand[picture] ? [{ picture, room: room.get(picture), lay: lay.get(picture) }] : []));
   log(`pictures in between: ${moments(strays).flatMap(partsOf).map((some) => `${some[0].picture}-${some.at(-1)!.picture}`).join(', ') || 'none'}`);
   return { ...solved, refined: undefined, still: undefined, strays, ups: upsOf(input.turns), hands: hand };
-}
-
-/** Some level direction in the room. Undefined when no phone felt which way is up. */
-export function acrossOf(cameras: Map<number, Motion>, ups: (Vec3 | undefined)[]): Vec3 | undefined {
-  const felt = [...cameras].flatMap(([picture, { R }]) => (ups[picture] ? [turn(transpose(R), ups[picture])] : []));
-  return felt.length ? levelAxes(normalize(felt.reduce(add)))[0] : undefined;
 }
 
 const upsOf = (turns: SolveInput['turns']) => turns.map((turn) => turn && upFrom(turn));
@@ -343,15 +338,18 @@ export async function buildObject(
     signal.throwIfAborted();
     // They are needed only after the others were measured, which the helpers have no part in.
     const later = cutOut(strays.map(({ picture }) => picture));
-    const across = acrossOf(cameras, solved.ups ?? []);
-    const shotsOf = (group: number[]) => group.flatMap((picture): Shot[] => {
+    const shotsOf = (group: number[], level: ReturnType<typeof levelIn> = () => ({})) => group.flatMap((picture): Shot[] => {
       const shot = cut.get(picture);
       const features = solved.features[picture]!;
-      return shot ? [{ ...shot, picture, features, up: solved.ups?.[picture], across: across && turn(poseOf(picture).R, across), rays: straightRays(features, focal, width, height, lens) }] : [];
+      return shot ? [{ ...shot, picture, features, ...level(picture), rays: straightRays(features, focal, width, height, lens) }] : [];
     });
-    const strayShots = later.then(() => strays.flatMap(({ picture, room, lay }) => shotsOf([picture]).map((shot) => ({ shot, room, lay }))));
+    const level = levelIn(cameras, solved.ups ?? [], () => {
+      const { up, floor } = placeOf(shotsOf(solved.positions[0]), solved.points);
+      return floor === null ? undefined : up;
+    });
+    const strayShots = later.then(() => strays.flatMap(({ picture, room, lay }) => shotsOf([picture], level).map((shot) => ({ shot, room, lay }))));
     strayShots.catch(() => {}); // Heard of where they are waited for.
-    const sorted = solved.positions.map((group, i) => ({ turned: solved.turned?.[i], shots: shotsOf(group) })).filter(({ shots }) => shots.length);
+    const sorted = solved.positions.map((group, i) => ({ turned: solved.turned?.[i], shots: shotsOf(group, level) })).filter(({ shots }) => shots.length);
     return await makeObject(device, sorted.map(({ shots }) => shots), solved.points, {
       ...settings,
       reflections: reflections && { of: reflections, hand: (picture) => solved.hands?.[picture] ?? false },

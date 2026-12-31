@@ -1,6 +1,6 @@
 // Where the object is in the room, how big it is, and what it stands on.
 
-import { positionOf, add, cross, dice, dot, length, move, nearestTo, normalize, percentile, scale, subtract, transpose, turn, type Vec3 } from './vec';
+import { positionOf, add, cross, dice, dot, length, levelAxes, move, nearestTo, normalize, percentile, scale, STILL, subtract, transpose, turn, type Motion, type Vec3 } from './vec';
 import type { Shot } from './shot';
 
 export interface Place {
@@ -34,6 +34,21 @@ export function placeOf(shots: Shot[], points: Vec3[]): Place {
   });
   const reach = percentile(sizes, 0.8) * ROOM;
   return { centre, reach, ...findTable(points.filter((X) => !isOnObject(X, shots)), centre, reach, roughlyUp(shots)) };
+}
+
+/**
+ * Up, and some level direction that is the same for all, as each picture sees them. `ups` are what the phone felt.
+ * A picture without gets what the others say, and all get it from the `table` when the phone may not feel anything.
+ */
+export function levelIn(cameras: Map<number, Motion>, ups: (Vec3 | undefined)[], table: () => Vec3 | undefined): (picture: number) => Pick<Shot, 'up' | 'across'> {
+  const felt = [...cameras].flatMap(([picture, { R }]) => (ups[picture] ? [turn(transpose(R), ups[picture])] : []));
+  const up = felt.length ? normalize(felt.reduce(add)) : table();
+  if (!up) return () => ({});
+  const [across] = levelAxes(up);
+  return (picture) => {
+    const { R } = cameras.get(picture) ?? STILL;
+    return { up: ups[picture] ?? turn(R, up), across: turn(R, across) };
+  };
 }
 
 /** Degrees that the camera went around the object, seen from above. What lies on the far side of the largest gap was not filmed. */

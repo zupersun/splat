@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
-import { goneAround, placeOf } from './place';
+import { describe, expect, it } from 'vitest';
+import { goneAround, levelIn, placeOf } from './place';
 import { ring, shoot } from './testBox';
-import { chain, dice, turn, turnAround, type Motion, type Vec3 } from './vec';
+import { chain, dice, dot, transpose, turn, turnAround, type Motion, type Vec3 } from './vec';
 
 it('takes the table for the floor, not a side of the object, however few points the table has', () => {
   const random = dice(5);
@@ -44,4 +44,25 @@ it('tells how far the phone went around the object, from wherever it began', () 
   expect(goneAround(all, [])).toBeCloseTo(350, 0);
   for (const from of [0, 13, 30]) expect(goneAround([...all, ...all].slice(from, from + 10), [])).toBeCloseTo(90, -1);
   expect(goneAround(all.slice(4, 5), [])).toBe(0);
+});
+
+describe('which way is up in each picture', () => {
+  const cameras = new Map(ring(6, 1.4).map((camera, picture) => [picture, camera] as const));
+  const UP: Vec3 = [0, 1, 0];
+  const felt = [...cameras.values()].map(({ R }) => turn(R, UP));
+  const close = (a: Vec3 | undefined, b: Vec3) => b.forEach((v, k) => expect(a?.[k]).toBeCloseTo(v));
+
+  it('comes from the phone, and one that felt nothing gets what the others say', () => {
+    const level = levelIn(cameras, felt.map((up, i) => (i === 2 ? undefined : up)), () => [1, 0, 0]);
+    for (let i = 0; i < 6; i++) close(level(i).up, felt[i]);
+    // The same level direction in all of them.
+    const [a, b] = [0, 3].map((i) => turn(transpose(cameras.get(i)!.R), level(i).across!));
+    close(a, b);
+    expect(dot(a, UP)).toBeCloseTo(0);
+  });
+
+  it('comes from the table when no phone said so, or is not known', () => {
+    close(levelIn(cameras, [], () => UP)(4).up, felt[4]);
+    expect(levelIn(cameras, [], () => undefined)(4)).toEqual({});
+  });
 });
