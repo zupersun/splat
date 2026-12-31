@@ -19,6 +19,8 @@ import { normalize, positionOf, type Vec3 } from './vec';
 export interface Solid {
   grid: Grid;
   distance: Float32Array;
+  /** Whether what shows on it is the room. */
+  isMirror?: boolean;
 }
 
 export interface Points {
@@ -222,13 +224,14 @@ export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near,
     return { followed, distance };
   };
   let { followed, distance } = settle(voted, FOLLOW_ROUNDS);
+  let isMirror = false;
   if (fill) yield;
   if (emptyVotes) {
     // The same again, with the smooth shape having a say where there is no print, and that wherever the pictures do not mind.
     const measured = distance;
     const [depthsSay, depthsHold] = [voted.slice(), held.slice()];
     // What shows on a mirror is the room. That has contrast but is no print, and its depth is not that of the mirror.
-    const isMirror = (ownShare(pointsOn({ grid, distance: measured }, 1), maps, place.reach) ?? 1) < MIRROR;
+    isMirror = (ownShare(pointsOn({ grid, distance: measured }, 1), maps, place.reach) ?? 1) < MIRROR;
     const contrast = isMirror ? emptyVotes.map(({ length }) => new Float32Array(length).fill(PLAIN_VOTE)) : emptyVotes;
     const guesses = help && !isMirror ? betterGuesses(help, maps, edges, place) : null;
     const shape = smoothShape(maps, contrast, edges, grid);
@@ -322,7 +325,7 @@ export function* joinInSteps(maps: DepthMap[], place: Place, grid: Grid, { near,
     for (let j = 0; j < even.length; j++) if (!strands[j]) distance[j] = even[j];
   }
   keepPieces(distance, views, grid);
-  return { grid, distance };
+  return { grid, distance, isMirror };
 }
 
 // The functions below go through millions of cubes, pixels and points. They make

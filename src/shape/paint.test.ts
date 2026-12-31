@@ -165,13 +165,13 @@ function twoSides(step: number, round = 0): Points {
 }
 
 /** A cube of one colour with its front and its right side each as bright as given: first in three pictures with the front on top, then in two after a turn. */
-function turnedOver(own: Vec3, first: [number, number], then: [number, number], up: Vec3, round = 0, fine = false) {
+function turnedOver(own: Vec3, first: [number, number], then: [number, number], up: Vec3, round = 0, fine = false, rounds?: number[]) {
   const step = 0.02;
   const points = twoSides(step, round);
   const front = [-0.3, 0, 0.3].map((y) => picture([1.6, y, 2.6], ...first, HALF, own));
   const right = [-0.2, 0.2].map((y) => picture([2.6, y, 1.6], ...then, HALF, own));
   const ups = [...front.map(({ camera }) => turn(camera.R, [0, 0, 1])), ...right.map(({ camera }) => turn(camera.R, up))];
-  const { colour } = paint(points, [...front, ...right], step, fine, ups);
+  const { colour } = paint(points, [...front, ...right], step, fine, { ups, rounds });
   /** The mean colour of a side, between two distances from its middle towards the edge. */
   const average = (side: number, from = -0.3, to = 0.3) => {
     const sum = [0, 0, 0];
@@ -192,6 +192,18 @@ it('takes out the light from above, once the object was turned over', () => {
   // Both alike, and brighter than halfway between what the pictures show. A little of the shadow stays.
   expect(front[0] / right[0]).toBeCloseTo(1, 1);
   expect(front[0]).toBeGreaterThan((0.75 * 200) / 255);
+});
+
+it('shows on a mirror what it showed where it faced up, and mixes no two rooms', () => {
+  // The top mirrors a dark ceiling in both rounds, an upright side the bright table.
+  const mirror = turnedOver([200, 200, 200], [0.2, 0.9], [0.9, 0.2], [1, 0, 0], 0, false, [0, 0, 0, 1, 1]);
+  for (const side of [mirror.front, mirror.right]) expect(side[0]).toBeCloseTo((0.2 * 200) / 255, 1);
+});
+
+it('shows the upright sides of a mirror as in the longer round', () => {
+  // Turned on the spot: neither side ever faced up.
+  const { front, right } = turnedOver([200, 200, 200], [0.3, 0.3], [0.8, 0.8], [0, 1, 0], 0, false, [0, 0, 0, 1, 1]);
+  for (const side of [front, right]) expect(side[0]).toBeLessThan((0.45 * 200) / 255);
 });
 
 it('leaves no band along an edge that was measured too round', () => {
@@ -236,7 +248,7 @@ it('takes the colours of loose pictures only where the others show little', () =
   };
   const firm = [-0.4, 0, 0.4].map((x) => lined([x, 0, 3], 0));
   const loose = [-0.3, -0.1, 0.1, 0.3].map((y) => lined([1.9, y, 2.3], 0.25));
-  const { colour, filmed } = paint(points, [...firm, ...loose], step, true, undefined, new Set([3, 4, 5, 6]));
+  const { colour, filmed } = paint(points, [...firm, ...loose], step, true, { loose: new Set([3, 4, 5, 6]) });
   const darkness = (where: number) => {
     const on = Array.from({ length: points.count }, (_, i) => i).filter((i) => facing[i * 3 + 2] && Math.abs(at[i * 3] - where) < 0.03 && Math.abs(at[i * 3 + 1]) < 0.3);
     return on.reduce((sum, i) => sum + colour[i * 3], 0) / on.length;

@@ -224,7 +224,12 @@ async function makeOf(device: GPUDevice, positions: Shot[][], points: Vec3[], op
   const step = grid.cell / finer;
   const upTo = (pixels: number) => (shot: Shot) => viewOf(shot, Math.min(Math.round(pixels * stretch), shot.size));
   const first = pointsOn(solid, finer);
-  const painted = paint(first, shots.map(upTo(colourPixels)), step, true, shots.map(({ up }) => up), new Set(shots.flatMap(({ picture }, i) => (loose.has(picture) ? [i] : []))), shots.map(({ across }) => across));
+  const painted = paint(first, shots.map(upTo(colourPixels)), step, true, {
+    ups: shots.map(({ up }) => up),
+    acrosses: shots.map(({ across }) => across),
+    loose: new Set(shots.flatMap(({ picture }, i) => (loose.has(picture) ? [i] : []))),
+    rounds: solid.isMirror ? groups : undefined,
+  });
   if (filmedOf(painted) < NOTHING_THERE) return { nothingIn: positions };
   options.onShape?.(roughOf({ points: first, paint: painted }, place.up));
   let [surface, colours]: [Points, Paint] = [first, painted];
