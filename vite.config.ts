@@ -10,7 +10,20 @@ const solverFixes = (): Plugin => ({
 });
 
 /** Vite's own list leaves out what only workers use. */
-const IN_WORKERS = ['splat.js/LICENSE', '@mediapipe/tasks-vision/LICENSE', '@mediapipe/tasks-vision/NOTICE'];
+const IN_WORKERS = ['fflate/LICENSE', 'splat.js/LICENSE', '@mediapipe/tasks-vision/LICENSE', '@mediapipe/tasks-vision/NOTICE'];
+/** What comes without a licence text of its own. */
+const BESIDES = `
+## The outline models
+
+EdgeTAM (https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM) and MagicTouch
+(https://huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch), both under the Apache License 2.0.
+Its text is the first one under @mediapipe/tasks-vision/LICENSE. The site sends them packed, and otherwise unchanged.
+
+## Eigen
+
+The programs of MediaPipe contain Eigen, under the Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/).
+Its source code is at https://gitlab.com/libeigen/eigen.
+`;
 const workerLicences = (): Plugin => ({
   name: 'worker-licences',
   apply: 'build',
@@ -21,6 +34,7 @@ const workerLicences = (): Plugin => ({
       const list = bundle['licenses.md'];
       if (list?.type !== 'asset') return this.error('The list of licences is missing');
       for (const file of IN_WORKERS) list.source += `\n## ${file}\n\n${await this.fs.readFile(`node_modules/${file}`, { encoding: 'utf8' })}\n`;
+      list.source += BESIDES;
     },
   },
 });
