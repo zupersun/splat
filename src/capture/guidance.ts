@@ -60,6 +60,8 @@ export interface Moment {
   canFinish: boolean;
   /** Done is there. */
   isOver?: boolean;
+  /** The second round has begun, so nobody has to flip it any more. */
+  wasFlipped?: boolean;
   /** What the last build lacked, for somebody who came back to film more. */
   lack?: Lack;
 }
@@ -71,23 +73,23 @@ const GOES_ON: Say[] = ['start', 'flat', 'missing', 'turning', 'hold', 'settle',
 const MAY_BE_CUT: Say[] = ['enough', 'turning', 'hold', 'covered', 'flat', 'reached'];
 
 /** What to put right first, and otherwise what to do next. */
-export function guide({ hint, doubt, sight, say, canFinish, isOver, lack }: Moment): Guidance {
+export function guide({ hint, doubt, sight, say, canFinish, isOver, wasFlipped, lack }: Moment): Guidance {
   if (hint === 'dark') return 'dark';
   if (hint === 'slower') return 'slow';
   if (sight === 'gone' || doubt === 'lost' || say === 'gone') return 'lost';
   if (say === 'more') return lack === 'unfilmed' ? 'flip' : 'move';
   if (doubt === 'cut' && !isOver && !MAY_BE_CUT.includes(say)) return 'close';
   // The pictures that count are there, so nothing small gets in the way.
-  if (canFinish) return say === 'enough' ? 'flip' : GOES_ON.includes(say) ? 'move' : 'done';
+  if (canFinish) return say === 'enough' && !wasFlipped ? 'flip' : GOES_ON.includes(say) ? 'move' : 'done';
   // The border may also be wrong in other ways (`grew`, `shrank`). A hand on the object looks the same, and nobody can do much about it.
   return hint === 'plain' || doubt === 'cut' || doubt === 'aside' ? 'near' : 'move';
 }
 
 /**
  * A scan has two rounds, the second one with the object flipped. In between, the person is
- * `asking`ed to flip it. Once it is `over`, Done is there, and stays.
+ * asked to flip it (`asking`), and does so (`flipping`). Once it is `over`, Done is there, and stays.
  */
-export type Round = 'first' | 'asking' | 'second' | 'over';
+export type Round = 'first' | 'asking' | 'flipping' | 'second' | 'over';
 /** The object was picked up after there was enough, and not filmed from all around since. */
 const FLIPPED: Say[] = ['turning', 'hold', 'settle', 'covered'];
 
@@ -96,7 +98,8 @@ export function nextRound(round: Round, { say, canFinish }: Pick<Moment, 'say' |
   if (round === 'over' || !canFinish) return round;
   if (pictures >= MAX_FRAMES) return 'over';
   if (say === 'gone') return round;
-  if (say === 'enough') return round === 'first' ? 'asking' : round;
+  // It may come once more after the flip, when the page was not sure that a hand did that.
+  if (say === 'enough') return round === 'first' ? 'asking' : round === 'second' ? 'over' : round;
   return FLIPPED.includes(say) ? 'second' : 'over';
 }
 

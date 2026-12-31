@@ -170,6 +170,8 @@ export function ScanPage({ asked, onHome }: Props) {
   /** How far the scan is. Neither goes back: the line only grows, and Done stays once it is there. */
   const [filmed, setFilmed] = useState({ share: 0, canFinish: false });
   const [round, setRound] = useState<Round>('first');
+  const [wasFlipped, setWasFlipped] = useState(false);
+  const isSecond = round === 'flipping' || round === 'second';
   /** How much of the way round was filmed since the flip, 0 to 1. A hand that rests on the object would make it begin again, which nobody should see. */
   const [flipped, setFlipped] = useState(0);
   /** Whether the connection is back is being found out. */
@@ -314,6 +316,7 @@ export function ScanPage({ asked, onHome }: Props) {
     setWorking(null);
     setFilmed({ share: 0, canFinish: false });
     setRound('first');
+    setWasFlipped(false);
     setFlipped(0);
     setPhase({ name: 'starting' });
     clearRestarts();
@@ -549,17 +552,20 @@ export function ScanPage({ asked, onHome }: Props) {
   }, [isFilming]);
 
   /** One at a time, and each for long enough to be read. */
-  const guidance = useSteady(phase.name === 'scanning' ? guide({ ...phase, canFinish: filmed.canFinish, isOver: round === 'over' }) : undefined) as Guidance | undefined;
+  const guidance = useSteady(phase.name === 'scanning' ? guide({ ...phase, canFinish: filmed.canFinish, isOver: round === 'over', wasFlipped }) : undefined) as Guidance | undefined;
   const isAsking = useLate(phase.name === 'scanning' && round === 'asking', FILLS_MS);
-  const isLonger = useLate(phase.name === 'scanning' && round === 'second', FULL_MS);
+  const isLonger = useLate(phase.name === 'scanning' && isSecond, FULL_MS);
   const isStillClose = useLate(guidance === 'close', CLOSE_MS);
   const said = phase.name === 'scanning' ? phase.say : undefined;
   useEffect(() => {
     // While the bottom is filmed or a hand flips the object, coverage.ts knows better when nothing more comes.
-    if (round !== 'second' || !said || said === 'settle' || said === 'turning') return;
+    if (!isSecond || !said || said === 'settle' || said === 'turning') return;
     const timer = setTimeout(() => setRound('over'), NOTHING_NEW_MS);
     return () => clearTimeout(timer);
-  }, [round, said, flipped]);
+  }, [isSecond, said, flipped]);
+  useEffect(() => {
+    if (round === 'second') setWasFlipped(true);
+  }, [round]);
   const isLooking = useLate(phase.name === 'scanning' && phase.sight === 'looking', GLANCE_MS);
   // The camera is no use without the outline model, which may stop arriving. The first screen says what is wrong.
   const isStuck = phase.name === 'aiming' && arrival === 'missing';
@@ -618,7 +624,7 @@ export function ScanPage({ asked, onHome }: Props) {
           ),
         };
       case 'scanning':
-        if (isAsking) return { ...GUIDE_TEXT.flip, controls: <Pill isMain onClick={() => setRound('second')}>Continue</Pill> };
+        if (isAsking) return { ...GUIDE_TEXT.flip, controls: <Pill isMain onClick={() => setRound('flipping')}>Continue</Pill> };
         if (phase.sight === 'looking') return { title: isLooking ? 'Point at your object' : undefined, controls: <Waiting /> };
         return {
           ...(guidance && GUIDE_TEXT[guidance]),

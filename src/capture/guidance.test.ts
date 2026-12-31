@@ -89,9 +89,14 @@ describe('nextRound', () => {
   it('asks for the flip once, and is over when the bottom was filmed', () => {
     expect(after('enough')).toBe('asking');
     expect(after('enough', 'enough')).toBe('asking');
-    expect(nextRound('second', { say: 'enough', canFinish: true }, 40)).toBe('second');
+    expect(nextRound('flipping', { say: 'enough', canFinish: true }, 40)).toBe('flipping');
+    expect(nextRound('flipping', { say: 'turning', canFinish: true }, 40)).toBe('second');
     expect(after('enough', 'settle', 'settle')).toBe('second');
     expect(after('enough', 'settle', 'again')).toBe('over');
+  });
+  it('does not ask again after the flip', () => {
+    expect(after('enough', 'turning', 'hold', 'enough')).toBe('over');
+    expect(guide({ hint: 'good', doubt: null, say: 'enough', canFinish: true, wasFlipped: true })).toBe('done');
   });
   it('asks nobody who flips it without being asked', () => {
     expect(after('enough', 'turning')).toBe('second');
