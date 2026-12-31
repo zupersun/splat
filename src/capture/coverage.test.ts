@@ -204,6 +204,18 @@ describe('a phone that stays put while the object is turned', () => {
     expect(coverage.progress(now + 12000).say).not.toBe('enough');
   });
 
+  it('tells how much of the way round was filmed since the object was turned over', () => {
+    const since = (...shots: Shot[]) => film(shots).end.sinceTurned;
+    expect(since(...around(0, 360))).toBeUndefined();
+    const over = (arc: number) => since(...around(0, 360), ...hand(360), ...around(360, 360 + arc, 1080));
+    expect(over(40)).toBeLessThan(0.2);
+    expect(over(180)).toBeCloseTo(0.5, 0);
+    expect(over(180)).toBeGreaterThan(over(90)!);
+    expect(over(360)).toBe(1);
+    // Turned once more, it begins anew.
+    expect(since(...around(0, 360), ...hand(360), ...around(360, 720, 1080), ...hand(720), ...around(720, 760, 2160))).toBeLessThan(0.2);
+  });
+
   it('counts the pictures that the page has not got round to yet', () => {
     const { coverage } = film([...around(0, 360), ...hand(360), ...still(1080, 2)]);
     expect(coverage.pace(80, 2).every).toBeLessThanOrEqual(350);
