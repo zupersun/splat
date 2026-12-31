@@ -171,7 +171,7 @@ function turnedOver(own: Vec3, first: [number, number], then: [number, number], 
   const front = [-0.3, 0, 0.3].map((y) => picture([1.6, y, 2.6], ...first, HALF, own));
   const right = [-0.2, 0.2].map((y) => picture([2.6, y, 1.6], ...then, HALF, own));
   const ups = [...front.map(({ camera }) => turn(camera.R, [0, 0, 1])), ...right.map(({ camera }) => turn(camera.R, up))];
-  const { colour } = paint(points, [...front, ...right], step, fine, { ups, rounds });
+  const { colour } = paint(points, [...front, ...right], step, fine, { ups, rounds, isMirror: !!rounds });
   /** The mean colour of a side, between two distances from its middle towards the edge. */
   const average = (side: number, from = -0.3, to = 0.3) => {
     const sum = [0, 0, 0];
@@ -204,6 +204,19 @@ it('shows the upright sides of a mirror as in the longer round', () => {
   // Turned on the spot: neither side ever faced up.
   const { front, right } = turnedOver([200, 200, 200], [0.3, 0.3], [0.8, 0.8], [0, 1, 0], 0, false, [0, 0, 0, 1, 1]);
   for (const side of [front, right]) expect(side[0]).toBeLessThan((0.45 * 200) / 255);
+});
+
+it('corrects the tint of a side that only one round shows by the sides that both show', () => {
+  // The phone took the second round for warmer light. The right side is in no picture of the first.
+  const [first, second]: Vec3[] = [[200, 200, 200], [200, 180, 150]];
+  const points = twoSides(0.02);
+  const views = [...[-0.3, 0, 0.3].map((y) => picture([1.6, y, 2.6], 0.8, 0, HALF, first)), ...[-0.2, 0.2].map((y) => picture([2.2, y, 2.2], 0.8, 0.8, HALF, second))];
+  const { colour } = paint(points, views, 0.02, false, { rounds: [0, 0, 0, 1, 1] });
+  for (const side of [0, 1]) {
+    const middles = Array.from({ length: points.count }, (_, i) => i).filter((i) => i % 2 === side && Math.abs(points.at[i * 3 + 1]) < 0.3 && Math.abs(points.at[i * 3 + side * 2]) < 0.3);
+    const mean = (k: number) => middles.reduce((sum, i) => sum + colour[i * 3 + k], 0) / middles.length;
+    expect(mean(2) / mean(0)).toBeCloseTo(1, 1);
+  }
 });
 
 it('leaves no band along an edge that was measured too round', () => {

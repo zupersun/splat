@@ -28,8 +28,10 @@ export interface Filmed {
   acrosses?: (Vec3 | undefined)[];
   /** Pictures whose cameras may be a little off, so that they would smear the print that others show. */
   loose?: Set<number>;
-  /** Only for a mirror: the round that each picture belongs to. The object lay in another way in each. */
+  /** The round that each picture belongs to. The object lay in another way in each. */
   rounds?: number[];
+  /** What shows on it is the room. */
+  isMirror?: boolean;
 }
 
 /** What a picture counts for by way of the facing: `more` everywhere, and most where that is `up`. */
@@ -85,6 +87,10 @@ const LIGHT_SAMPLE = 7;
 /** Differences in brightness and in tint that are more likely a mismatch than light. */
 const ODD_LIGHT = 0.6;
 const ODD_TINT = 0.15;
+/** Two rounds are matched by points that each shows at least this well, by this many of them at least, and by no more than this, as a logarithm. */
+const SURELY_SEEN = 0.3;
+const FEWEST_SHARED = 50;
+const MOST_GAIN = 0.6;
 /** Light from the six main directions, each red, green and blue. */
 const SIDES = 6;
 /** Added before taking logarithms, so that black stays finite. */
@@ -147,7 +153,7 @@ const LOOSE = 0.01;
 /**
  * `step` is the distance between neighbouring points. `fine` is for the finished object: it keeps small print sharp and edges free of bands, which takes longer.
  */
-export function paint(points: Points, views: View[], step: number, fine = false, { ups, acrosses, loose = new Set(), rounds }: Filmed = {}): Painted {
+export function paint(points: Points, views: View[], step: number, fine = false, { ups, acrosses, loose = new Set(), rounds, isMirror }: Filmed = {}): Painted {
   const look = looker(points, step);
   // Only the numbers of the points a picture shows are kept. Where they are in it is quickly worked out again.
   const shown = views.map(look);
@@ -158,8 +164,8 @@ export function paint(points: Points, views: View[], step: number, fine = false,
   if (rims) views.forEach((view, s) => showRims(rims, points, view, shown[s], worth[s]));
   const lit = rims?.facings(points) ?? points.facing;
   const sampled = views.map((view, s) => sample(points, view, shown[s]));
-  const lights = rounds ? lightOfRounds(lit, sampled, rounds, loose) : shareLight(lit, sampled, ups, loose, acrosses);
-  const leanings = rounds ? leaningsOf(rounds, views, ups) : null;
+  const lights = rounds && isMirror ? lightOfRounds(lit, sampled, rounds, loose) : shareLight(lit, sampled, ups, loose, acrosses, rounds);
+  const leanings = rounds && isMirror ? leaningsOf(rounds, views, ups) : null;
   const shifts = views.map(() => new Float32Array(LIGHT_GRID * LIGHT_GRID * 3));
   const mix = mixer(points, leanings ? ONE_ROUND : 0);
   const showing = function* (lists: Int32Array[]): Iterable<Showing> {
@@ -622,7 +628,7 @@ function keepShown({ count, at, facing }: Points, { camera, size, outline }: Vie
  * What is left changes slowly across the picture. What the ground and a lamp above do to
  * the light is known before that, when it is known which way is up.
  */
-function shareLight(facing: Float32Array, sightings: Sighting[], ups: (Vec3 | undefined)[] | undefined, loose: Set<number>, acrosses?: (Vec3 | undefined)[]): Light[] {
+function shareLight(facing: Float32Array, sightings: Sighting[], ups: (Vec3 | undefined)[] | undefined, loose: Set<number>, acrosses?: (Vec3 | undefined)[], rounds?: number[]): Light[] {
   const count = facing.length / 3;
   const inRoom = sightings.map(({ view }, s): Vec3 => turn(transpose(view.camera.R), ups?.[s] ?? USUAL_UP));
   const level = sightings.map(({ view }, s) => acrosses?.[s] && turn(transpose(view.camera.R), acrosses[s]));
@@ -635,6 +641,7 @@ function shareLight(facing: Float32Array, sightings: Sighting[], ups: (Vec3 | un
     beside: level[s] && cross(inRoom[s], level[s]),
     places: new Float32Array(LIGHT_GRID * LIGHT_GRID * 3),
   }));
+  if (rounds) matchRounds(facing, sightings, lights, rounds, loose);
   const average = new Float32Array(count * 3);
   const weight = new Float32Array(count);
   for (let round = 0; round < LIGHT_ROUNDS; round++) {
@@ -691,6 +698,37 @@ function gapTo(average: Float32Array, { point, square, log }: Sighting, light: L
   gap.g = g;
   gap.b = b;
   gap.w = say(square[j]) / (1 + (bright / ODD_LIGHT) ** 2 + (tint / ODD_TINT) ** 2);
+}
+
+/**
+ * The phone sets its brightness and white anew when the object lies in another way. What both rounds show tells by how much, and
+ * that holds for the side as well that only one of them shows. Without this, white tiles were cream underneath and white elsewhere.
+ */
+function matchRounds(facing: Float32Array, sightings: Sighting[], lights: Light[], rounds: number[], loose: Set<number>): void {
+  const count = facing.length / 3;
+  const seen = [...new Set(rounds)].map((round) => {
+    const sum = new Float32Array(count * 3);
+    const weight = new Float32Array(count);
+    sightings.forEach((sighting, s) => rounds[s] === round && addToAverage(sighting, lights[s], facing, sum, weight, loose.has(s) ? LOOSE : 1));
+    return { round, sum, weight, size: weight.reduce((all, w) => all + w, 0) };
+  });
+  // From the round that shows the most, always on to the one that shares the most with what is matched already.
+  const matched = seen.splice(seen.reduce((most, { size }, n) => (size > seen[most].size ? n : most), 0), 1)[0];
+  while (seen.length) {
+    const shared = seen.map(({ weight }) => Array.from(weight.keys()).filter((i) => weight[i] >= SURELY_SEEN && matched.weight[i] >= SURELY_SEEN));
+    const next = shared.reduce((most, { length }, n) => (length > shared[most].length ? n : most), 0);
+    if (shared[next].length < FEWEST_SHARED) return;
+    const [{ round, sum, weight }] = seen.splice(next, 1);
+    const gain = [0, 1, 2].map((k) => {
+      const off = Float32Array.from(shared[next], (i) => matched.sum[i * 3 + k] / matched.weight[i] - sum[i * 3 + k] / weight[i]).sort();
+      return Math.max(-MOST_GAIN, Math.min(MOST_GAIN, off[off.length >> 1]));
+    });
+    lights.forEach(({ sides }, s) => { if (rounds[s] === round) for (let q = 0; q < sides.length; q++) sides[q] += gain[q % 3]; });
+    for (let i = 0; i < count; i++) {
+      for (let k = 0; k < 3; k++) matched.sum[i * 3 + k] += sum[i * 3 + k] + gain[k] * weight[i];
+      matched.weight[i] += weight[i];
+    }
+  }
 }
 
 /** Moves the light of every side closer to the average. */
