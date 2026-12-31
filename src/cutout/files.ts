@@ -1,13 +1,13 @@
+import { address } from '../address';
 import { DownloadProblem } from '../problems';
 import { unpacked } from './packed';
 
 /**
  * The folder on our own site that holds the outline models and the programs
- * that run them. They are not in git: where they will live is not decided.
- * Until then, `node src/cutout/browser/files.mjs <folder with the two models>`
- * puts them in `cutout-files/`, which git ignores.
+ * that run them. They are too large for git, which ignores `cutout-files/`:
+ * `node src/cutout/browser/files.mjs <folder with the two models>` fills it.
  */
-export const CUTOUT_FILES = '/cutout-files/';
+export const CUTOUT_FILES = address('/cutout-files/');
 
 /**
  * What is fetched for each way of working. Nothing is fetched for a way that is

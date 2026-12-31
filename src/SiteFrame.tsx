@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Mark } from './Mark';
 import { hasLastObject } from './store/lastScans';
 import { ScanStore } from './store/scanStore';
+import { address } from './address';
 import './home.css';
 
 /** The logo, the menu, and the page between them. */
@@ -21,7 +22,7 @@ export function SiteFrame({ canScan, children }: { canScan: boolean; children: R
   return (
     <div className="home" data-open={open || undefined}>
       <header className="home-bar">
-        <a className="home-start" href="/" aria-label="Splat Scanner">
+        <a className="home-start" href={address('/')} aria-label="Splat Scanner">
           <Mark />
           Splat
         </a>
@@ -33,9 +34,9 @@ export function SiteFrame({ canScan, children }: { canScan: boolean; children: R
       </header>
       <nav id="pages" className="home-pages" inert={!open}>
         {/* The scan page shows what was there before when it is loaded by itself. */}
-        {hasObject && <a href="/scan">Open last object</a>}
-        <a href="/about">About</a>
-        <a href="/privacy">Privacy</a>
+        {hasObject && <a href={address('/scan')}>Open last object</a>}
+        <a href={address('/about')}>About</a>
+        <a href={address('/privacy')}>Privacy</a>
       </nav>
       <main inert={open}>{children}</main>
     </div>

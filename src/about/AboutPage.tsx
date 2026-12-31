@@ -4,6 +4,7 @@ import cut from './cut.jpg';
 import measured from './measured.jpg';
 import painted from './painted.jpg';
 import { ABOUT } from './words';
+import { address } from '../address';
 import './about.css';
 
 const { steps } = ABOUT;
@@ -56,7 +57,7 @@ export default function AboutPage({ canScan }: { canScan: boolean }) {
               ))}
             </dl>
             <p>
-              <a href="/licenses.md">{ABOUT.licences}</a>
+              <a href={address('/licenses.md')}>{ABOUT.licences}</a>
             </p>
             <p>
               {ABOUT.madeBy} <a href={ABOUT.makerPage}>{ABOUT.maker}</a>

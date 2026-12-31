@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import { address } from './address';
 
 const AROUND = [0, 60, 120, 180, 240, 300];
 
@@ -20,7 +21,7 @@ export function HomeMark({ onHome }: { onHome(): void }) {
     onHome();
   };
   return (
-    <a className="to-home" href="/" aria-label="Home" draggable={false} onClick={go}>
+    <a className="to-home" href={address('/')} aria-label="Home" draggable={false} onClick={go}>
       <Mark />
     </a>
   );

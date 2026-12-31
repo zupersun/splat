@@ -6,6 +6,7 @@ import { LATER_ON_HOME_PAGE, ON_HOME_PAGE } from './loading/objects/load';
 import { builtByScroll } from './loading/timeline';
 import { useObjects } from './loading/useObjects';
 import { tools } from './scanTools';
+import { address } from './address';
 import { SiteFrame } from './SiteFrame';
 
 const NOTHING_YET: string[] = [];
@@ -47,7 +48,7 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(): void
             Reconstruct <br />
             Reality
           </h1>
-          <a className="home-scan" href="/scan" onClick={scan}>
+          <a className="home-scan" href={address('/scan')} onClick={scan}>
             <span className="home-glow" />
             Scan now
           </a>
@@ -68,10 +69,10 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(): void
         <p>
           <b>Splat recreates your favourite objects.</b> Share what you love with others.
         </p>
-        <a href="/about">Read more</a>
+        <a href={address('/about')}>Read more</a>
       </section>
       <div className="home-end">
-        <a className="home-try" href="/scan" onClick={scan}>
+        <a className="home-try" href={address('/scan')} onClick={scan}>
           Try{' '}
           <span>
             <Backlight />

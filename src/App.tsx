@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { address, placeNow } from './address';
 import { HomePage } from './HomePage';
 import { CantScan } from './capture/CantScan';
 import { ScanPage } from './capture/ScanPage';
@@ -12,15 +13,12 @@ const PrivacyPage = lazy(() => import('./about/PrivacyPage'));
 /** A computer can film too, which helps to try things out. So there only "Scan now" shows what everybody gets on one. */
 const isPublished = import.meta.env.MODE === 'production';
 
-// For trying things out: any 3D file, and the objects of the home page. The published site leaves them out.
-const ViewPage = import.meta.env.MODE === 'production' ? null : lazy(() => import('./viewer/ViewPage'));
+// For trying things out: the objects of the home page. The published site leaves it out.
 const LoadingDesign = import.meta.env.MODE === 'production' ? null : lazy(() => import('./loading/LoadingDesign'));
-
-const pathNow = () => window.location.pathname.replace(/\/+$/, '');
 
 export function App() {
   /** `isWithin` when the person came from the home page without the page being loaded again. Then the guide comes first, and `asked` is what its last tap asked for. */
-  const [{ path, asked, isWithin }, setPage] = useState<{ path: string; asked?: Promise<void>; isWithin?: boolean }>(() => ({ path: pathNow() }));
+  const [{ path, asked, isWithin }, setPage] = useState<{ path: string; asked?: Promise<void>; isWithin?: boolean }>(() => ({ path: placeNow() }));
   const obstacle = useObstacle();
   const isGoingHome = useRef(false);
   useEffect(() => {
@@ -28,14 +26,14 @@ export function App() {
       // The browser's own way back may come in the middle of a scan. Loading the page again leaves that in storage, to go on with.
       if (!isGoingHome.current) return window.location.reload();
       isGoingHome.current = false;
-      setPage({ path: pathNow() });
+      setPage({ path: placeNow() });
     };
     window.addEventListener('popstate', moved);
     return () => window.removeEventListener('popstate', moved);
   }, []);
   /** Within the page, because an iPhone only asks its questions straight from a tap, and a new page has had none. */
   const toScan = () => {
-    window.history.pushState(null, '', '/scan');
+    window.history.pushState(null, '', address('/scan'));
     window.scrollTo(0, 0);
     setPage({ path: '/scan', isWithin: true });
   };
@@ -51,16 +49,13 @@ export function App() {
     case '':
       return <HomePage canScan={!obstacle} onScan={toScan} />;
     case '/scan':
-      if (obstacle && (obstacle !== 'computer' || isWithin || isPublished)) return <CantScan why={obstacle} onBack={isWithin ? toHome : () => window.location.assign('/')} />;
+      if (obstacle && (obstacle !== 'computer' || isWithin || isPublished)) return <CantScan why={obstacle} onBack={isWithin ? toHome : () => window.location.assign(address('/'))} />;
       if (isWithin && !asked) return <Guide onBegin={begin} onBack={toHome} />;
       return <ScanPage asked={asked} onHome={isWithin ? toHome : undefined} />;
     case '/about':
       return <Suspense><AboutPage canScan={!obstacle} /></Suspense>;
     case '/privacy':
       return <Suspense><PrivacyPage canScan={!obstacle} /></Suspense>;
-    case '/view':
-      if (ViewPage) return <Suspense><ViewPage /></Suspense>;
-      return <NotFound />;
     case '/loading':
       if (LoadingDesign) return <Suspense><LoadingDesign /></Suspense>;
       return <NotFound />;
@@ -72,7 +67,7 @@ export function App() {
 const NotFound = () => (
   <main className="page">
     <h1>Page not found</h1>
-    <a className="button" href="/">
+    <a className="button" href={address('/')}>
       Go to the start
     </a>
   </main>

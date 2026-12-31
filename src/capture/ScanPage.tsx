@@ -31,6 +31,7 @@ import type { Sight } from './sight';
 import { useSteady } from './steady';
 import './scan.css';
 import { tapPlace } from './tapPlace';
+import { address } from '../address';
 import { ScanSession, type EndReason } from './scanSession';
 
 const BuildScreen = lazy(loadBuildScreen);
@@ -204,7 +205,7 @@ export function ScanPage({ asked, onHome }: Props) {
     }
   };
 
-  const goHome = () => (onHome ? onHome() : location.replace('/'));
+  const goHome = () => (onHome ? onHome() : location.replace(address('/')));
 
   /** Nothing is filmed any more. Says what is wrong, or goes back to where the person came from. */
   const end = async (notice?: Notice) => {
