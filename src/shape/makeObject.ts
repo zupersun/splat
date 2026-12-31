@@ -524,7 +524,7 @@ function provenByOutlines(parts: Part[], { motions: likely, misfit, others, spar
   // Half an object need not show how its box lies, but what lay on the table was often turned round on it.
   const turned = [turnAround(up, Math.PI), ...halfTurns(sides[1], closest.motions[1].R)].map((R) => line([STILL, chain(about(centre, R), closest.motions[1])]));
   const all = [...lined, ...turned];
-  const proven = clearest(all, untold !== undefined);
+  const proven = clearest(all, untold !== undefined, up);
   if (proven) return { motions: proven.motions, log: `its outlines prove ${proven === first ? 'it' : 'another way, once lined up'}` };
   return untold;
 }

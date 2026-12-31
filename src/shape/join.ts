@@ -10,7 +10,7 @@ import type { Place } from './place';
 import type { Shot } from './shot';
 import type { Points } from './surface';
 import type { Turned } from './turned';
-import { add, chain, degreesApart, length, levelAxes, move, multiply, scale, STILL, subtract, turn, turnAround, undo, type Mat3, type Motion } from './vec';
+import { add, chain, degreesApart, dot, length, levelAxes, move, multiply, scale, STILL, subtract, turn, turnAround, undo, type Mat3, type Motion, type Vec3 } from './vec';
 
 /** One resting position and what is known of the object from it. */
 export interface Part {
@@ -302,13 +302,22 @@ const OF_A_MIRROR = { clearly: 1.2, roomier: 1.1 };
  * 2% of its surface in both positions, so nothing on it could tell the ways
  * apart, but only in the right one its outlines fit as in one position. For a
  * cube that says nothing, because it fits its own outline on any side.
+ *
+ * A mirror may be the same from above and below. Then its shape comes out right
+ * either way, and only which reflections go where is open. With `up`, it counts
+ * as turned over: that is what people pick a thing up for between two rounds.
  */
-export function clearest<W extends Outlined>(ways: W[], isMirror = false): W | undefined {
+export function clearest<W extends Outlined>(ways: W[], isMirror = false, up?: Vec3): W | undefined {
   const { clearly, roomier } = isMirror ? OF_A_MIRROR : { clearly: CLEARLY, roomier: 1 };
+  const fits = ({ good, apart, within }: W) => good && apart <= Math.max(CLOSE, within * roomier);
+  const differs = (a: W, b: W) => a.motions.some((m, k) => degreesApart(m.R, b.motions[k].R) > RIVAL_TURN);
   const [best, ...rest] = [...ways].sort((p, q) => p.apart - q.apart);
-  if (!best?.good || best.apart > Math.max(CLOSE, best.within * roomier)) return undefined;
-  const clear = rest.every(({ motions, apart }) => apart >= best.apart * clearly || !motions.some((m, k) => degreesApart(m.R, best.motions[k].R) > RIVAL_TURN));
-  return clear ? best : undefined;
+  if (!best || !fits(best)) return undefined;
+  const rivals = rest.filter((way) => way.apart < best.apart * clearly && differs(way, best));
+  if (!rivals.length) return best;
+  if (!isMirror || !up || !rivals.every(fits)) return undefined;
+  const over = [best, ...rivals].filter(({ motions }) => motions.some(({ R }) => dot(turn(R, up), up) < 0));
+  return over.length && over.every((way) => !differs(way, over[0])) ? over[0] : undefined;
 }
 
 /** How badly positions fit that are lined up exactly. */

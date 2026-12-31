@@ -75,6 +75,21 @@ test('of a mirror, a smaller lead of the outlines is enough', () => {
   expect(clearest([way(0, 0.0165), way(90, 0.03)], true)).toBeUndefined();
 });
 
+test('a mirror that is the same from above and below was turned over', () => {
+  const up: Vec3 = [0, 1, 0];
+  const way = (axis: Vec3, degrees: number, apart: number, good = true) => ({ motions: [STILL, { R: turnAround(axis, (degrees * Math.PI) / 180), t: [0, 0, 0] as Vec3 }], apart, within: 0.0111, good });
+  // A curved chrome case, filmed all around, turned over, and filmed all around again.
+  const [over, nearly, still] = [way([1, 0, 0], 156, 0.0105), way([1, 0, 0], 159, 0.0107), way(up, 2, 0.0106)];
+  expect(clearest([over, still, nearly], true, up)).toBe(over);
+  expect(clearest([{ ...over, apart: 0.0107 }, still], true, up)).toMatchObject({ apart: 0.0107 });
+  // What has colours of its own needs better proof than that.
+  expect(clearest([over, still], false, up)).toBeUndefined();
+  // Turned over in two ways that fit, it stays open which, and so it does when one fits only nearly.
+  expect(clearest([over, still, way([0, 0, 1], 178, 0.0106)], true, up)).toBeUndefined();
+  expect(clearest([{ ...over, good: false }, still], true, up)).toBeUndefined();
+  expect(clearest([{ ...over, apart: 0.0125 }, still], true, up)).toBeUndefined();
+});
+
 const HALF: Vec3 = [0.5, 0.3, 0.2];
 /** A box filmed all around. */
 function part(from: number, round = 324): Part {

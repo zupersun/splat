@@ -31,12 +31,16 @@ export interface Looks {
   plain?: boolean;
   /** It has no colours of its own, and shows the room like chrome. */
   mirror?: boolean;
+  /** The room it shows is black from the level of the box upwards. */
+  darkAbove?: boolean;
+  /** Paint under a coat that shows this share of the room. */
+  coat?: number;
   /** A corner is cut off, across this direction and so far from the middle. */
   cut?: { way: Vec3; at: number };
 }
 
 /** What the camera sees along a ray. */
-function hit(half: Vec3, camera: Motion, x: number, y: number, { pocket, plain, cut }: Looks = {}, toRoom?: Mat3): { depth: number; colour: Vec3 } | null {
+function hit(half: Vec3, camera: Motion, x: number, y: number, { pocket, plain, cut, darkAbove, coat }: Looks = {}, toRoom?: Mat3): { depth: number; colour: Vec3 } | null {
   const { R, t: from } = undo(camera);
   const way = turn(R, [x, y, 1]);
   let [near, far, axis] = [-Infinity, Infinity, 0];
@@ -63,13 +67,17 @@ function hit(half: Vec3, camera: Motion, x: number, y: number, { pocket, plain, 
     axis = ends.indexOf(near);
     at = from.map((v, k) => v + way[k] * near);
   }
+  let room: Vec3 | undefined;
   if (toRoom) {
-    const [a, b, c] = turn(toRoom, normalize(subtract(way, scale(facing, 2 * dot(way, facing))))).map((v) => Math.floor(v / 0.12));
-    return { depth: near, colour: [0, 1, 2].map((k) => 0.1 + 0.8 * noise(a + k, b, c)) as Vec3 };
+    const back = turn(toRoom, normalize(subtract(way, scale(facing, 2 * dot(way, facing)))));
+    const [a, b, c] = back.map((v) => Math.floor(v / 0.12));
+    room = darkAbove && back[1] > 0 ? [0.04, 0.04, 0.04] : ([0, 1, 2].map((k) => 0.1 + 0.8 * noise(a + k, b, c)) as Vec3);
+    if (!coat) return { depth: near, colour: room };
   }
   const side = axis * 2 + (at[axis] > 0 ? 1 : 0);
   const [u, v] = at.filter((_, k) => k !== axis).map((p) => Math.floor(p / 0.08));
-  return { depth: near, colour: scale(COLOURS[side] as Vec3, plain && side === 5 ? 0.7 : 0.45 + 0.55 * noise(u, v, side)) };
+  const paint = scale(COLOURS[side] as Vec3, plain && side === 5 ? 0.7 : 0.45 + 0.55 * noise(u, v, side));
+  return { depth: near, colour: room && coat ? (paint.map((v, k) => v * (1 - coat) + room[k] * coat) as Vec3) : paint };
 }
 
 /** With `wrong`, the outline is of something beside the box. */
@@ -83,7 +91,7 @@ export function shoot(half: Vec3, truth: Motion, believed: Motion, picture: numb
   const k = size / across;
   const camera: TrueCamera = { ...believed, truth, f: FOCAL * k, cx: (WIDTH / 2 - x) * k, cy: (HEIGHT / 2 - y) * k };
   const rgba = new Uint8ClampedArray(size * size * 4);
-  const toRoom = looks.mirror ? multiply(transpose(believed.R), truth.R) : undefined;
+  const toRoom = looks.mirror || looks.coat ? multiply(transpose(believed.R), truth.R) : undefined;
   for (let q = 0; q < size * size; q++) {
     const [u, v] = [(q % size) + 0.5, Math.floor(q / size) + 0.5];
     const seen = hit(half, truth, (u - camera.cx) / camera.f, (v - camera.cy) / camera.f, looks, toRoom);

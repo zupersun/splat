@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { judge, mirrors, sideOf } from './fit';
 import { carve } from './grid';
+import { MIRROR } from './own';
 import { paint } from './paint';
 import { placeOf } from './place';
 import { viewOf } from './shot';
@@ -28,6 +29,13 @@ it('tells what shows the room from what has colours of its own', () => {
   // From one spot, the room in it stays where it is as well.
   expect(side(0, 15, { mirror: true }).own).toBeNull();
 }, 30_000);
+
+it('knows a mirror by two places that show the same part of the room, where little of the room slides over it', () => {
+  // Under a dark ceiling its top is black from everywhere, like paint.
+  expect(side(0, 300, { mirror: true, darkAbove: true }).own).toBeLessThan(MIRROR);
+  // Half paint, half the room: this changes just as much, but a place still looks more like itself than like another.
+  expect(side(0, 300, { coat: 0.5 }).own).toBeGreaterThan(MIRROR);
+}, 60_000);
 
 it('takes the word of the positions that can tell, and otherwise believes the colours', () => {
   expect(mirrors([{ own: 0 }, { own: null }])).toBe(true);
