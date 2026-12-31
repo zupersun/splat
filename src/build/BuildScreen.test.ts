@@ -195,6 +195,34 @@ it('does not load a slow page again under the hands of the person, or without a 
   expect(reload).not.toHaveBeenCalled();
 });
 
+it('does not load the page again while pictures are only in its memory, because they would be lost', async () => {
+  const { store, scanId, run } = await scan();
+  store.holdFrame(scanId, 12, { image: new Blob(['held']), time: 12, focus: 1 });
+  const reload = vi.mocked(location.reload);
+  slow = true;
+  expect((await run()).at(-1)).toMatchObject({ name: 'done' });
+  job = async () => Promise.reject(new Error('the graphics chip is gone'));
+  await store.saveProgress(scanId, { result: undefined, solved: undefined });
+  expect((await run()).at(-1)).toMatchObject({ name: 'failed', canRetry: true });
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('asks the browser to keep the finished object, but not one that found no room', async () => {
+  const persist = vi.fn(async () => true);
+  vi.stubGlobal('navigator', { storage: { persist } });
+  const { store, run } = await scan();
+  const save = store.saveProgress.bind(store);
+  const full = vi.spyOn(store, 'saveProgress').mockImplementation(async (id, change) => {
+    if (change.result) throw new DOMException('', 'QuotaExceededError');
+    return save(id, change);
+  });
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: false });
+  expect(persist).not.toHaveBeenCalled();
+  full.mockRestore();
+  expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
+  expect(persist).toHaveBeenCalledOnce();
+});
+
 it('lets a correcting tap that is still being looked at finish, though the object is ready', async () => {
   const { outliner, run } = await scan();
   await run();

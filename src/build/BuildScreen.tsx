@@ -414,7 +414,7 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
       },
       onSolved: async (done) => void (await save({ solved: done })),
       async onNeedsFreshPage() {
-        if (!mayReload()) return;
+        if (!mayReload() || store.isHolding(scanId)) return;
         const ready = working.step !== 'following' || count(await store.outlines(scanId, of).catch(() => [])) === frames.length;
         // Nothing has gone wrong so far, so the next page may use as much memory as this one.
         if (!ready || !(await save({ attempts, seconds: spent + (performance.now() - started) / 1000 }))) return;
@@ -429,6 +429,8 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
     let kept = await save(last);
     // This object takes the place of the last one, sooner when there is no room for both.
     if (!kept && (await store.removeOthers(scanId).catch(() => false))) kept = await save(last);
+    // Without this, a browser may delete it when the phone runs short of space or nobody comes back for a while.
+    if (kept) void navigator.storage?.persist?.().catch(() => {});
     // Listed before anybody can start another scan, which must stay.
     const earlier = await store.others(scanId).catch(() => []);
     unsaved.splat = kept ? null : splat;
@@ -451,7 +453,7 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
       return;
     }
     if (error instanceof DownloadProblem) return show({ name: 'failed', message: NO_TOOLS, canRetry: true, canGoBack });
-    if (await restartPage()) return;
+    if (!store.isHolding(scanId) && (await restartPage())) return;
     clearRestarts();
     show({ name: 'failed', message: 'Something went wrong while building. Your pictures are safe, and the next try uses less memory.', canRetry: true, canGoBack });
   } finally {

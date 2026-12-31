@@ -191,6 +191,11 @@ export class ScanStore {
     this.held.set(scanId, held.set(index, frame));
   }
 
+  /** Whether pictures would be lost if the page loaded again. */
+  isHolding(scanId: number): boolean {
+    return !!this.held.get(scanId)?.size;
+  }
+
   /** What stands out in a picture. Found while filming, to save time later. */
   async saveSightings(scanId: number, index: number, sightings: Sightings): Promise<void> {
     await this.put('sightings', scanId, index, sightings);
