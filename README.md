@@ -8,8 +8,7 @@
 
 [**Try Splat**](https://jaspersun.ca/splat)
 
-iPhone with iOS 26 or later · Android with a recent Chrome (not tried on a real phone yet)
-
+iPhone with iOS 26 or later · Android with Chrome
 </div>
 
 ---
