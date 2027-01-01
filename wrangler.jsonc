@@ -11,8 +11,8 @@
     { "pattern": "jaspersun.ca/splat/*", "zone_name": "jaspersun.ca" }
   ],
   "main": "server/count.ts",
-  // The first `npm run deploy` makes the database, and writes its id in here.
-  "d1_databases": [{ "binding": "TOTALS", "database_name": "splat-totals", "migrations_dir": "server/migrations" }],
+  // The first `npm run deploy` made the database and wrote its id in here. The id is no secret.
+  "d1_databases": [{ "binding": "TOTALS", "database_name": "splat-totals", "migrations_dir": "server/migrations", "database_id": "b89331be-7023-4085-9c6e-8f54c358b74a" }],
   // Logs would keep an entry for each request, with more about the visitor than the totals say.
   "observability": { "enabled": false },
   "workers_dev": false,
