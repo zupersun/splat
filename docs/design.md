@@ -68,11 +68,12 @@ Three things shape nearly every decision:
 
 ## 4. Screens
 
-Home page → three drawings that say how to scan (`src/guide`) → filming → the object comes together from dots while it is built → the finished object, with "New scan" and "Save".
+Home page → three drawings that say how to scan (`src/guide`) → filming → the object comes together from dots while it is built → the finished object, with "New scan" and "Save". The cross while filming leads to the home page, also after "New scan": the last object stays in storage, and the menu has it.
 
 The addresses are `/`, `/scan`, `/about` and `/privacy`, and `/loading` in every build but the published one (the objects of the home page, for designing them). They start wherever Vite's `base` says, so every address goes through `src/address.ts`.
 
 - **The home page** (`src/site/HomePage.tsx`) shows an object that builds itself, the title and "Scan now". Further down, scrolling builds a cube, and a short text leads to About. On a device that cannot scan, "Scan now" says why. On a computer it gives a QR code that comes together from dots (`src/capture/DotCode.tsx`).
+- **Going between the home page, About and Privacy** (`src/site/Site.tsx`) does not load the page again, so nothing flashes, and going back returns to where somebody had scrolled. The home page stays in the document, hidden, or its objects would be fetched and unpacked again. Links between these three are a `PageLink`, which is still a real link for a new tab. "Open last object" does load the page, because only then does `/scan` show what was there before.
 - **The menu** (`src/site/SiteFrame.tsx`) is the same on the home page, About and Privacy. "Open last object" is only in it when opening `/scan` would show a finished object (`hasLastObject`).
 - **About and Privacy** (`src/about`) take all their words from `words.ts`. They say how the page works and what it keeps, so they change together with that.
 - **Before the camera is asked for** (`src/tools.ts`), every part of the page has to be here and the outline model on its way. Until then the scan page shows loose dots and "Getting ready". If something does not arrive, the page says so and offers to load itself again, since Safari does not fetch a failed part a second time. `public/_headers` lets the browser keep all parts, so a connection that goes away while filming does no harm.

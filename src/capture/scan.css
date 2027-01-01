@@ -1,7 +1,6 @@
 /* From the first tap to the finished object the page is one dark screen: the camera's picture,
    or black, with one short instruction at the bottom and one thing to do under it. */
 .stage {
-  --ground: #000;
   --raised: #282828;
   --ink: #fff;
   --quiet: rgb(255 255 255 / 0.72);
@@ -124,8 +123,8 @@ video.camera { transition: filter 0.25s, scale 0.25s; }
 .around :is(.lower, .to-home, .for-testing) { transition: opacity 0.3s; }
 .around[data-held] :is(.lower, .to-home, .for-testing) { opacity: 0; }
 .around[data-held] :is(button, a) { pointer-events: none; }
-/* Where the home page has it (.home-start). */
-.to-home { position: fixed; top: calc(var(--edge-top) + 32 * var(--u) - max(22px, 22 * var(--u))); left: max(14 * var(--u), var(--edge-left)); display: grid; place-content: center; width: max(44px, 44 * var(--u)); height: max(44px, 44 * var(--u)); color: #ededed; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+/* Laid out like on the home page (.home-start in home.css), and in the same place. */
+.to-home { position: fixed; top: calc(var(--edge-top) + 32 * var(--u) - max(22px, 22 * var(--u))); left: max(14 * var(--u), var(--edge-left)); color: #ededed; text-decoration: none; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 .pill[data-waiting] { display: grid; place-items: center; cursor: default; }
 .pill[data-waiting] > * { grid-area: 1 / 1; }
 .pill[data-waiting] > :first-child { visibility: hidden; }

@@ -145,8 +145,6 @@ export function ScanPage({ asked, onHome }: Props) {
   const earlier = useRef<Earlier>(undefined);
   /** Set while this tab films, so that no other tab does. */
   const leaveTurn = useRef<(() => void) | null>(null);
-  /** The finished object that a new scan was started from. Whoever films nothing after all gets it back. */
-  const lastObject = useRef<number>(undefined);
   /** The phone is on its side, and Safari turned the page, so all but the camera's picture is turned back. */
   const back = useSyncExternalStore(watchTurns, turnedBack);
   const over = useRef<HTMLDivElement>(null);
@@ -211,16 +209,13 @@ export function ScanPage({ asked, onHome }: Props) {
 
   const goHome = () => (onHome ? onHome() : location.replace(address('/')));
 
-  /** Nothing is filmed any more. Says what is wrong, or goes back to where the person came from. */
-  const end = async (notice?: Notice) => {
+  /** Nothing is filmed any more. Says what is wrong, or goes to the home page, whose menu has the last object. */
+  const end = (notice?: Notice) => {
     outliner.close();
     setWorking(null);
     if (notice || tools.isMissing) return setPhase({ name: 'stopped', notice: tools.isMissing ? undefined : notice });
     setPhase({ name: 'resuming' });
-    const { current: id } = lastObject;
-    const isThere = id !== undefined && (await openStore().then((db) => db.progress(id)).then(({ result }) => result !== undefined, () => false));
-    if (isThere) void build(id);
-    else goHome();
+    goHome();
   };
 
   useEffect(() => {
@@ -245,17 +240,14 @@ export function ScanPage({ asked, onHome }: Props) {
       if (building && takeRestart()) return void build(building.id);
       if (kept) clearRestarts();
       if (asked) return void start(undefined, asked);
-      if (!kept) return void end(OTHER_TAB);
+      if (!kept) return end(OTHER_TAB);
       // The page was loaded again, or opened at this address. So it shows what was there before.
       const [newest] = kept;
       if (!newest) return needsTap() ? goHome() : void start();
       const last = kept.find((scan) => scan.pictures >= MIN_FRAMES || isFinished(scan)) ?? newest;
       // However few pictures it has: it must not vanish behind an older object without a word.
       const broken = [newest, last].find((scan) => wasInterrupted(scan) && hasRoom(scan.pictures));
-      if (broken) {
-        lastObject.current = kept.find((scan) => scan.id !== broken.id && isFinished(scan))?.id;
-        return setPhase({ name: 'left', id: broken.id, pictures: broken.pictures });
-      }
+      if (broken) return setPhase({ name: 'left', id: broken.id, pictures: broken.pictures });
       const { id, pictures, progress } = last;
       if (pictures < MIN_FRAMES && !isFinished(last)) return goHome();
       void build(id, { failure: progress.attempts >= MOST_ATTEMPTS ? DIED : undefined });
@@ -274,14 +266,14 @@ export function ScanPage({ asked, onHome }: Props) {
   const remove = async (scanId: number) => {
     setPhase({ name: 'resuming' });
     const leave = await takeTurn();
-    if (!leave) return void end(OTHER_TAB);
+    if (!leave) return end(OTHER_TAB);
     const isDone = await openStore().then(async (db) => {
       if ((await db.progress(scanId)).result) return true; // Another tab finished it meanwhile.
       await db.remove([scanId]);
     }).catch(() => {}); // Then it is there again next time.
     leave();
     if (isDone) return void build(scanId);
-    void end();
+    end();
   };
 
   /** What becomes of a scan that has ended. */
@@ -292,14 +284,13 @@ export function ScanPage({ asked, onHome }: Props) {
       live?.stop();
       endTurn();
       // What was there before this visit is never deleted by leaving.
-      if (current) return void end();
+      if (current) return end();
       if (id !== undefined) await db.remove([id]).catch(() => {}); // Then it is offered again.
-      return void end();
+      return end();
     }
     // An earlier scan may have ended again before its pictures were counted. It must not be deleted for that.
     const pictures = id === undefined ? 0 : await db.countFrames(id).catch(() => Math.max(frames, current?.pictures ?? 0));
     if (id !== undefined && reason !== 'gone' && pictures >= MIN_FRAMES) {
-      lastObject.current = undefined;
       void build(id, { live });
       // There is one to build now, so older ones that never were can go.
       await tidyScans(db, MIN_FRAMES).catch(() => {});
@@ -309,13 +300,13 @@ export function ScanPage({ asked, onHome }: Props) {
     if (id !== undefined) await db.remove([id]).catch(() => {}); // Then it is offered again.
     earlier.current = undefined;
     endTurn();
-    void end(id === undefined && reason === 'done' ? undefined : TOO_FEW[reason]);
+    end(id === undefined && reason === 'done' ? undefined : TOO_FEW[reason]);
   };
 
-  /** Nothing can be filmed, so back to where the person came from. */
+  /** Nothing can be filmed, and the screen says why. */
   const giveUp = (problem: Notice) => {
     endTurn();
-    void end(problem);
+    end(problem);
   };
 
   /** Starts a new scan, or goes on filming an earlier one. Call it from a tap, or with what an earlier tap has asked. */
@@ -339,7 +330,7 @@ export function ScanPage({ asked, onHome }: Props) {
       return giveUp(NO_GRAPHICS);
     }
     leaveTurn.current ??= await takeTurn();
-    if (!leaveTurn.current) return void end(OTHER_TAB);
+    if (!leaveTurn.current) return end(OTHER_TAB);
     let db: ScanStore;
     try {
       db = await openStore();
@@ -349,7 +340,7 @@ export function ScanPage({ asked, onHome }: Props) {
     if (!(await partsAreHere(() => starts.current === mine && setPhase({ name: 'starting', waitsFor: 'parts' })))) {
       if (starts.current !== mine) return;
       endTurn();
-      return void end(); // It says what is wrong.
+      return end(); // It says what is wrong.
     }
     if (starts.current !== mine) return;
     setPhase((now) => (now.name === 'starting' && now.waitsFor ? { name: 'starting', waitsFor: 'camera' } : { name: 'starting' }));
@@ -369,7 +360,7 @@ export function ScanPage({ asked, onHome }: Props) {
       if (more && !camera) {
         earlier.current = undefined;
         endTurn();
-        return void end(TOO_FEW.gone);
+        return end(TOO_FEW.gone);
       }
       session.current = await ScanSession.start(video.current!, db, {
         onProgress: (frames, progress: Progress & { sinceTurned?: number }) => {
@@ -419,7 +410,7 @@ export function ScanPage({ asked, onHome }: Props) {
   const stopWaiting = () => {
     starts.current++;
     endTurn();
-    void end();
+    end();
   };
 
   const resume = async () => {
@@ -663,7 +654,7 @@ export function ScanPage({ asked, onHome }: Props) {
   };
   const { title, more, controls } = lower();
   /** From a screen that says what is wrong. */
-  const goBack = () => (tools.isMissing ? goHome() : void end());
+  const goBack = () => (tools.isMissing ? goHome() : end());
   const hasNoConnection = phase.name === 'stopped' && !phase.notice;
   const hasLower = !['resuming', 'saving', 'build'].includes(phase.name);
   const onClose = { stopped: goBack, left: () => askToLeave(true), 'no-camera': goBack, aiming: () => session.current?.finish(), picking: () => session.current?.finish(), scanning: leave, paused: leave } as Partial<Record<Phase['name'], () => void>>;
@@ -699,10 +690,7 @@ export function ScanPage({ asked, onHome }: Props) {
 
         {phase.name === 'build' && (
           <Suspense>
-            <BuildScreen store={phase.store} scanId={phase.scanId} outliner={outliner} live={phase.live} failure={phase.failure} onScanAgain={() => {
-              lastObject.current = phase.scanId;
-              void start();
-            }} onHome={goHome} onWorking={setWorking} />
+            <BuildScreen store={phase.store} scanId={phase.scanId} outliner={outliner} live={phase.live} failure={phase.failure} onScanAgain={() => void start()} onHome={goHome} onWorking={setWorking} />
           </Suspense>
         )}
         <Fading working={working} />

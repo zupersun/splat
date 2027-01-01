@@ -1,9 +1,8 @@
-/* Safari colours what lies around the page by the body. */
-body:has(.home) { background: #000; }
 .home { --bright: #ededed; --line: rgb(255 255 255 / 0.17); --bar: calc(64 * var(--u) + var(--edge-top)); --side: calc(24 * var(--u)); overflow: clip; --headline: min(12.4vw, 7.4svh, 4.75rem); --next-headline: calc(0.88 * var(--headline)); background: #000; color: var(--bright); -webkit-font-smoothing: antialiased; }
 /* The page stays where it is while the menu is open. */
 html:has(.home[data-open]) { overflow: hidden; }
 .home a { text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.home main:focus { outline: none; }
 .home :focus-visible { outline: 2px solid var(--bright); outline-offset: 3px; }
 
 .home-bar { position: fixed; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; justify-content: space-between; height: var(--bar); padding: var(--edge-top) max(14 * var(--u), env(safe-area-inset-right)) 0 max(14 * var(--u), env(safe-area-inset-left)); background: linear-gradient(#000 78%, transparent); pointer-events: none; }
@@ -85,10 +84,10 @@ html:has(.home[data-open]) { overflow: hidden; }
   .home-hold { position: relative; top: auto; }
 }
 
-/* The words come in while the object finds its first dots. */
+/* The words come in while the object finds its first dots, but not for somebody who comes from About or Privacy. */
 @media (prefers-reduced-motion: no-preference) {
-  .home-words > * { animation: home-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
-  .home-words > a { animation-delay: 0.14s; }
+  [data-arriving] .home-words > * { animation: home-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  [data-arriving] .home-words > a { animation-delay: 0.14s; }
 }
 @keyframes home-in { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } }
 

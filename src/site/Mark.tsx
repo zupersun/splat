@@ -1,5 +1,4 @@
-import type { MouseEvent } from 'react';
-import { address } from '../address';
+import { PageLink } from './PageLink';
 
 const AROUND = [0, 60, 120, 180, 240, 300];
 
@@ -14,15 +13,9 @@ export const Mark = () => (
 );
 
 /** In the same place as on the home page, and goes there. */
-export function HomeMark({ onHome }: { onHome(): void }) {
-  const go = (event: MouseEvent) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    onHome();
-  };
-  return (
-    <a className="to-home" href={address('/')} aria-label="Home" draggable={false} onClick={go}>
-      <Mark />
-    </a>
-  );
-}
+export const HomeMark = ({ onHome }: { onHome(): void }) => (
+  <PageLink className="home-start to-home" to="/" onOpen={onHome} aria-label="Splat Scanner, home page" draggable={false}>
+    <Mark />
+    Splat
+  </PageLink>
+);

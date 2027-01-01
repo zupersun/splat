@@ -10,15 +10,13 @@
   --u: clamp(0.88px, min(100vw / 390, 100svh / 650), 1.2px);
   --ink: #f2f4f1;
   --quiet: #b4bcb6;
-  --ground: #101312;
   --raised: #232927;
   --highlight: #ffd35c;
   font: 17px/1.5 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--ground); color: var(--ink); }
-/* Safari colours its own bars like the page. */
-body:has(> #root > .stage > .upright) { background: #000; }
+/* Black from the first moment on, on every page. Safari also colours its own bars like the body. */
+body { margin: 0; background: #000; color: var(--ink); }
 h1 { margin: 0; font-size: 2rem; line-height: 1.15; letter-spacing: -0.02em; }
 p, ul { margin: 0; color: var(--quiet); }
 ul { padding-left: 1.2em; }
@@ -51,7 +49,6 @@ a { color: inherit; }
   cursor: pointer;
 }
 .small { align-self: center; color: var(--quiet); font-size: 0.85rem; }
-.button.quiet { background: none; color: var(--quiet); }
 .button.primary { background: var(--highlight); color: #1c1600; }
 .button:disabled { opacity: 0.5; cursor: default; }
 :focus-visible { outline: 3px solid var(--highlight); outline-offset: 3px; }

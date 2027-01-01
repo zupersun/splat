@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Backlight } from './Backlight';
 import { Mark } from './Mark';
 import { Construction } from '../loading/Construction';
@@ -6,13 +6,12 @@ import { LATER_ON_HOME_PAGE, ON_HOME_PAGE } from '../loading/objects/load';
 import { builtByScroll } from '../loading/timeline';
 import { useObjects } from '../loading/useObjects';
 import { tools } from '../scanTools';
-import { address } from '../address';
-import { SiteFrame } from './SiteFrame';
+import { PageLink } from './PageLink';
 
 const NOTHING_YET: string[] = [];
 
 /** The first screen leaves room at the bottom, where the next part shows. Scrolling there builds an object. */
-export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(): void }) {
+export function HomePage({ canScan, onScan, onOpen }: { canScan: boolean; onScan(): void; onOpen(place: string): void }) {
   const objects = useObjects(ON_HOME_PAGE);
   const [isReady, setReady] = useState(false);
   const later = useObjects(isReady ? LATER_ON_HOME_PAGE : NOTHING_YET);
@@ -32,13 +31,8 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(): void
     // On a weak signal another object would hold up what somebody waits for after "Scan now".
     void tools.settled().then(() => setReady(true));
   }, [isShown, canScan]);
-  const scan = (event: MouseEvent) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    onScan();
-  };
   return (
-    <SiteFrame canScan={canScan}>
+    <>
       <div className="home-top">
         <div className="home-object">
           <Construction objects={atTheTop} share={0.72} />
@@ -48,10 +42,10 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(): void
             Reconstruct <br />
             Reality
           </h1>
-          <a className="home-scan" href={address('/scan')} onClick={scan}>
+          <PageLink className="home-scan" to="/scan" onOpen={onScan}>
             <span className="home-glow" />
             Scan now
-          </a>
+          </PageLink>
         </div>
       </div>
       <section ref={below} className="home-build">
@@ -69,18 +63,18 @@ export function HomePage({ canScan, onScan }: { canScan: boolean; onScan(): void
         <p>
           <b>Splat recreates your favourite objects.</b> Share what you love with others.
         </p>
-        <a href={address('/about')}>Read more</a>
+        <PageLink to="/about" onOpen={onOpen}>Read more</PageLink>
       </section>
       <div className="home-end">
-        <a className="home-try" href={address('/scan')} onClick={scan}>
+        <PageLink className="home-try" to="/scan" onOpen={onScan}>
           Try{' '}
           <span>
             <Backlight />
             <Mark />
             Splat
           </span>
-        </a>
+        </PageLink>
       </div>
-    </SiteFrame>
+    </>
   );
 }

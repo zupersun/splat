@@ -1,14 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { address, placeNow } from './address';
-import { HomePage } from './site/HomePage';
 import { CantScan } from './capture/CantScan';
 import { ScanPage } from './capture/ScanPage';
 import { Guide } from './guide/Guide';
+import { isInSite, Site } from './site/Site';
 import { useObstacle } from './device/obstacle';
 import { askForScan } from './device/permissions';
-
-const AboutPage = lazy(() => import('./about/AboutPage'));
-const PrivacyPage = lazy(() => import('./about/PrivacyPage'));
 
 /** A computer can film too, which helps to try things out. So there only "Scan now" shows what everybody gets on one. */
 const isPublished = import.meta.env.MODE === 'production';
@@ -21,16 +18,25 @@ export function App() {
   const [{ path, asked, isWithin }, setPage] = useState<{ path: string; asked?: Promise<void>; isWithin?: boolean }>(() => ({ path: placeNow() }));
   const obstacle = useObstacle();
   const isGoingHome = useRef(false);
+  const shown = useRef(path);
+  shown.current = path;
   useEffect(() => {
     const moved = () => {
+      const place = placeNow();
       // The browser's own way back may come in the middle of a scan. Loading the page again leaves that in storage, to go on with.
-      if (!isGoingHome.current) return window.location.reload();
+      if (!isGoingHome.current && !(isInSite(shown.current) && isInSite(place))) return window.location.reload();
       isGoingHome.current = false;
-      setPage({ path: placeNow() });
+      setPage({ path: place });
     };
     window.addEventListener('popstate', moved);
     return () => window.removeEventListener('popstate', moved);
   }, []);
+  /** Between the home page, About and Privacy. */
+  const open = (place: string) => {
+    if (place !== placeNow()) window.history.pushState(null, '', address(place || '/'));
+    window.scrollTo(0, 0);
+    setPage({ path: place });
+  };
   /** Within the page, because an iPhone only asks its questions straight from a tap, and a new page has had none. */
   const toScan = () => {
     window.history.pushState(null, '', address('/scan'));
@@ -45,17 +51,12 @@ export function App() {
     window.history.back();
   };
 
+  if (isInSite(path)) return <Site place={path} canScan={!obstacle} onOpen={open} onScan={toScan} />;
   switch (path) {
-    case '':
-      return <HomePage canScan={!obstacle} onScan={toScan} />;
     case '/scan':
       if (obstacle && (obstacle !== 'computer' || isWithin || isPublished)) return <CantScan why={obstacle} onBack={isWithin ? toHome : () => window.location.assign(address('/'))} />;
       if (isWithin && !asked) return <Guide onBegin={begin} onBack={toHome} />;
       return <ScanPage asked={asked} onHome={isWithin ? toHome : undefined} />;
-    case '/about':
-      return <Suspense><AboutPage canScan={!obstacle} /></Suspense>;
-    case '/privacy':
-      return <Suspense><PrivacyPage canScan={!obstacle} /></Suspense>;
     case '/loading':
       if (LoadingDesign) return <Suspense><LoadingDesign /></Suspense>;
       return <NotFound />;
