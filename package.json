@@ -7,7 +7,8 @@
     "dev": "vite",
     "dev:phone": "scripts/phone.sh",
     "build": "tsc --noEmit && vite build",
-    "deploy": "scripts/build-site.sh && npx wrangler@4.177.0 deploy",
+    "deploy": "scripts/build-site.sh && npx wrangler@4.177.0 deploy && npx wrangler@4.177.0 d1 migrations apply splat-totals --remote",
+    "count": "node scripts/count.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

@@ -65,7 +65,7 @@ export default defineConfig({
   optimizeDeps: { exclude: ['splat.js'] },
   // test-scans keeps an old copy of the project, with its tests.
   // Some tests do real geometry, which takes seconds when the computer is busy.
-  test: { include: ['src/**/*.test.{ts,tsx}', 'bench/*.test.mjs'], testTimeout: 30_000 },
+  test: { include: ['src/**/*.test.{ts,tsx}', 'server/*.test.ts', 'bench/*.test.mjs'], testTimeout: 30_000 },
   // The objects of the loading page.
   assetsInclude: ['**/*.splats'],
   worker: { format: 'es', plugins: () => [solverFixes()] },

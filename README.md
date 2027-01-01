@@ -47,7 +47,8 @@ Glass, mirrors and things as thin as a wire. So is a plain object on a plain tab
 ## Privacy
 
 - Your pictures stay on your phone. Nothing you film is uploaded.
-- There are no accounts, no ads, no cookies and no analytics.
+- There are no accounts, no ads and no cookies.
+- Visits are counted, and how many scans were filmed and objects built. Who filmed them, or what, is not.
 - The pictures of your last scan and your last object stay in your browser until a new object replaces them.
 
 ## Run it yourself

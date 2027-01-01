@@ -1,6 +1,6 @@
 # Splat Scanner
 
-A React web page where anyone can film an object with their phone, get a 3D Gaussian splat of it, turn it around, and save it as a file. Everything is computed in the browser, on the phone that filmed it. There is no backend.
+A React web page where anyone can film an object with their phone, get a 3D Gaussian splat of it, turn it around, and save it as a file. Everything is computed in the browser, on the phone that filmed it. The only code on the hosting side adds up how many scans and objects were made.
 
 This file is for everybody who works on the code, and for the tools they use. It holds what decides the scope, and what is easy to get wrong. How it all works is in [docs/design.md](docs/design.md): its first three sections are the place to start.
 
@@ -8,7 +8,7 @@ This file is for everybody who works on the code, and for the tools they use. It
 
 These decide what is in scope. A change to one of them changes the project, so it is discussed before it is built, with the options and what each gives up.
 
-- **No cost per scan.** No cloud GPUs, no paid services, and nothing on the hosting side that could send a bill.
+- **No cost per scan.** No cloud GPUs, no paid services, and nothing on the hosting side that could send a bill: Cloudflare's free plan stops counting when an allowance is used up, and never charges.
 - **Everything from the film to the finished object runs on the person's phone.** There is no fallback to a server or another computer. If a phone struggles, the work is made lighter. So nobody's pictures leave their phone.
 - **A web page, not an app.** No account, no installation. It keeps nothing outside the browser.
 - **It has to work for any object.** A test object that comes out badly is a case of an error. Find the general cause and fix that, never the one object.
@@ -48,6 +48,7 @@ Read the part you are about to change. The longer story is usually in [docs/disc
 - **An iPhone ends the camera when the page is hidden, and may count directions from a new zero afterwards.** This is assumed, not seen. A pause therefore gets a new camera, and the first picture after it is marked (`afterPause`), so that `sides.ts` compares looks and not directions across it, and `sensor.ts` judges cameras only by others from the same stretch. So does going on after the phone threw the page away (`wasInterrupted` in `src/store/lastScans.ts`).
 - **WebXR does not exist on iOS Safari.** Use the motion sensor to know how the phone is turned. `DeviceOrientationEvent.requestPermission()` must be called from a tap.
 - **Not every device can scan** (`src/device/obstacle.ts`, `src/capture/CantScan.tsx`): iPhones need iOS 26, Android a recent Chrome. Others are told so when they tap "Scan now", before any question, and the home page fetches nothing for them. A computer gets a QR code for the phone. In builds that are not the published one, opening `/scan` directly on a computer still scans, for trying things out.
+- **The published site counts scans and objects** (`src/tally.ts`, `server/count.ts`): a scan once its first build begins, an object when a scan gets its first one. It sends nothing else, and the Privacy page says so: whatever more is sent has to be written there first.
 - **Only one tab works at a time** (`src/device/oneTab.ts`). Whatever films, builds or deletes has to take the turn first.
 - **Guessing depths with a model while filming is off** (`src/depth/trial.ts`, only with `?depth=1`). It took about 130 MB more, and one of the two scans filmed with it ended in a crash on the test iPhone (2026-12-30).
 
@@ -56,7 +57,7 @@ Read the part you are about to change. The longer story is usually in [docs/disc
 - **The outline model remembers what it last looked at.** After a question about something else it has to be shown the tapped picture and the last 16 again (`Follower.interrupt`), or the outlines come out differently. The same after it was shown another picture to find the object again, or it forgets parts that were hidden there, such as a mug's handle. It costs about 300 MB while open, so `Outliner.keepOpen` closes it before the shape is measured.
 - **Outlines are only trimmed when that shows the object never moved** (`src/shape/positions/looseParts.ts`). A turned object loses real parts otherwise. Pictures from one spot count as one there: holding still at the end takes the same picture, with the same mistake, up to eight times.
 - **The outline model travels packed** (`src/cutout/browser/pack.mjs`, `packed.ts`): 25.2 MB in two parts instead of 36.7, and the same file to the last bit once unpacked. The phone keeps it unpacked.
-- **MediaPipe sends usage statistics to Google** unless `src/cutout/stayHome.ts` blocks it. Keep that, and the matching line in `public/_headers`.
+- **MediaPipe sends usage statistics to Google** unless `src/cutout/stayHome.ts` blocks it. Keep that, and the matching line in `public/_headers`. The one outside script that line allows is Cloudflare's Web Analytics, which counts visits.
 
 ### Cameras and joining the sides
 
@@ -117,6 +118,7 @@ Read the part you are about to change. The longer story is usually in [docs/disc
 - `npm test`, `npm run build` (includes the type check).
 - `npm run dev:phone`: builds, then serves to your own devices through Tailscale with a real certificate, because phones only allow the camera over HTTPS. It serves the finished build because the development server can reload the page when a phone reconnects, which looks like a memory crash. The phone's log (steps, timings, errors, no pictures) lands in `phone.log`, and pictures that are sent from the phone in `test-scans/`. This build goes to `dist-phone/` and must never be published.
 - `npm run deploy`: builds the published site and sends it to Cloudflare. See [docs/publishing.md](docs/publishing.md).
+- `npm run count`: how many scans were filmed and objects built on the published site, for whoever is signed in to its Cloudflare account.
 - `node bench/build.mjs cube-turned`: builds a computer-made scan with the code as it is, and scores it. See the README in `bench/`. Two builds at a time are plenty for a laptop.
 
 Not in git: `cutout-files/` (the outline models, filled by `src/cutout/browser/files.mjs`), `local/`, `test-scans/` and `bench/out/`.

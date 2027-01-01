@@ -14,6 +14,8 @@ let job: (job: Job) => Promise<unknown>;
 let slow = false;
 let mayReload = true;
 vi.mock('../device/pageSpeed', () => ({ isSlow: () => slow }));
+const counted: string[] = [];
+vi.mock('../tally', () => ({ tally: (what: string) => counted.push(what) }));
 vi.mock('./runJob', () => ({ runJob: (asked: Job) => job(asked) }));
 vi.mock('../viewer/SplatViewer', () => ({ SplatViewer: () => null }));
 vi.mock('../cutout/outliner', async (original) => ({ ...(await original<typeof import('../cutout/outliner')>()), methods: () => ['tracker'] }));
@@ -36,6 +38,7 @@ beforeEach(() => {
   job = async ({ kind }) => (kind === 'solve' ? { solved: SOLVED } : { built: BUILT });
   slow = false;
   mayReload = true;
+  counted.length = 0;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -367,4 +370,20 @@ it('never leaves a finished object behind as a scan that was broken off, even if
   });
   expect((await run()).at(-1)).toMatchObject({ name: 'done', kept: true });
   expect((await store.progress(scanId)).isFilming).toBeUndefined();
+});
+
+it('counts a scan and its object once, however often it is opened, built again or corrected', async () => {
+  const { store, scanId, run } = await scan();
+  await store.saveProgress(scanId, { isFilming: true });
+  job = async () => { throw new Error('out of memory'); };
+  await run();
+  expect(counted).toEqual(['scans']);
+  job = async ({ kind }) => (kind === 'solve' ? { solved: SOLVED } : { built: BUILT });
+  await run();
+  expect(counted).toEqual(['scans', 'objects']);
+  await run();
+  expect((await run(other)).at(-1)).toMatchObject({ name: 'done' });
+  await store.saveProgress(scanId, { version: 1 });
+  await run();
+  expect(counted).toEqual(['scans', 'objects']);
 });

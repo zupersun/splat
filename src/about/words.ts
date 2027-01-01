@@ -58,6 +58,7 @@ export const PRIVACY = {
   points: [
     ['While you scan', 'As you walk around your object, Splat picks sharp pictures from your camera. It never records sound, and the camera is off when you’re not scanning. An iPhone also asks for motion, which tells Splat which way is up and how you move. Later it lets your finished object lean a little when you tilt your phone.'],
     ['What your phone keeps', 'Your last object stays in your browser so you can open it again, and so do the pictures from your last scan. Those show the room around your object too. Your next object replaces them, or you can clear the data for this site in your browser’s settings. The browser may also remove them by itself, for example when it runs out of space.'],
-    ['When you visit', 'There are no accounts, no ads, no cookies and no analytics. Cloudflare hosts the site and, like any web host, sees the IP address of whoever opens a page.'],
+    ['What is counted', 'When you finish filming, and when your object is built, your phone adds one to a total. That way I know how many scans were made and how many became an object, but not who made them or what they show. Cloudflare also counts visits for me: which page was opened, where the visitor came from, their country, the kind of device and browser, and how fast the page loaded.'],
+    ['When you visit', 'There are no accounts, no ads and no cookies. Cloudflare hosts the site and, like any web host, sees the IP address of whoever opens a page.'],
   ],
 } as const;

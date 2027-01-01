@@ -8,7 +8,7 @@ Why things are done this way, with evidence, is in [discoveries.md](discoveries.
 
 ## 1. The idea
 
-Someone films an object with their phone, and a moment later turns a 3D copy of it on the same screen. Nothing is uploaded: a web page does all of the work on the phone.
+Someone films an object with their phone, and a moment later turns a 3D copy of it on the same screen. No picture is uploaded: a web page does all of the work on the phone.
 
 The copy is a **Gaussian splat**, a cloud of small, soft, coloured discs. The usual way to make one starts with loose discs and adjusts them thousands of times until they look like the pictures. The first version of this project did that. On a real scan it gave fog and spikes, because nothing told it where the surface was, and it could not use pictures from before and after the object was turned.
 
@@ -279,11 +279,11 @@ What was decided, and why. A change to one of these changes the project.
 |---|---|
 | Everything runs on the phone, with no fallback | No cost per scan, and nobody's pictures leave their phone. Cloud GPUs, a laptop's browser and a GPU at home were all considered |
 | A measured surface instead of optimised splats | Sharper from few hand-held pictures, faster, and the object may be turned ([discoveries, 1](discoveries.md)) |
-| No accounts, no gallery | Nothing to run, nothing to pay, nothing to leak |
+| No accounts, no gallery | Nothing to look after, nothing to pay, nothing to leak |
 | No share links | They worked, but a file is simpler and never expires. The code is in commit `b452427`, in `share/` |
 | `.usdz` for Apple devices only | The only format that opens with a tap and shows a 3D object. No equal was found for Android |
 | One soft light, even colours | Light that is painted on looks wrong as soon as the object is turned |
-| Static hosting, no server code | Nothing that can bill. See [publishing.md](publishing.md) |
+| Static hosting, and one small script that counts | Two totals, scans filmed and objects built, show whether the site is used and how often a build comes to nothing. They hold a kind, a day and a number, and nothing about who it was. On the free plan nothing can bill. See [publishing.md](publishing.md#what-is-counted) |
 | The outline models are served by the site itself | Free, and private. Packed and in two parts of about 13 MB, every file stays under the host's 25 MiB. An outside service that outlines pictures would cost money per scan, need a server to hide its key, and receive people's pictures |
 
 **Open:**

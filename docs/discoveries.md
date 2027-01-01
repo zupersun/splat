@@ -1,6 +1,6 @@
 # What we found, and what we do differently
 
-Splat Scanner is a web page. Someone films an object with their phone, and the phone builds a 3D object from the film. The film never leaves the phone, and nobody needs an account. Nothing is uploaded.
+Splat Scanner is a web page. Someone films an object with their phone, and the phone builds a 3D object from the film. The film never leaves the phone, and nobody needs an account.
 
 The result is a **Gaussian splat**: a 3D object made of hundreds of thousands of small, soft, coloured discs, called splats. The usual way to make one takes minutes on a strong graphics card. The page has to work inside Safari on an iPhone, where a tab is ended at about 2 GB of memory.
 

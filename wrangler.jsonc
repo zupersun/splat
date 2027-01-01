@@ -1,6 +1,7 @@
 {
   // The published site: static files at jaspersun.ca/splat, next to the personal site, which is a project of its own.
-  // `npm run deploy` builds it and sends it to Cloudflare. There is no Worker script, so there is nothing that can bill.
+  // `npm run deploy` builds it and sends it to Cloudflare. The one script, server/count.ts, adds up scans and objects.
+  // On Cloudflare's free plan nothing here can bill: past an allowance the counting stops until the next day, and the files stay.
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "splat",
   "compatibility_date": "2026-12-01",
@@ -9,10 +10,16 @@
     { "pattern": "jaspersun.ca/splat", "zone_name": "jaspersun.ca" },
     { "pattern": "jaspersun.ca/splat/*", "zone_name": "jaspersun.ca" }
   ],
+  "main": "server/count.ts",
+  // The first `npm run deploy` makes the database, and writes its id in here.
+  "d1_databases": [{ "binding": "TOTALS", "database_name": "splat-totals", "migrations_dir": "server/migrations" }],
+  // Logs would keep an entry for each request, with more about the visitor than the totals say.
+  "observability": { "enabled": false },
   "workers_dev": false,
   "preview_urls": false,
   "assets": {
     "directory": "dist",
+    "binding": "ASSETS",
     "base_path": "/splat",
     // The page itself knows its addresses, and says so when there is nothing at one (src/App.tsx).
     "not_found_handling": "single-page-application"

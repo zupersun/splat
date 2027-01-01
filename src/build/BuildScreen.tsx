@@ -11,6 +11,7 @@ import { phoneLog, testingOnPhone } from '../phoneLog';
 import { DownloadProblem, ScanProblem } from '../problems';
 import type { SolvedObject } from '../shape/fromScan';
 import type { BuildProgress, CapturedFrame, ScanStore } from '../store/scanStore';
+import { tally } from '../tally';
 import { isApple } from '../share/apple';
 import { Save } from '../share/Save';
 import { SplatViewer } from '../viewer/SplatViewer';
@@ -363,6 +364,7 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
   clearHandover();
   // Written down first: if the phone kills the page, the next try knows to use less memory.
   await save({ version: BUILD_VERSION, isFilming: undefined, attempts: attempts + 1, seconds: spent, tap, solved, result: undefined, before, asIs: undefined });
+  if (saved.isFilming) tally('scans'); // Its first build, just as the line above ends the filming.
   const over = new AbortController();
   noteLeaving(over.signal);
 
@@ -436,6 +438,7 @@ export async function build({ store, scanId, outliner, live, readFrames, unsaved
     unsaved.splat = kept ? null : splat;
     outliner.keepOpen = false; // The viewer needs the memory more. A tap that is still being looked at may finish.
     clearRestarts();
+    if (!before) tally('objects'); // And not when it was only corrected, or made again.
     phoneLog('build finished', splat.stats);
     over.abort(); // Whoever leaves now loses nothing.
     show({ name: 'done', splat, kept, canGoBack: isWorse });
