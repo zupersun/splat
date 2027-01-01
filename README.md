@@ -114,6 +114,10 @@ If you are new to the code, read these in order:
 | [`bench`](bench) | Computer-made test scans, and the scoring |
 | [`docs`](docs) | How it works, what was found, and how to publish it |
 
+## Licence
+
+The code is under the [MIT licence](LICENSE). The outline models and the libraries that Splat uses keep their own, all listed [on the site](https://jaspersun.ca/splat/licenses.md).
+
 <div align="center">
   <br>
   <sub>2026 @ zupersun</sub>
