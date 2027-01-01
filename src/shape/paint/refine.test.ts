@@ -56,6 +56,27 @@ it('keeps to about the most splats there may be, and gives the small ones to wha
   expect(smallIn(less, nearPrint(less))).toBe(smallIn(top, nearPrint(top)));
 });
 
+/** What the front of the cube shows, by place. The other sides are plain. */
+const front = (shows: (x: number, y: number) => number) => (points: Points): Paint => ({ colour: Float32Array.from({ length: points.count * 3 }, (_, i) => (points.at[Math.floor(i / 3) * 3 + 2] > HALF - 0.01 ? shows(points.at[Math.floor(i / 3) * 3], points.at[Math.floor(i / 3) * 3 + 1]) : 0.5)), filmed: new Uint8Array(points.count).fill(1) });
+const sizesOn = (layer: typeof top, where: (x: number, y: number) => boolean) => [...layer.size].filter((_, i) => layer.points.at[i * 3 + 2] > HALF - 0.01 && where(layer.points.at[i * 3], layer.points.at[i * 3 + 1]));
+
+it('takes a gentle change of colour for plain, since large splats show it as well', () => {
+  const gentle = front((x) => 0.5 + x * 0.5);
+  const sizes = sizesOn(refine(solid, points, gentle(points), FINER, gentle).top, (x, y) => Math.max(Math.abs(x), Math.abs(y)) < 0.4);
+  expect(sizes.length).toBeGreaterThan(0);
+  expect(sizes.every((size) => size === 1.5)).toBe(true);
+});
+
+it('gives small print the small splats before a border, even if the border differs by more', () => {
+  const dots = (x: number, y: number) => (Math.floor(x / 0.02) + Math.floor(y / 0.02)) & 1;
+  const both = front((x, y) => (x < 0 ? 0.3 + 0.4 * dots(x, y) : y > 0.013 ? 0.25 : 0.75));
+  const all = refine(solid, points, both(points), FINER, both);
+  const short = refine(solid, points, both(points), FINER, both, Math.round((all.top.points.count + all.under.points.count) * 0.73)).top;
+  const share = (sizes: number[]) => sizes.filter((size) => size === 0.5).length / sizes.length;
+  expect(share(sizesOn(short, (x, y) => x > -0.45 && x < -0.1 && Math.abs(y) < 0.4))).toBeGreaterThan(0.9);
+  expect(share(sizesOn(short, (x, y) => x > 0.1 && x < 0.45 && Math.abs(y - 0.013) < 0.02))).toBeLessThan(0.5);
+});
+
 it('lays large splats under print, but not near an edge, where they would stick out', () => {
   const sizes = (where: (x: number, y: number) => boolean) => [...under.size].filter((_, i) => under.points.at[i * 3 + 2] > HALF - 0.01 && where(under.points.at[i * 3], under.points.at[i * 3 + 1]));
   const onPrint = sizes((x, y) => Math.abs(x) < 0.4 && Math.abs(y - 0.1) < 0.1);

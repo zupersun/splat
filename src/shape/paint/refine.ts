@@ -7,16 +7,18 @@ import { pointsOn, type Points, type Solid } from '../surface/surface';
 /** So much finer, along each side, the detailed parts are, and so many splats lie along a cube of the grid where it is plain. */
 const TIMES = 2;
 const PLAIN = 2;
-/** From this difference between the colours in a cube of the grid on, from 0 to 1, there is something to see in it. */
-const CONTRAST = 0.02;
+/** Colours that differ by this much from the mean of those right around them, from 0 to 1, are print, which large splats would blur. A gentle change is not: they show it as well. */
+const PRINT = 0.003;
+/** Right around a point, in steps between the points. */
+const AROUND = 1.6;
 /** On something dark the same print differs by less, but is seen as well. So a difference counts for more there, by up to 6 times on black, and as it is on a middle grey. */
 const GREY = 0.5;
 const BLACK = 0.1;
 /** How many ways its points face: 0 on a flat part, 0.15 over a right angle. */
 const BENT = 0.02;
 const FLAT = 0.004;
-/** About the most splats an object gets, with those under its surface. When small ones run out, the least detailed parts go without. */
-const MOST = 400_000;
+/** About the most splats an object gets, with those under its surface. When small ones run out, the parts that lose least by it go without. */
+const MOST = 500_000;
 
 /** Points that lie apart as far as their size says, in steps of the ones there were. */
 export interface Layer {
@@ -29,15 +31,14 @@ export interface Layer {
 export function refine(solid: Solid, points: Points, paint: Paint, finer: number, paintMore: (points: Points, top: Points) => Paint, most = MOST): { top: Layer; under: Layer } {
   const { side } = solid.grid;
   const cubes = cubesOf(solid, points, paint, finer);
-  const { count, name, start, contrast, bent, filmed, numberOf } = cubes;
+  const { count, name, start, print, bent, filmed, numberOf } = cubes;
   const plain = new Set<number>();
   const bends = new Set<number>();
-  const detailed: { cube: number; detail: number; points: number }[] = [];
+  const detailed: { cube: number; print: number; points: number }[] = [];
   for (let c = 0; c < count; c++) {
-    const detail = Math.max(contrast[c] / CONTRAST, bent[c] / BENT);
     if (bent[c] >= BENT) bends.add(name[c]);
-    if (contrast[c] < CONTRAST && bent[c] < FLAT) plain.add(name[c]);
-    else if (filmed[c] && detail >= 1) detailed.push({ cube: name[c], detail, points: start[c + 1] - start[c] });
+    if (print[c] < PRINT && bent[c] < FLAT) plain.add(name[c]);
+    else if (filmed[c] && (print[c] >= PRINT || bent[c] >= BENT)) detailed.push({ cube: name[c], print: print[c], points: start[c + 1] - start[c] });
   }
   // Next to an edge a large one would stick out over it.
   const around = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => (z * side + y) * side + x)));
@@ -55,7 +56,7 @@ export function refine(solid: Solid, points: Points, paint: Paint, finer: number
   const chosen = new Set<number>();
   let room = most - under.points.count - wide.count;
   for (let c = 0; c < count; c++) if (!plain.has(name[c])) room -= start[c + 1] - start[c];
-  for (const { cube, points } of detailed.sort((a, b) => b.detail - a.detail)) {
+  for (const { cube, points } of detailed.sort((a, b) => b.print - a.print)) {
     room -= points * (TIMES * TIMES - 1);
     if (room < 0) break;
     chosen.add(cube);
@@ -84,7 +85,8 @@ interface Cubes {
   numberOf: Int32Array;
   order: Int32Array;
   start: Int32Array;
-  contrast: Float32Array;
+  /** How far its colours are from the mean of those right around them. */
+  print: Float32Array;
   bent: Float32Array;
   filmed: Uint8Array;
   /** The number of the cube at a place in the grid, or -1. */
@@ -108,8 +110,6 @@ function cubesOf({ grid: { side, cell, origin } }: Solid, points: Points, { colo
   for (let c = 0; c < count; c++) start[c + 1] += start[c];
   const order = new Int32Array(n);
   const next = start.slice();
-  const low = new Float32Array(count * 3).fill(1);
-  const high = new Float32Array(count * 3);
   const sums = new Float32Array(count * 3);
   const light = new Float32Array(count);
   const all = new Uint8Array(count).fill(1);
@@ -120,26 +120,40 @@ function cubesOf({ grid: { side, cell, origin } }: Solid, points: Points, { colo
     if (!filmed[i]) all[c] = 0;
     for (let k = 0; k < 3; k++) sums[c * 3 + k] += facing[i * 3 + k];
     light[c] += colour[i * 3] + colour[i * 3 + 1] + colour[i * 3 + 2];
-    // Colours count for the next cube too when they are a step away from it. Otherwise a border right between two cubes shows in neither.
+  }
+  const reach = AROUND * step;
+  const close: number[] = [];
+  /** How far a colour is from the mean of those right around it, squared. They may be in the next cubes, or a border between two cubes would show in neither. */
+  const fromAround = (i: number): number => {
+    const [x, y, z] = [at[i * 3], at[i * 3 + 1], at[i * 3 + 2]];
+    close.length = 0;
     for (let corner = 0; corner < 8; corner++) {
-      const q = place(at[i * 3] + (corner & 1 ? step : -step), at[i * 3 + 1] + (corner & 2 ? step : -step), at[i * 3 + 2] + (corner & 4 ? step : -step));
-      const to = numbers[q] ?? -1;
-      if (to < 0) continue;
-      for (let k = 0; k < 3; k++) {
-        const v = colour[i * 3 + k];
-        if (v < low[to * 3 + k]) low[to * 3 + k] = v;
-        if (v > high[to * 3 + k]) high[to * 3 + k] = v;
+      const c = numbers[place(x + (corner & 1 ? reach : -reach), y + (corner & 2 ? reach : -reach), z + (corner & 4 ? reach : -reach))] ?? -1;
+      if (c >= 0 && !close.includes(c)) close.push(c);
+    }
+    let [r, g, b, many] = [0, 0, 0, 0];
+    for (const c of close) {
+      for (let n = start[c]; n < start[c + 1]; n++) {
+        const j = order[n] * 3;
+        if (j === i * 3 || (at[j] - x) ** 2 + (at[j + 1] - y) ** 2 + (at[j + 2] - z) ** 2 > reach * reach) continue;
+        r += colour[j];
+        g += colour[j + 1];
+        b += colour[j + 2];
+        many++;
       }
     }
-  }
-  const contrast = new Float32Array(count);
+    return many ? (colour[i * 3] - r / many) ** 2 + (colour[i * 3 + 1] - g / many) ** 2 + (colour[i * 3 + 2] - b / many) ** 2 : 0;
+  };
+  const print = new Float32Array(count);
   const bent = new Float32Array(count);
   for (let c = 0; c < count; c++) {
-    const differ = Math.max(high[c * 3] - low[c * 3], high[c * 3 + 1] - low[c * 3 + 1], high[c * 3 + 2] - low[c * 3 + 2]);
-    contrast[c] = (differ * (BLACK + GREY)) / (BLACK + light[c] / (3 * (start[c + 1] - start[c])));
+    let apart = 0;
+    for (let n = start[c]; n < start[c + 1]; n++) apart += fromAround(order[n]);
+    const many = start[c + 1] - start[c];
+    print[c] = (Math.sqrt(apart / many) * (BLACK + GREY)) / (BLACK + light[c] / (3 * many));
     bent[c] = 1 - Math.hypot(sums[c * 3], sums[c * 3 + 1], sums[c * 3 + 2]) / (start[c + 1] - start[c]);
   }
-  return { count, name: Int32Array.from(names), numberOf, order, start, contrast, bent, filmed: all, find: ({ at }, i) => numbers[place(at[i * 3], at[i * 3 + 1], at[i * 3 + 2])] };
+  return { count, name: Int32Array.from(names), numberOf, order, start, print, bent, filmed: all, find: ({ at }, i) => numbers[place(at[i * 3], at[i * 3 + 1], at[i * 3 + 2])] };
 }
 
 /** Colours for other points in the same cubes: the mean there, leaning on the closest. Those that `known` has are taken from it. */

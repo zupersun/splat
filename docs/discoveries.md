@@ -89,6 +89,7 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 67 | Beside a lamp, the right way of joining two rounds has the wrong colours | Our own arrangement |
 | 68 | Rounds are compared with rounds, not with the paint | Known from panoramas, arranged for this |
 | 69 | Sharing out small splats, and sharpening against the blur of the discs | Known idea, new setting |
+| 70 | Small splats go where large ones would lose most, not where colours differ most | Known idea, new setting |
 
 **Words used below**
 
@@ -1969,7 +1970,7 @@ This must not hold for something round. A can fits its outlines however far it i
 
 - *A difference in colour counts for more where it is dark* ([`refine.ts`](../src/shape/paint/refine.ts)), by up to six times, as it does for the eye.
 - *The layer under the surface gets large splats wherever it is flat,* even under print. Nobody sees it. What that saves goes to the surface.
-- *There is one limit for all objects,* about 400,000 splats, and not one that depends on the object. It is what a phone has to hold and draw.
+- *There is one limit for all objects,* about 400,000 splats (500,000 since [70](#70-a-bold-border-took-the-splats-that-small-print-needed)), and not one that depends on the object. It is what a phone has to hold and draw.
 - *The pictures are made too sharp before the small splats are painted from them* ([`sharpen.ts`](../src/shape/paint/sharpen.ts)), by about as much as the discs blur them again. Printers do the same, because ink spreads on paper.
 
 **Evidence.** Seen on eight real objects, each painted in several ways from the same cameras and the same surface.
@@ -1996,3 +1997,38 @@ Two judges then compared six of these objects with pictures from the films, with
 **Limits.** Whatever is wrong in the paint gets sharper as well: reflections that were painted onto chrome look harder, and the weave of the pouch now shows in patches, where it was lost altogether before. Seen by eye on real objects, since the scoring pictures in `bench/` are too coarse for it. Letters are still a little doubled where pictures disagree. An object that fills the whole picture is filmed finer than the 720 pixels that it is painted from. The time on an iPhone is not measured yet.
 
 **How new.** *Known idea, new setting.* Sharpening against a blur that is known beforehand is usual in printing.
+
+## 70. A bold border took the splats that small print needed
+
+**The problem.** On a scanned drink can the logos were crisp, but the small print was not. Single letters were sharp, and the ones right beside them a smear, in square blocks.
+
+**What we found.** We first suspected that the pictures do not line up well enough for print this small. But painted from one picture alone, the same blocks were sharp and the same ones smeared. Without a limit on the number of splats, all of the print could be read. So the film and the cameras were good enough, and the small splats had gone elsewhere.
+
+1. *They went to where colours differ most.* A bold red and yellow border differs more than thin dark letters do, and so it came first. But large splats show a border almost as well. Letters they wipe out.
+2. *Hardly anything counted as plain.* A side that gets slowly darker as it curves has different colours in it, so 18,700 of the can's 20,700 blocks wanted small splats, and only a quarter of those could have them.
+
+**What we do instead** ([`refine.ts`](../src/shape/paint/refine.ts)). Every point's colour is compared with the mean of those right around it. That is about what a large splat would show there, so the difference is what would be lost. The blocks that would lose most get small splats first, and where nothing would be lost, large ones do. A gentle change of colour is then as plain as no change. The limit for an object went from 400,000 splats to 500,000.
+
+**Evidence.** Eight real objects were painted both ways from the same cameras and the same surface. Somebody who did not know which was which compared them with pictures from the films.
+
+| Object | Preferred | Why |
+|---|---|---|
+| Drink can | New, very clearly | Ingredients and a phone number can be read |
+| Cloth pouch | New, very clearly | The weave is even, where it was in patches |
+| Mug with a relief | New, clearly | Scales and petals are crisper |
+| Puzzle cube | New, slightly | Thin lines of the logo |
+| Tissue box | New, slightly | The smallest label is whole |
+| Twig, metal case | Neither | |
+| Furry toy in a cloth bag | Old, slightly | Small smooth spots in white cloth |
+
+The spots on the toy came from a limit for "plain" that was too high. It was lowered from 0.005 to 0.003 after that, and the cloth then looks as before. The judge has not seen that last step.
+
+**Attempts that failed.**
+
+- *Fewer pictures for each point, or only the best one.* The same blocks stayed blurred, and plain parts got seams.
+- *Lining the pictures up again on the small splats.* It doubled the time for painting, and changed nothing here.
+- *Letting neighbouring blocks share their claim,* so that words are sharp or blurred as a whole. With the same number of splats, fewer letters were sharp.
+
+**Limits.** Most objects with a fine texture now use all of the 500,000, which makes painting up to a second and a half longer on a Mac. On an iPhone neither the time nor the drawing is measured with that many. Print smaller than the pictures show stays unreadable.
+
+**How new.** *Known idea, new setting.* Putting detail where a coarser version would be most wrong is how pictures and shapes are usually simplified. We have not searched for it with splats that are laid and not optimised.
