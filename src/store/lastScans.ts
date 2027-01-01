@@ -29,11 +29,11 @@ export const isFinished = ({ progress: { result, before } }: KeptScan): boolean 
 /** Whether filming never came to its end. Then it can be gone on with, where the room has not changed. */
 export const wasInterrupted = ({ progress }: KeptScan): boolean => progress.isFilming === true && progress.tap !== undefined && progress.result === undefined;
 
-/** Whether opening the scan page shows a finished object, and not a newer scan that has yet to become one. */
-export async function hasLastObject(store: ScanStore): Promise<boolean> {
+/** The finished object that opening the scan page shows. None when it would show a newer scan that has yet to become one. */
+export async function lastObject(store: ScanStore): Promise<number | undefined> {
   for (const { id } of (await store.scans()).reverse()) {
     const pictures = await store.countFrames(id);
-    if (pictures) return isFinished({ id, pictures, progress: await store.progress(id) });
+    if (pictures) return isFinished({ id, pictures, progress: await store.progress(id) }) ? id : undefined;
   }
-  return false;
+  return undefined;
 }

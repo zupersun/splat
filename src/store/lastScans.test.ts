@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, it } from 'vitest';
-import { hasLastObject, tidyScans, wasInterrupted } from './lastScans';
+import { lastObject, tidyScans, wasInterrupted } from './lastScans';
 import { ScanStore } from './scanStore';
 
 const camera = { width: 1080, height: 1920, label: '' };
@@ -47,14 +47,14 @@ it('keeps an object that is being made again', async () => {
 });
 
 it('offers the last object only when opening the scan page would show it', async () => {
-  expect(await hasLastObject(store)).toBe(false);
-  await scan(6, true);
-  expect(await hasLastObject(store)).toBe(true);
+  expect(await lastObject(store)).toBeUndefined();
+  const object = await scan(6, true);
+  expect(await lastObject(store)).toBe(object);
   await scan(0);
-  expect(await hasLastObject(store)).toBe(true);
+  expect(await lastObject(store)).toBe(object);
   // The scan page would go on with this one.
   await scan(6);
-  expect(await hasLastObject(store)).toBe(false);
+  expect(await lastObject(store)).toBeUndefined();
 });
 
 it('knows a scan that the phone broke off while filming from one that is being built', async () => {

@@ -12,11 +12,18 @@ html:has(.home[data-open]) { overflow: hidden; }
 .home-start { display: flex; align-items: center; gap: calc(9 * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc((max(44px, 44 * var(--u)) - 24 * var(--u)) / 2); font-size: calc(19 * var(--u)); font-weight: 500; letter-spacing: -0.03em; }
 .home-menu { display: grid; place-content: center; width: max(44px, 44 * var(--u)); }
 .home-mark { width: calc(24 * var(--u)); fill: currentColor; }
-.home-menu { gap: 4.5px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.home-menu { position: relative; gap: 4.5px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .home-menu span { width: 18px; height: 1.5px; border-radius: 1px; background: var(--bright); transition: transform 0.3s cubic-bezier(0.3, 0.7, 0.2, 1); }
 .home[data-open] .home-menu span:first-child { transform: translateY(6px) rotate(45deg); }
 .home[data-open] .home-menu span:last-child { transform: translateY(-6px) rotate(-45deg); }
 .home[data-open] .home-menu span:nth-child(2) { transform: scaleX(0); }
+/* There is an object that was not opened from the menu yet: the first line makes room for a dot, and the menu has the same dot beside it. */
+.home-menu span:first-child { clip-path: inset(-2px); transition-property: transform, clip-path; }
+.home[data-new]:not([data-open]) .home-menu span:first-child { clip-path: inset(-2px 5.4px -2px -2px); }
+.home-menu::after, .home-last::after { content: ''; width: 6.6px; height: 6.6px; border-radius: 50%; background: var(--bright); scale: 0; transition: scale 0.3s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.home-menu::after { position: absolute; top: calc(50% - 10.3px); left: calc(50% + 5.7px); }
+.home-last::after { margin-left: auto; }
+.home[data-new]:not([data-open]) .home-menu::after, .home[data-new] .home-last::after { scale: 1; }
 
 /* Above .home-top. */
 .home-pages { position: fixed; inset: 0; z-index: 2; padding: calc(var(--bar) + 8 * var(--u)) var(--side) var(--side); overflow: auto; background: #000; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
