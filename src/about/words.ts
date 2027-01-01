@@ -1,11 +1,10 @@
 // All words of the pages About and Privacy.
 
 export const ABOUT = {
-  title: 'I made Splat for the objects people keep close',
+  title: 'What is something you can’t live without',
   intro: [
-    'Everyone has a few things they live with every day: a favourite mug, a set of keys, an old camera. They say a lot about the person who owns them. Splat turns them into 3D, with nothing but a phone.',
+    'Everyone has a few things they cherish deeply: an old camera, a keychain, something that’s uniquely you. Splat turns these items into 3D for you to share with the world.',
     'Put your object on a table, walk around it while you film, then flip it over to show the bottom. Your phone builds a 3D copy that you can turn around, look at up close and keep.',
-    'I wanted all of it to happen in a web page, on the phone itself. There is no app to install, and what you film isn’t sent to a server.',
   ],
   how: 'How it works',
   /** `detail` is for those who want to know more. */
@@ -20,7 +19,7 @@ export const ABOUT = {
       name: 'Locate',
       text: 'Before Splat can build anything, it has to know where your phone was for each picture. It works that out from the room.',
       detail:
-        'It finds small, distinctive points (SIFT features), matches them between pictures and solves for the position of every camera, which is known as structure from motion. The object is left out of this on purpose. The room stays still when you flip the object over, so one solve covers the whole film.',
+        'It finds small, distinctive points (SIFT features), matches them between pictures and solves for the position of every camera, which is known as structure from motion. It uses only the room, which stays still when you flip your object.',
     },
     measure: {
       name: 'Measure',
@@ -32,11 +31,11 @@ export const ABOUT = {
       name: 'Paint',
       text: 'The shape is covered in tiny, flat dots of colour that overlap like roof tiles. Each dot is a splat.',
       detail:
-        'Gaussian splatting usually starts with a loose cloud and adjusts it thousands of times until it matches the pictures. My first version did that, and a cube came out as fog and spikes. Now the surface is measured first and the splats are laid straight onto it, smaller where there is print or an edge. The light that the table throws on the object is taken out of the colours.',
+        'Gaussian splats are laid straight onto the measured surface, smaller where there is print or an edge. Their colours come from your pictures, without the light that the table throws on the object.',
     },
   },
   more: [
-    ['Yours to keep', 'On an iPhone or iPad you can save your object as a USDZ file. It opens with a tap, and in AR you can stand it on your own table. A Mac opens the file too. On an Android phone you can look at your object here, on the site.'],
+    ['Yours to keep', 'On an iPhone or iPad you can save your object as a USDZ file. It opens with a tap, and in AR you can stand it on your own table. A Mac opens the file too.'],
     ['What is still hard', 'Glass, mirrors and things as thin as a wire are still difficult. So is a plain object on a plain table, because there is so little to compare between two pictures.'],
   ],
   built: 'Built with',
