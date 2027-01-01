@@ -1,7 +1,7 @@
 // All words of the pages About and Privacy.
 
 export const ABOUT = {
-  title: 'What is something you can’t live without',
+  title: 'What is something you can’t live without?',
   intro: [
     'Everyone has a few things they cherish deeply: an old camera, a keychain, something that’s uniquely you. Splat turns these items into 3D for you to share with the world.',
     'Put your object on a table, walk around it while you film, then flip it over to show the bottom. Your phone builds a 3D copy that you can turn around, look at up close and keep.',
