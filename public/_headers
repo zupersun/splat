@@ -11,3 +11,6 @@
   Cache-Control: public, max-age=86400
 /cutout-files/*
   Cache-Control: public, max-age=86400
+# Without the charset, browsers show the © in it as two characters.
+/licenses.md
+  Content-Type: text/markdown; charset=utf-8
