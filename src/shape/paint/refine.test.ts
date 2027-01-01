@@ -34,6 +34,38 @@ it('lays small splats along print and edges, and large ones where it is plain', 
   expect(top.points.count + under.points.count).toBeLessThan(points.count * 2);
 });
 
+it('sees print on something dark as well as on something bright', () => {
+  const dark = (points: Points): Paint => ({ ...paintOf(points), colour: paintOf(points).colour.map((v) => 0.06 + v * 0.05) });
+  const { top } = refine(solid, points, dark(points), FINER, dark);
+  let small = 0;
+  for (let i = 0; i < top.points.count; i++) if (top.points.at[i * 3 + 2] > HALF - 0.01 && Math.hypot(top.points.at[i * 3], top.points.at[i * 3 + 1] - 0.18) < 0.02 && top.size[i] === 0.5) small++;
+  expect(small).toBeGreaterThan(0);
+});
+
+it('keeps to about the most splats there may be, and gives the small ones to what differs most', () => {
+  const most = Math.round((top.points.count + under.points.count) * 0.9);
+  const less = refine(solid, points, paintOf(points), FINER, paintOf, most).top;
+  const smallIn = (layer: typeof top, where: (i: number) => boolean) => {
+    let count = 0;
+    for (let i = 0; i < layer.points.count; i++) if (layer.size[i] === 0.5 && where(i)) count++;
+    return count;
+  };
+  const nearPrint = (layer: typeof top) => (i: number) => layer.points.at[i * 3 + 2] > HALF - 0.01 && Math.abs(Math.abs(layer.points.at[i * 3 + 1] - 0.1) - 0.08) < 0.02 && Math.abs(layer.points.at[i * 3]) < 0.4;
+  expect(less.points.count + under.points.count).toBeLessThan(most * 1.05);
+  expect(smallIn(less, () => true)).toBeLessThan(smallIn(top, () => true));
+  expect(smallIn(less, nearPrint(less))).toBe(smallIn(top, nearPrint(top)));
+});
+
+it('lays large splats under print, but not near an edge, where they would stick out', () => {
+  const sizes = (where: (x: number, y: number) => boolean) => [...under.size].filter((_, i) => under.points.at[i * 3 + 2] > HALF - 0.01 && where(under.points.at[i * 3], under.points.at[i * 3 + 1]));
+  const onPrint = sizes((x, y) => Math.abs(x) < 0.4 && Math.abs(y - 0.1) < 0.1);
+  const byTheEdge = sizes((x) => Math.abs(x) > HALF - 0.05);
+  expect(onPrint.length).toBeGreaterThan(0);
+  expect(onPrint.every((size) => size === 1.5)).toBe(true);
+  expect(byTheEdge.length).toBeGreaterThan(0);
+  expect(byTheEdge.every((size) => size === 1)).toBe(true);
+});
+
 it('covers the surface as before, without holes or doubles', () => {
   const area = (sizes: Float32Array) => sizes.reduce((sum, size) => sum + size ** 2, 0);
   expect(area(top.size) / points.count).toBeCloseTo(1, 1);

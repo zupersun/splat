@@ -88,6 +88,7 @@ It is not finished. On the iPhone the last measured scan took 65 seconds after f
 | 66 | A soft thing has another shape once it is turned over | Our own arrangement |
 | 67 | Beside a lamp, the right way of joining two rounds has the wrong colours | Our own arrangement |
 | 68 | Rounds are compared with rounds, not with the paint | Known from panoramas, arranged for this |
+| 69 | Sharing out small splats, and sharpening against the blur of the discs | Known idea, new setting |
 
 **Words used below**
 
@@ -1145,7 +1146,7 @@ Each of them passed the check of its outline. Together they contradicted each ot
 
 **What is normally done.** Splats that are optimised split where the picture is still wrong, over thousands of rounds. We do not optimise ([1](#1-a-splat-can-be-built-without-optimising-it)), so there are no rounds.
 
-**What we do instead** (`refine` in [`refine.ts`](../src/shape/paint/refine.ts)). The object is painted once with equal splats. That already shows where print and edges are. Parts where the colours differ or the surface bends get splats half as wide, the most detailed first, until a limit is reached. Plain, flat parts get wider ones. The small ones are painted from sharper pictures, 720 pixels wide instead of 480, which are made one at a time and thrown away again. The layer underneath stays coarse, because nobody sees it.
+**What we do instead** (`refine` in [`refine.ts`](../src/shape/paint/refine.ts)). The object is painted once with equal splats. That already shows where print and edges are. Parts where the colours differ or the surface bends get splats half as wide, the most detailed first, until a limit is reached. Plain, flat parts get wider ones. The small ones are painted from sharper pictures, 720 pixels wide instead of 480, which are made one at a time and thrown away again. The layer underneath stays coarse, because nobody sees it. How the small ones are shared out was changed later ([69](#69-the-small-splats-ran-out-before-the-small-print)).
 
 **The traps.** A wide splat beside an edge sticks out over it, so parts next to a bend stay as they were. A border that runs exactly between two cubes of the grid showed in neither, so every cube also looks one step into its neighbours. A test found that one, not our eyes.
 
@@ -1952,3 +1953,46 @@ This must not hold for something round. A can fits its outlines however far it i
 **Limits.** A tint that both rounds share stays. On the mug the yellow is still stronger on one side.
 
 **How new.** *Known from panoramas, arranged for this.*
+
+---
+
+## 69. The small splats ran out before the small print
+
+**The problem.** A tissue box came out looking right, but a little out of focus. The film was not to blame: in its pictures one could read the smallest label on the box. On the finished object that label was a smear.
+
+**What we found.** There were two causes, and neither was the one we suspected first.
+
+1. *The small splats had run out.* An object got 1.6 times as many splats as its surface had points, and the parts with the strongest differences in colour came first. On this box the bold pattern took them all. The label is faint brown print on a dim side, so it came last and got none.
+2. *Splats are soft discs.* Discs that overlap blur whatever is painted with them, every time and by about the same amount.
+
+**What we do instead.**
+
+- *A difference in colour counts for more where it is dark* ([`refine.ts`](../src/shape/paint/refine.ts)), by up to six times, as it does for the eye.
+- *The layer under the surface gets large splats wherever it is flat,* even under print. Nobody sees it. What that saves goes to the surface.
+- *There is one limit for all objects,* about 400,000 splats, and not one that depends on the object. It is what a phone has to hold and draw.
+- *The pictures are made too sharp before the small splats are painted from them* ([`sharpen.ts`](../src/shape/paint/sharpen.ts)), by about as much as the discs blur them again. Printers do the same, because ink spreads on paper.
+
+**Evidence.** Seen on eight real objects, each painted in several ways from the same cameras and the same surface.
+
+| Object | Splats before | Splats after | What changed |
+|---|---|---|---|
+| Tissue box | 353,000 | 401,000 | The small label can be made out |
+| Furry toy in a cloth bag | 278,000 | 356,000 | Single hairs and the weave of the cloth |
+| Mug with a relief | 570,000 | 400,000 | A little crisper, with fewer splats |
+| Twig | 166,000 | 308,000 | Cleaner outline |
+| Chrome case | 301,000 | 401,000 | No change |
+
+Painting took up to a second longer on a Mac.
+
+Two judges then compared six of these objects with pictures from the films, without knowing which version was new. Both preferred the new one for the box, the toy, the cube and a cloth pouch, and saw no difference in the mug. On the chrome case one saw none, and the other a slight gain. Neither preferred the old version of any object.
+
+**Attempts that failed.**
+
+- *Choosing the sharpest picture for every place.* It made the logo on the box clearer. On a chrome case it broke the reflections into patches, because every picture shows another reflection, and the sharpest one changes from place to place.
+- *Lining the pictures up again on the small splats.* It took 4 to 7 seconds and we could not see a difference.
+- *Filming in 4K.* The box and the twig, each built from the same film at 1080p and at 4K and painted from pictures of 1200 pixels, looked alike.
+- *Large splats everywhere under the surface.* They stuck out around the thin branches of a twig and gave it a glow. Where the surface bends they stay as they were.
+
+**Limits.** Whatever is wrong in the paint gets sharper as well: reflections that were painted onto chrome look harder, and the weave of the pouch now shows in patches, where it was lost altogether before. Seen by eye on real objects, since the scoring pictures in `bench/` are too coarse for it. Letters are still a little doubled where pictures disagree. An object that fills the whole picture is filmed finer than the 720 pixels that it is painted from. The time on an iPhone is not measured yet.
+
+**How new.** *Known idea, new setting.* Sharpening against a blur that is known beforehand is usual in printing.

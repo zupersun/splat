@@ -10,6 +10,7 @@ import { USUAL_UP, withoutGround } from './ground';
 import { distanceToOutline } from '../grid';
 import { findRims, type Look, type Rims } from './rims';
 import type { View } from '../shot';
+import { sharpened } from './sharpen';
 import type { Points } from '../surface/surface';
 import { cross, positionOf, transpose, turn, type Vec3 } from '../vec';
 
@@ -185,7 +186,7 @@ export function paint(points: Points, views: View[], step: number, fine = false,
       const change = changeOn(others);
       const sharp = function* (): Iterable<Showing> {
         for (let s = 0; s < views.length; s++) {
-          const view = viewAt(s);
+          const view = sharpened(viewAt(s));
           const larger = view.size / views[s].size;
           yield { view, shown: look(view), light: lights[s], change: change(s), shifts: shifts[s].map((v) => v * larger), worth: worth[s] / larger, lit: facings, inside: insides[s], counts: counts ? counts[s] : 1 };
         }

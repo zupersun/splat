@@ -35,7 +35,8 @@ async function make(first: Shot[] | { turned: Turned[] }, ...others: Shot[][]) {
   const at = Array.from({ length: outer }, (_, i) => turn(back.R, [0, 1, 2].map((k) => (made.splats.centre[i * 3 + k] - slide[k]) / scale) as Vec3));
   // Nobody saw the underside, which sags a little.
   const off = at.filter((p) => p[1] > -half[1] * 0.8).map((p) => Math.max(...p.map((v, k) => Math.abs(v) - half[k])));
-  return { ...made, at, onSurface: off.filter((d) => Math.abs(d) < 0.03).length / off.length, wide: Math.max(...at.map((p) => p[0])) - Math.min(...at.map((p) => p[0])) };
+  const [least, most] = at.reduce(([low, high], [x]) => [Math.min(low, x), Math.max(high, x)], [Infinity, -Infinity]);
+  return { ...made, at, onSurface: off.filter((d) => Math.abs(d) < 0.03).length / off.length, wide: most - least };
 }
 
 it('survives one wrong outline in a small group of pictures', async () => {

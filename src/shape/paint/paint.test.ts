@@ -138,6 +138,34 @@ it('paints other points of the same surface alike, one picture at a time', () =>
   expect(off).toBeLessThan(0.03);
 });
 
+it('sharpens the small points, because splats blur them again', () => {
+  const step = 0.01;
+  const views = AROUND.map((from) => {
+    const view = picture(from, 0.7, 0.7);
+    const { R, t } = undo(view.camera);
+    // Dark on the left and bright on the right, within about three pixels.
+    for (let q = 0; q < SIZE * SIZE; q++) {
+      if (!view.outline[q]) continue;
+      const way = turn(R, [((q % SIZE) + 0.5 - SIZE / 2) / FOCAL, (Math.floor(q / SIZE) + 0.5 - SIZE / 2) / FOCAL, 1]);
+      const x = t[0] + (way[0] * (HALF - t[2])) / way[2];
+      view.rgb.fill(255 * (0.5 + 0.3 * Math.tanh(x / 0.008)), q * 3, q * 3 + 3);
+    }
+    return view;
+  });
+  const points = front(step);
+  const painted = paint(points, views, step, true);
+  const { colour } = painted.more(points, (s) => views[s]);
+  const rise = (of: Float32Array) => {
+    let [left, right, count] = [0, 0, 0];
+    for (let i = 0; i < points.count; i++) if (Math.abs(points.at[i * 3 + 1]) < 0.3) {
+      if (Math.abs(points.at[i * 3] + step) < step / 2) (left += of[i * 3], count++);
+      if (Math.abs(points.at[i * 3] - step) < step / 2) right += of[i * 3];
+    }
+    return (right - left) / count;
+  };
+  expect(rise(colour)).toBeGreaterThan(1.05 * rise(painted.colour));
+});
+
 it('tells a shiny surface from a dull one', () => {
   const lampIn = (strength: number) => paint(front(0.02), AROUND.map((from, s) => {
     const view = picture(from, 0.4, 0.4);
