@@ -13,8 +13,7 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "noEmit": true,
-    "paths": { "@/*": ["./src/*"] }
+    "noEmit": true
   },
   "include": ["src", "scripts", "vite.config.ts"]
 }

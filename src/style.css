@@ -1,3 +1,5 @@
+/* A layer, so that what the other files say about a page's own parts wins. */
+@layer base {
 :root {
   color-scheme: dark;
   /* How high the page is, and what the phone's own edges cover. Different where the page is turned back, see .upright. */
@@ -89,3 +91,4 @@ a { color: inherit; }
 .construction { position: absolute; inset: 0; touch-action: none; cursor: grab; }
 .construction:active { cursor: grabbing; }
 .construction canvas { display: block; width: 100%; height: 100%; }
+}
