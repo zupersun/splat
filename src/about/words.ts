@@ -53,14 +53,11 @@ export const ABOUT = {
 
 // Everything here has to stay true of the published site: change it together with what it describes.
 export const PRIVACY = {
-  title: 'Your pictures stay on your phone',
-  intro: 'Splat doesn’t upload anything you film. Your phone does all the work, so I never see your pictures or your objects.',
+  title: 'What you scan stays on your phone',
+  intro: 'Splat turns the things you cherish into 3D right on your phone. Nothing you film is uploaded, so I never see your pictures or your object. What you save is yours, and you decide who gets it.',
   points: [
-    ['Camera', 'It’s on only while you scan. Splat takes still pictures with it and never records sound.'],
-    ['Motion', 'An iPhone asks for this separately. It tells Splat which way is up and how you move around the object. Afterwards it makes the finished object lean a little when you tilt your phone.'],
-    ['What is kept', 'The pictures of your last scan, with the room in them, and your last object stay in your browser, so you can open them again. A new object replaces them, and a browser that runs out of space may remove them. To delete them yourself, clear the data for this site in your browser’s settings.'],
-    ['Files you save', 'They’re yours. Keep them or send them to anyone. I don’t get a copy.'],
-    ['Tracking', 'There are no accounts, no ads, no cookies and no analytics.'],
-    ['Hosting', 'The site is hosted by Cloudflare. Like any web host, they see the IP address of whoever opens a page. They get nothing from your scan.'],
+    ['While you scan', 'As you walk around your object, Splat picks sharp pictures from your camera. It never records sound, and the camera is off when you’re not scanning. An iPhone also asks for motion, which tells Splat which way is up and how you move. Later it lets your finished object lean a little when you tilt your phone.'],
+    ['What your phone keeps', 'Your last object stays in your browser so you can open it again, and so do the pictures from your last scan. Those show the room around your object too. Your next object replaces them, or you can clear the data for this site in your browser’s settings. The browser may also remove them by itself, for example when it runs out of space.'],
+    ['When you visit', 'There are no accounts, no ads, no cookies and no analytics. Cloudflare hosts the site and, like any web host, sees the IP address of whoever opens a page.'],
   ],
 } as const;
